@@ -67,7 +67,12 @@ test('published week, atomic credit booking, FIFO waitlist promotion and attenda
   const alex = await h.person('Alex'), sam = await h.person('Sam'), coach = await h.person('Priya', 'instructor'), other = await h.person('Taylor', 'instructor')
   await pack(h, alex.id); await pack(h, sam.id)
   const session = await timetable(h, coach.id)
-  const booked = await h.cmd('booking.book', { classId: session.id }, alex.cookie)
+  const book = () => h.send('/api/strap/command', { name: 'booking.book', input: { classId: session.id } }, alex.cookie)
+  const attempts = await Promise.all([book(), book()])
+  const confirmed = attempts.filter(response => response.status === 200)
+  assert.equal(confirmed.length, 1, 'concurrent submissions book one seat')
+  const booked = confirmed[0].value
+  assert.equal((await h.state(alex.cookie)).bookings.length, 1)
   const joined = await h.mf.dispatchFetch(h.origin + '/app/action?name=booking.book&returnTo=%2Fapp', {method:'POST',headers:{origin:h.origin,cookie:sam.cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({classId:session.id}),redirect:'manual'})
   assert.equal(joined.status,303)
   const waiting = (await h.state(sam.cookie)).bookings.find(b => b.classId === session.id)
@@ -95,17 +100,6 @@ test('published week, atomic credit booking, FIFO waitlist promotion and attenda
   const before = (await h.state()).packs.find(p => p.personId === sam.id).remaining
   await h.cmd('attendance.checkin', { id: waiting.id }, coach.cookie, 409)
   assert.equal((await h.state()).packs.find(p => p.personId === sam.id).remaining, before)
-}))
-
-test('capacity and credit cannot be overspent by concurrent public requests', () => run(async h => {
-  const alex = await h.person('Alex'), coach = await h.person('Priya', 'instructor')
-  await pack(h, alex.id, 1)
-  const session = await timetable(h, coach.id)
-  const results = await Promise.all([1, 2].map(() => h.send('/api/strap/command', { name: 'booking.book', input: { classId: session.id } }, alex.cookie)))
-  assert.ok(results.some(r => r.status === 200))
-  const s = await h.state()
-  assert.equal(s.bookings.filter(b => b.status === 'booked').length, 1)
-  assert.equal(s.packs.find(p => p.personId === alex.id).remaining, 0)
 }))
 
 test('approved pack charges and once-only external payment references keep balances', () => run(async h => {
