@@ -1,4 +1,4 @@
-import { saveWidgetSettings, publishWidgetClass, publishWidgetInstructor, validateWidgetBooking, approveWidgetSignup } from './booking-widget';
+import { saveWidgetSettings, publishWidgetClass, publishWidgetInstructor, validateWidgetCommand, approveWidgetSignup } from './booking-widget';
 import { previewAutomationDelivery, confirmAutomationDelivery, prepareAutomation, enableAutomation, setAutomation, previewAutomationResume, resumeAutomation, evaluateAutomation, completeAutomationTask, sweepAutomation, suppressAutomation, automationSnapshot } from './automation';
 import { deliverClientAppointment, acceptClientAppointment, authorizeClientAppointment, recordAppointmentDeposit, clientAppointmentSnapshot } from './client-appointments';
 import { prepareClientAppointmentChange, confirmClientAppointmentChange } from './client-appointment-changes';
@@ -432,7 +432,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
     authorizeFreezeCommand(tx,name,input);
     checkFreezeLaunch(tx,input,name.startsWith('freeze.end.'));
   }
-  await validateWidgetBooking(tx,name,input);
+  await validateWidgetCommand(tx,name,input);
   if (name === 'attendance.checkin') authorizeCheckin(tx,input);
   const replay = staff ? priorStaffRequest(tx,name,input) : null;
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }

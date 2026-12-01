@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "0f1221ac70b2d7c2eb99286e83af68fe6344fcad6136a3bcf997d8a544576bb1",
+      "sha256": "35b81ec277e7824f6f01f418c09c559a0300387e0b1f7476ff8328384b509895",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "c8067a4cfd0bb6e2300ca7814230da9569ec55d474f21da4b98b27a12ba7f462",
+      "sha256": "412000effe1294f9ccedaa18360729fca8231c346b735c04b2156db55c16e143",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "a2a1126fafa13b4383629e3ea4c57286f803d2859660d553ce416d3542d1350b",
+      "sha256": "417bf0a270add22b329edf7af0d63c319db80fa3344ea4fff35a0d1d4da40e35",
       "executable": false
     },
     "docs/classes.md": {
@@ -3250,7 +3250,7 @@
       "executable": false
     },
     "src/strap/domain/booking-widget.ts": {
-      "sha256": "2eba3a029e3c576a44debdbb091b941a717295541cfc1ce46f6465d429a6c228",
+      "sha256": "4ac90f62f22700b1887e2cb8d99e226048d8f8c0f29a2887ccf38f5f4532da8b",
       "executable": false
     },
     "src/strap/domain/bookings.ts": {
@@ -3406,7 +3406,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "6263033a524f8b7543908b6bd416af68e749727034b4ba64a3051d3bc7d27edc",
+      "sha256": "71c3bae02ecf1a3486623403a76f774061f3ffd42115662b3520fc95615771b3",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3414,7 +3414,7 @@
       "executable": false
     },
     "src/strap/domain/intro-offers.ts": {
-      "sha256": "540bb6023ef07d7c0541c0faa4a1ad991c2c705c72a3277012f92ca353ad6772",
+      "sha256": "863d80b37cc906f35a98d924ee206783a990df7f742b781c586e07445aa18e1e",
       "executable": false
     },
     "src/strap/domain/inventory.ts": {
@@ -3638,7 +3638,7 @@
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "45fab911e46005abeee34a093c7784efc839e32cf1d420410474fb5e16782ac7",
+      "sha256": "f5742ad52efec46a840eecf2f941d769148d79d33ced3c97b12fed76f16bb513",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -3914,7 +3914,7 @@
       "executable": false
     },
     "src/strap/ui/booking-widget.ts": {
-      "sha256": "dc740c23feeb4a952fdd6830db29156ac77c6534ba80a18925c3e325406279ba",
+      "sha256": "0d9062e44cf30c46e3e24e5f17dd2c96c75d08d6aecb97d9d89884450cab99e8",
       "executable": false
     },
     "src/strap/ui/checkin-queue.ts": {
@@ -4030,7 +4030,7 @@
       "executable": false
     },
     "src/strap/ui/intro-offers.ts": {
-      "sha256": "0a944ad1c49e12366dec1119fe0d9b977181399623b5a7845016a7e57a30df89",
+      "sha256": "054ad691d56361ef1359f3e93b444c095b1ad4371492eee8dc87af11adaf6a64",
       "executable": false
     },
     "src/strap/ui/kiosk.ts": {
@@ -4326,7 +4326,7 @@
       "executable": false
     },
     "tests/booking-widget-browser.mjs": {
-      "sha256": "df4e81446d3f4a998dd83b9d2026abfa0bc575ed7b695567ca351b0734261294",
+      "sha256": "be9e380836f0fa0fcf1de82bb4446d8f6eb9e0f8f37d63fdb70001ec5c203e73",
       "executable": false
     },
     "tests/booking-widget-journey.mjs": {

@@ -317,7 +317,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         if(staff && !['owner','front-desk','manager'].includes(who.role))fail('member_required',403);
         if(!staff)widgetAdult(loaded.state,who.personId!);
         const members=loaded.state.people.filter(p=>p.role==='member'&&p.active&&!p.erasedAt && (loaded.who.role==='owner'||hasStaffRight(loaded.state,loaded.who,'booking',p.id,selected.entry.locationId??'studio','class')));
-        const prerequisites=staff?null:widgetPrerequisites(loaded.state,who.personId!,selected.entry);
+        const prerequisites=staff?null:widgetPrerequisites(loaded.state,who,selected.entry,url.searchParams.get('introPreview'));
         if(url.searchParams.has('invoice')) {
           if(staff)fail('member_required',403);
           await guard(env,who,'/api/strap/billing');
@@ -477,10 +477,19 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         if (name === 'person.save' && !('active' in input)) input.active = false
         await guard(env, who, path, name, input)
         const selectedBooking=(name==='booking.book'||name==='booking.desk') && typeof input.selection==='string';
+        const widgetIntro=(name==='intro.preview'||name==='intro.purchase') && back.startsWith('/app/widget?selection=')
+          ? new URL(back,env.AUTH_ORIGIN) : null;
+        if (widgetIntro && (input.selection!==widgetIntro.searchParams.get('selection')
+          || name==='intro.purchase' && input.id!==widgetIntro.searchParams.get('introPreview'))) fail('selection_changed',409);
         const result = await execute(request, env, who, name, input)
         if (name === 'retail.cart.preview') return renderApp(await appState(env,who,'/app/retail'),'/app/retail',{result});
         if (name === 'retail.cart.checkout') return new Response(null,{status:303,headers:{...headers,location:'/app/retail?receipt='+encodeURIComponent((result as {id:string}).id)+'#desk-cart-receipt'}});
         if(selectedBooking && (result as any)?.status==='booked')return new Response(null,{status:303,headers:{...headers,location:'/app'}});
+        if (widgetIntro) {
+          if (name==='intro.preview') widgetIntro.searchParams.set('introPreview',(result as {id: string}).id);
+          else widgetIntro.searchParams.delete('introPreview');
+          return new Response(null,{status:303,headers:{...headers,location:widgetIntro.pathname+widgetIntro.search}});
+        }
         if (['profile.save','profile.save.staff'].includes(name) && request.headers.get('accept') === 'application/json') return json(result);
         if (name === 'booking.book' && (result as any).status === 'waitlisted') {
           const target = new URL(back,env.AUTH_ORIGIN); target.searchParams.set('bookingResult',(result as any).id)
@@ -529,11 +538,11 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       if (status >= 500) return unavailablePage(back, 'uncertain')
       if(!held && back.startsWith('/app/widget?selection=')) {
         try {
-          const token=new URL(back,env.AUTH_ORIGIN).searchParams.get('selection')??'',loaded=await load(env.DB,who),selected=await widgetSelection(env.DB,loaded.state,token),staff=who.role!=='member';
+          const query=new URL(back,env.AUTH_ORIGIN).searchParams,token=query.get('selection')??'',loaded=await load(env.DB,who),selected=await widgetSelection(env.DB,loaded.state,token),staff=who.role!=='member';
           if(staff && !['owner','front-desk','manager'].includes(who.role))fail('member_required',403);
           if(!staff)widgetAdult(loaded.state,who.personId!);
           const members=loaded.state.people.filter(p=>p.role==='member'&&p.active&&!p.erasedAt && (loaded.who.role==='owner'||hasStaffRight(loaded.state,loaded.who,'booking',p.id,selected.entry.locationId??'studio','class')));
-          return widgetReview(selected,token,members,staff,staff?null:widgetPrerequisites(loaded.state,who.personId!,selected.entry),message.replace(/_/g,' '));
+          return widgetReview(selected,token,members,staff,staff?null:widgetPrerequisites(loaded.state,who,selected.entry,query.get('introPreview')),message.replace(/_/g,' '));
         } catch(selectionError) {
           return widgetPage('<h1>Selection unavailable</h1><p>The selected class changed, filled or expired. Return to the studio website to choose again.</p>',[],Number((selectionError as any).status)||500);
         }

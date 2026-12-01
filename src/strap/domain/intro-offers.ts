@@ -1,4 +1,4 @@
-import { humanOwner, id, insist, integer, list, now, person, record, text, type Actor, type RecordData, type State } from './types';
+import { DomainError, humanOwner, id, insist, integer, list, now, person, record, text, type Actor, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 import { appendPackEvent } from './pack-credits';
 import { contractNotice } from './contract-billing';
@@ -7,7 +7,9 @@ import { promoteAll } from './bookings';
 import { staffChannel } from './staff-actions';
 
 const day = 86_400_000;
+export const introExpiresAt = (at: string, days: number) => new Date(Date.parse(at)+days*day).toISOString();
 const identityOf = (state: State, personId: string) => state.records.get(`intro-identity:${personId}`)?.data;
+export const introIdentityVerified = (state: State, personId: string) => identityOf(state,personId)?.householdChecked === true;
 const member = (state: State, personId: unknown, active = true) => {
   const p = person(state,personId,active); insist(p.role === 'member','member_required',403); return p;
 };
@@ -76,7 +78,7 @@ function facts(state: State, personId: string, offer: RecordData) {
     links:list(state,'introIdentityLink').filter(l => household.includes(l.personId) || household.includes(l.otherPersonId)),persons,household,packs,bookings,classes,purchases};
 }
 function refusal(state: State, personId: string, offer: RecordData, at: string) {
-  insist(identityOf(state,personId)?.householdChecked,'intro_identity_verification_required',409);
+  insist(introIdentityVerified(state,personId),'intro_identity_verification_required',409);
   const f = facts(state,personId,offer);
   if (f.purchases.length) return 'intro_already_used';
   const visits = f.bookings.filter(b => b.attendance === 'attended').map(b => f.classes.find(c => c.id === b.classId)?.start).filter(Boolean) as string[];
@@ -84,6 +86,16 @@ function refusal(state: State, personId: string, offer: RecordData, at: string) 
   if (!f.packs.length && !visits.length) return 'intro_returning_clients_only';
   const cutoff = new Date(Date.parse(at)-offer.returnAfterDays*day).toISOString();
   return [...f.packs.map(p => p.expiresAt),...visits].some(at => at > cutoff) ? 'intro_return_gap_not_met' : null;
+}
+export function introOfferEligible(state: State, personId: string, offer: RecordData, at: string) {
+  if (!offer.active || !introIdentityVerified(state,personId)) return false;
+  try {
+    return !refusal(state,personId,offer,at);
+  } catch (error) {
+    // A retained link to an erased member can prevent an eligibility check.
+    if (error instanceof DomainError && error.code==='person_not_found') return false;
+    throw error;
+  }
 }
 async function digest(value: unknown) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value))))].map(b => b.toString(16).padStart(2,'0')).join('');
@@ -130,7 +142,7 @@ export async function purchaseIntro(tx: Transaction, input: Record<string,unknow
   const saleId = id(), pack = {id:id(),personId:p.id,introSaleId:saleId,introOfferId:offer.id,eligibleServices:offer.eligibleServices,priorityBooking:false,
     entitlement:{kind:'credits',name:offer.name,visits:null,period:null,rollover:0,days:null,from:null,to:null,maxUpcoming:null},
     creditLedgerVersion:1,creditRevision:0,credits:offer.credits,remaining:0,amountCents:offer.amountCents,termStartAt:at,
-    expiresAt:new Date(Date.parse(at)+offer.days*day).toISOString(),createdAt:at};
+    expiresAt:introExpiresAt(at,offer.days),createdAt:at};
   const sale = {id:saleId,personId:p.id,offerId:offer.id,previewId:preview.id,packId:pack.id,offerName:offer.name,days:offer.days,credits:offer.credits,
     amountCents:offer.amountCents,limit:offer.limit,eligibleServices:offer.eligibleServices,startsAt:at,expiresAt:pack.expiresAt,
     exceptionReason:preview.exceptionReason,eligibilityFailure:failure,exceptionApprovedBy:preview.exceptionReason ? tx.who.id : null,
