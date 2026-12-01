@@ -7,6 +7,7 @@ import { classRoom, classTitle } from './facts'
 import { clock, dayOf, dayShort, datePlain, length, money, when } from './format'
 import { icon } from './icons'
 import { cell, emptyLine, form, h, hidden, owner, person, rows, statusPill, table } from './shared'
+import { categoryLine } from './class-category'
 import { packExpiration } from './pack-history'
 import { allocationDetails, conflictDetails, draftConflicts } from './scheduling'
 
@@ -40,7 +41,7 @@ function contents(s: any, d: any) {
   if (d.type === 'reminder') return `<dl class="facts"><dt>To</dt><dd>${h(d.recipient)}</dd><dt>Subject</dt><dd>${h(d.subject)}</dd></dl><p class="letter">${h(d.body)}</p>`
     + (d.recurringInvoiceId ? `<p><a href="/app/packs#invoice-${encodeURIComponent(d.recurringInvoiceId)}">View renewal invoice</a></p>` : '')
   if (d.type === 'classes') return table(['Day', 'Time', 'Class', 'Instructor', '>Spots'], d.classes.map((c: any) =>
-    `<tr>${cell('Day', h(dayShort(s, dayOf(s, c.start, c.timeZone))))}${cell('Time', `${h(clock(s, c.start, c.timeZone))} <small>${h(length(c.start, c.end))}</small>`)}${cell('Class', `<strong>${h(classTitle(c))}</strong>${classRoom(c) ? `<small>${h(classRoom(c))}</small>` : ''}${c.service && c.service !== classTitle(c) ? `<small>Service: ${h(c.service)}</small>` : ''}${allocationDetails(c)}`)}${cell('Instructor', h(c.instructorName))}${cell('Spots', `${h(c.capacity)} total · ${h(c.onlineCapacity ?? c.capacity)} online · ${h(c.capacity - (c.onlineCapacity ?? c.capacity))} desk-held`, 'right')}</tr>`).join(''))
+    `<tr>${cell('Day', h(dayShort(s, dayOf(s, c.start, c.timeZone))))}${cell('Time', `${h(clock(s, c.start, c.timeZone))} <small>${h(length(c.start, c.end))}</small>`)}${cell('Class', `<strong>${h(classTitle(c))}</strong>${categoryLine(c)}${classRoom(c) ? `<small>${h(classRoom(c))}</small>` : ''}${c.service && c.service !== classTitle(c) ? `<small>Service: ${h(c.service)}</small>` : ''}${allocationDetails(c)}`)}${cell('Instructor', h(c.instructorName))}${cell('Spots', `${h(c.capacity)} total · ${h(c.onlineCapacity ?? c.capacity)} online · ${h(c.capacity - (c.onlineCapacity ?? c.capacity))} desk-held`, 'right')}</tr>`).join(''))
   return ''
 }
 

@@ -31,7 +31,7 @@ Strap's run site is live at https://run-strap.com. To run it locally, install Gi
    rer dev just-every/run-strap
    ```
 
-To start it again later, run `cd run-strap && rer dev`.
+From an existing checkout, including a branch you are adapting, run `rer dev` from its root. To start a fresh clone again later, run `cd run-strap && rer dev`.
 
 For people who already have Node 22 or later, this is an alternative:
 
@@ -39,7 +39,7 @@ For people who already have Node 22 or later, this is an alternative:
 npx -y @runeditrun/rer dev just-every/run-strap
 ```
 
-RER installs the pinned dependencies and Node 22.20.0, builds the app, migrates local D1 and prepares an owner. First launch can take several minutes. Open the private `RER_OPEN` link printed in the terminal, confirm the owner and click **Finish setup**. Keep that link private. `RER_READY` is the ordinary app address. A repeated `rer dev` resumes or reuses the running app. On a busy Mac, RER may refuse when its 15-second process-ownership inspection times out; retry the same command. This is a launcher limitation, not a completed launch.
+RER installs the pinned dependencies and Node 22.20.0, builds the app, migrates local D1 and prepares a local owner (`owner@run-strap.test` in a checkout named `run-strap`). First launch can take several minutes. Open the private `RER_OPEN` link printed in the terminal. If **Finish setup** appears, tick **I confirm this owner account is ready to use** and submit the form. Keep the link private. `RER_READY` is the ordinary app address. A repeated `rer dev` resumes or reuses the running app. See [Local launch recovery](RUN-LOCALLY.md#local-launch-recovery) if a runtime download fails or the launcher exits before printing `RER_READY`.
 
 For your own owner email, run `rer install just-every/run-strap`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Local development sends no external email. The server keeps running in the background after the command returns; stop it with `rer dev --stop`. If you explicitly launch with `--foreground`, Ctrl-C stops that foreground process. If a saved port is occupied, run `rer dev --port 8899` with an available port. Never expose local development publicly.
 
@@ -90,7 +90,9 @@ Stop local development before deploying: it owns the local state while it runs. 
 
 ## Develop
 
-Package mode pins `@runeditrun/rer@0.2.80`. The committed Base foundation was `c7cb0613120074c5ffca63f610533802afbda6bd`. [Source adaptation](docs/SOURCES.md), [operations](RUN-LOCALLY.md), [agent guide](AGENTS.md).
+Package mode uses the exact `@runeditrun/rer` version in `package.json`. The committed Base foundation was `c7cb0613120074c5ffca63f610533802afbda6bd`. [Source adaptation](docs/SOURCES.md), [operations](RUN-LOCALLY.md), [agent guide](AGENTS.md).
+
+[Adapt Strap to a business](docs/ADAPTING.md) or run the [Juniper Legal workshop example](examples/juniper-legal/README.md).
 
 ```sh
 pnpm run test:strap

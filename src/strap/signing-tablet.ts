@@ -30,7 +30,8 @@ export function completeTabletSignature(tx: Transaction,launch: RecordData,input
   insist(waiver && waiver.id===launch.waiverId && waiver.documentHash===launch.documentHash,'document_changed',409);
   insist(!currentWaiverReceipt(tx.state,member.id,waiver),'already_acknowledged',409);
   insist(input.confirm==='yes' && text(input.signerName,'signerName',160)===member.name,'member_confirmation_required');
-  const receipt={id:id(),personId:member.id,waiverId:waiver.id,createdAt:now(),validUntil:waiver.validDays ? new Date(Date.now()+waiver.validDays*86400000).toISOString() : null,actorId:'tablet:'+launch.id,
+  const createdAt=now();
+  const receipt={id:id(),personId:member.id,waiverId:waiver.id,createdAt,validUntil:waiver.validDays ? new Date(Date.parse(createdAt)+waiver.validDays*86400000).toISOString() : null,actorId:'tablet:'+launch.id,
     signature:{method:'typed-affirmation',documentHash:waiver.documentHash,documentText:waiver.text,documentVersion:waiver.version,signerPersonId:member.id,signerName:member.name,participantName:member.name,confirmed:true,channel:'desk-tablet',authority:{kind:'self',...(input.adultConfirmed==='yes'?{adultConfirmed:true}:{})},...(input.emailCopy==='yes'?{copyRequest:{confirmed:true,requestedAt:now(),recipientSource:'current participant email',consentText:'Email a private copy link to my personal email already held by this studio. The link expires in 15 minutes and downloads once. I confirm that email belongs to me.'}}:{}),deviceId:launch.id,deviceContext:{kind:'self-affirmed-tablet',launchId:launch.id},affirmationText:`I am ${member.name} and personally affirm this exact document.`,launchedBy:launch.actorId,
       meaning:'Personal affirmation of this exact document on a staff-launched tablet; identity and legal enforceability are not independently verified. No payment authorization.'}};
   tx.put('acknowledgement',receipt);return receipt;

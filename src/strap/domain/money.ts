@@ -1,4 +1,4 @@
-import branding from '../../branding.json';
+import { branding } from '../brand';
 import { studioSettings } from './studio';
 import { catalogPackInput, currentProductVersion, personalCatalogMember } from './product-catalog';
 import { halfUp } from './plan-changes';

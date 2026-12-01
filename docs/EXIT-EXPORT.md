@@ -104,6 +104,8 @@ Native recovery remains the separate guarded `rer export` / `rer import` workflo
 
 Repeating timetables retain `series` records and each occurrence’s `seriesId`; series `classIds` identify its classes. Approved change drafts retain before/after classes and bookings, with `seriesChangeId` on their booking actions and notices. Scoped cancellations retain `seriesCancellation` and its `closureId`/`closureIds`; the shared closure lists its selected `classIds`. These relationships are listed in the manifest alongside the existing booking, credit, actor and delivery provenance.
 
+An optional schedule category travels as `category` in the class's `st_records.data` JSON object and in the reviewed draft's class entries. Preserve the exact text alongside each class and its draft link. The installation profile supplies the picker label and choices separately from studio records.
+
 ## Typed-affirmation files and tax records
 
 The `files` mapping contains UTF-8 JSON evidence packages and self-contained HTML copies under `./documents/waivers/`, keyed by stable receipt ID and extension. `manifest.documents.typedAffirmationFiles` lists each file, receipt, document, participant and signer identity, byte count and SHA-256 of its exact UTF-8 content. These are portable typed-affirmation evidence; the separate full legally executed waiver status remains unproved. The files preserve exact document text, declaration, original authority and completion provenance.

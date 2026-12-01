@@ -5,7 +5,7 @@ import { rejectedResponse } from './rejected-response'
 // seed's floor art. Claimed, the button opens the app for a current session and
 // offers Sign in otherwise; before the owner's claim it is Finish setup. It
 // reveals no account details and works without JavaScript. Visual authority: the 12ui Lobby.
-// This file is copied unchanged to src/base by both maintained exporters.
+// Strap adds an optional installation wordmark and purpose to the Base Lobby.
 import { checkIdentity, type EditionIdentity } from './identity'
 import { admitted, baseOwnerClaim, setupState, type ClaimRead, type SetupState } from './setup-state'
 import { ink } from './theme-frame'
@@ -37,6 +37,11 @@ const escape = (value: string) => value.replace(/[&<>"']/g, character => ({ '&':
 const hashes = new Map<string, Promise<string>>()
 const digest = async (text: string) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))))
 
+export type LobbyIdentity = EditionIdentity & {
+  lobbyName?: string
+  showLobbyPurpose?: boolean
+}
+
 const accentStyle = (identity: EditionIdentity) => identity.accentColor ? `:root{--rer-brand-accent:${identity.accentColor};--rer-brand-accent-text:${ink(identity.accentColor)}}` : ''
 
 /**
@@ -45,21 +50,22 @@ const accentStyle = (identity: EditionIdentity) => identity.accentColor ? `:root
  * as ?login_hint= so the sign-in form opens with it filled in. The local
  * request host enables local persona guidance, even without a sole owner email.
  */
-export function lobbyHtml(identity: EditionIdentity, state: SetupState, loginHint?: string, local = false, signedIn = false): string {
+export function lobbyHtml(identity: LobbyIdentity, state: SetupState, loginHint?: string, local = false, signedIn = false): string {
   checkIdentity(identity)
-  const claimed = state === 'claimed', product = escape(identity.product)
-  const line = claimed ? signedIn ? 'You’re signed in. Continue to your workspace.' : 'The owner is set up. Sign in to continue.' : `This ${product} is waiting for its owner.`
+  const claimed = state === 'claimed', product = escape(identity.product), name = escape(identity.lobbyName ?? identity.product)
+  const line = claimed ? signedIn ? 'You’re signed in. Continue to your workspace.' : 'The owner is set up. Sign in to continue.' : `This ${name} is waiting for its owner.`
   const action = claimed ? signedIn ? `<a class="btn" href="/app">Open app${ARROW}</a>` : `<a class="btn" href="${escape(identity.signInPath)}${loginHint ? `?login_hint=${encodeURIComponent(loginHint)}` : ''}">Sign in${ARROW}</a>` : `<a class="btn" href="/setup">Finish setup${ARROW}</a>`
   const ownerHelp = claimed && local && !signedIn ? '<p class="credit">Choose a local persona on the sign-in page, or run <code>rer dev --as owner</code> from the project folder.</p>' : ''
   const credit = claimed
     ? `<p class="credit">Powered by <a href="${escape(identity.runSite)}">${product}</a>, free and open source</p>`
     : identity.manualSetupTokenClaim ? '<p class="credit">You’ll need the setup token from your install.</p>' : ''
-  const title = claimed ? `${escape(identity.deployment)} · ${product}` : `Finish setup · ${product}`
+  const title = claimed ? `${escape(identity.deployment)} · ${product}` : `Finish setup · ${name}`
   const art = identity.band ? `<div class="door-art" aria-hidden="true"><img src="${escape(identity.band)}" alt=""></div>` : ''
+  const purpose = identity.showLobbyPurpose ? `<p class="line">${escape(identity.purpose.replaceAll('{deployment}', () => identity.deployment))}</p>` : ''
   return `<!doctype html><html lang="en" data-state="${state}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>`
     + `${iconHead}${identity.fonts ? `<link rel="stylesheet" href="${escape(identity.fonts)}">` : ''}<link rel="stylesheet" href="${escape(identity.theme)}"><style>${accentStyle(identity)}${STYLE}</style></head>`
-    + `<body><main class="door">${art}<section class="door-card"><h1><a class="lockup" href="/"><img class="mark" src="${escape(identity.mark)}" alt=""><span class="word" data-rer-name>${product}</span></a></h1>`
-    + `<p class="line">${line}</p>${action}${ownerHelp}${credit}</section></main></body></html>`
+    + `<body><main class="door">${art}<section class="door-card"><h1><a class="lockup" href="/"><img class="mark" src="${escape(identity.mark)}" alt=""><span class="word" data-rer-name>${name}</span></a></h1>`
+    + `${purpose}<p class="line">${line}</p>${action}${ownerHelp}${credit}</section></main></body></html>`
 }
 
 const loopbackHost = /^(?:localhost|127\.0\.0\.1|\[::1\]|(?:[a-z0-9-]+\.)+localhost)$/
@@ -83,7 +89,7 @@ async function localOwnerEmail(db: D1Database, origin: string): Promise<string |
  * Returns null for every other path and when the edition keeps its own page
  * at / (installedHome: 'page').
  */
-export async function lobbyResponse(request: Request, bindings: LobbyBindings, identity: EditionIdentity, claimed: ClaimRead = baseOwnerClaim, session?: (request: Request) => Promise<unknown>): Promise<Response | null> {
+export async function lobbyResponse(request: Request, bindings: LobbyBindings, identity: LobbyIdentity, claimed: ClaimRead = baseOwnerClaim, session?: (request: Request) => Promise<unknown>): Promise<Response | null> {
   if (new URL(request.url).pathname !== '/' || identity.installedHome !== 'lobby') return null
   const base = { 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'x-rer-document': 'lobby' }
   // Another origin or Host gets the app's ordinary document 404.

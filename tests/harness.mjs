@@ -12,8 +12,10 @@ import { enrollTotp } from './mfa-helpers.mjs'
 const bundles = new Map()
 export async function harness(options = {}) {
   const entry = options.entry ?? 'tests/worker.ts'
-  if (!bundles.has(entry)) bundles.set(entry, await build({ entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'neutral', conditions: ['workerd', 'worker', 'browser'], external: ['node:*', 'cloudflare:*'], target: 'es2023', plugins: options.entry ? [] : [{ name: 'test-mail-edge', setup(b) { b.onResolve({ filter: /mail\.server\.mjs$/ }, () => ({ path: join(process.cwd(), 'tests/mail-edge.mjs') })) } }] }))
-  const bundle = bundles.get(entry)
+  const define = options.profile ? { __STRAP_PROFILE__: JSON.stringify(options.profile) } : {}
+  const bundleKey = JSON.stringify([entry, define])
+  if (!bundles.has(bundleKey)) bundles.set(bundleKey, await build({ entryPoints: [entry], define, bundle: true, write: false, format: 'esm', platform: 'neutral', conditions: ['workerd', 'worker', 'browser'], external: ['node:*', 'cloudflare:*'], target: 'es2023', plugins: options.entry ? [] : [{ name: 'test-mail-edge', setup(b) { b.onResolve({ filter: /mail\.server\.mjs$/ }, () => ({ path: join(process.cwd(), 'tests/mail-edge.mjs') })) } }] }))
+  const bundle = bundles.get(bundleKey)
   const socket = createServer(); await new Promise(r => socket.listen(options.port ?? 0, '127.0.0.1', r)); const port = socket.address().port; await new Promise(r => socket.close(r))
   const dir = options.root ? join(options.root, '.wrangler/state/v3') : await mkdtemp(join(tmpdir(), 'strap-test-')), origin = `http://${options.hostname ?? '127.0.0.1'}:${port}`, setup = randomBytes(32).toString('hex')
   const auth = { AUTH_LOCAL: 'true', OWNER_EMAIL: 'owner@studio.example', SESSION_SECRET: randomBytes(32).toString('hex'), SETUP_TOKEN: setup, MFA_KEY: randomBytes(32).toString('hex'), MAIL_PROVIDER: 'development', MAIL_FROM: 'auth@studio.example', ...options.auth, AUTH_ORIGIN: origin }
