@@ -4,14 +4,14 @@ import {
 } from '../../modules/import-kit/src/d1/index.ts'
 import type { D1ImportContext, D1Database as KitDatabase, ImportMapping, ImportPlan } from '../../modules/import-kit/src/d1/index.ts'
 import { formatName, namespace, memberSource } from './csv.ts'
-import { destination, mappingVersion, memberTargets, nativeConflicts } from './targets.ts'
+import { destination, mappingVersion, memberTargets, reviewNativeConflicts } from './targets.ts'
 import { ImportError, requiredText } from './errors.ts'
 import { wellnessLiving } from './wellnessliving.ts'
 export { ImportError } from './errors.ts'
 export type ImportActor = { id: string; email: string; role: string }
 
 const mindbody = { key: 'mindbody', name: formatName, namespace, mappingVersion,
-  source: (input: Record<string, unknown>) => memberSource(input.csv) }
+  source: (input: Record<string, unknown>) => ({ bundle: memberSource(input.csv), retainedColumns: undefined, identities: undefined }) }
 const importers = [mindbody, wellnessLiving]
 type Importer = (typeof importers)[number]
 const matchingImporter = (row: { namespace: string; mapping_version: string }) =>
@@ -60,17 +60,39 @@ export async function importCommand(db: D1Database, actor: ImportActor, name: st
       const format = input.format ?? mindbody.key
       const importer = importers.find(candidate => candidate.key === format)
       if (!importer) throw new ImportError('invalid_import_format', 422, 'Choose a supported member import format')
-      const context = d1RequestContext(importContext(db, actor, importer))
-      const plan = await planD1Import(importer.source(input), { version: importer.mappingVersion, map: mapMember }, context)
-      const members = memberValues(plan), conflicts = await nativeConflicts(db, members)
+      const source = importer.source(input)
+      const wellness = source.identities !== undefined
+      const context = importContext(db, actor, importer)
+      const plan = await planD1Import(source.bundle, { version: importer.mappingVersion, map: mapMember }, d1RequestContext(context))
+      // An import can retain identities from skipped rows. Fence the whole-file
+      // review at publication, even when no member effect would touch that identity.
+      const revision = wellness && name === 'import.apply'
+        ? await db.prepare('SELECT version FROM st_meta WHERE id=1').first<number>('version') : undefined
+      const members = memberValues(plan)
+      const { conflicts, erasedOriginal } = await reviewNativeConflicts(db, members, source.identities)
       if (name === 'import.preview') return { format: importer.name, fingerprint: plan.fingerprint,
-        counts: plan.counts, diagnostics: plan.diagnostics, members, conflicts }
+        counts: plan.counts, diagnostics: plan.diagnostics, members, conflicts,
+        ...(wellness ? { retainedColumns: source.retainedColumns, erasedOriginal } : {}) }
       const reviewedFingerprint = requiredText(input.fingerprint, 'fingerprint')
       if (reviewedFingerprint !== plan.fingerprint) throw new ImportError('review_fingerprint_mismatch', 409, 'Preview this exact CSV again before applying')
       if (!members.length) throw new ImportError('no_members_to_import', 422, 'There are no valid member rows to import')
+      if (erasedOriginal) throw new ImportError('erased_identity', 409, 'Remove erased identities from the CSV before importing')
       if (conflicts.some(c => c.reason === 'erased_identity')) throw new ImportError('erased_identity', 409, 'An erased member identity cannot be imported again')
-      const job = await createD1ImportJob(plan, { ...context, reviewedFingerprint })
-      return { job: await applyD1ImportBatches(job.id, context) }
+      if (wellness && conflicts.length) {
+        const existing = await db.prepare('SELECT 1 FROM ik_jobs WHERE destination=? AND namespace=? AND mapping_version=? AND principal_id=? AND fingerprint=?')
+          .bind(destination, importer.namespace, importer.mappingVersion, actor.id, reviewedFingerprint).first()
+        if (!existing) throw new ImportError('import_conflict', 409, 'Resolve the rows marked for review before importing')
+      }
+      const request = d1RequestContext(context)
+      const guard = request.authorization.predicate
+      const authorization = { ...request.authorization, predicate(action: Parameters<typeof guard>[0], dest: string) {
+        const owner = guard(action, dest)
+        return action === 'create' && revision !== undefined ? {
+          sql: `${owner.sql} AND (SELECT version FROM st_meta WHERE id=1)=?`, params: [...owner.params ?? [], revision],
+        } : owner
+      } }
+      const job = await createD1ImportJob(plan, { ...request, authorization, reviewedFingerprint })
+      return { job: await applyD1ImportBatches(job.id, request) }
     }
     if (!['import.rollback', 'import.undo', 'import.resume', 'import.journal'].includes(name)) throw new ImportError('unknown_import_command', 400)
     const jobId = requiredText(input.jobId, 'jobId')

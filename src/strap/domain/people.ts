@@ -1,7 +1,3 @@
-// @ts-ignore The pinned Base module is JavaScript without declarations.
-import { createPortability } from '@runeditrun/rer/modules/portability';
-// @ts-ignore The CLI and Worker share this JavaScript archive policy.
-import archivePolicy from '../archive-policy.mjs';
 import { requireMemberRecord } from './member-records';
 import { humanOwner, id, insist, integer, person, text } from './types';
 import { phoneDigits, savePhone } from './checkin';
@@ -57,8 +53,7 @@ export async function erasePerson(tx: Transaction, input: Record<string,unknown>
   const row = await tx.db.prepare(`SELECT CASE WHEN (${unused}) THEN 1 ELSE 0 END AS ok`).bind(...args).first<{ok:number}>();
   insist(row?.ok === 1,'only_unused_uninvited_nonimported_people_can_be_erased',409);
   tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN (${unused}) THEN 1 ELSE 0 END`,...args));
-  const portability = await createPortability({db:tx.db,policy:archivePolicy});
-  tx.sql.push(...await portability.redactionStatements(),...await portability.invalidateTransfersStatements());
+  tx.erasure = { memberId: previous.id, identities: [previous.email!] };
   tx.sql.push(tx.statement("DELETE FROM st_records WHERE (kind='memberCheckin' AND id=?) OR (kind='memberProfile' AND id=?)",`member-checkin:${previous.id}`,`member-profile:${previous.id}`));
   // Each profile change keeps who acted, when, through which channel and which fields; its values go.
   tx.sql.push(tx.statement("UPDATE st_records SET data=json_set(json_remove(data,'$.before','$.after','$.result','$.requestBasis'),'$.erased',json('true')),version=? WHERE kind='profileChange' AND json_extract(data,'$.personId')=?",tx.state.version+1,previous.id));

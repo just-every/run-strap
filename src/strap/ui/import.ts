@@ -13,12 +13,14 @@ function preview(notice: any) {
   const conflict = new Map<string, string>(data.conflicts.map((c: any) => [c.memberId, c.reason]))
   const members = data.members.length ? `<div class="table-wrap">${table(['Member ID', 'Name', 'Email', 'Review'], data.members.map((m: any) => `<tr>${cell('Member ID', h(m.id))}${cell('Name', `<strong>${h(m.name)}</strong>`)}${cell('Email', h(m.email))}${cell('Review', conflict.has(m.id) ? `<span class="chip pending">${h(reasons[conflict.get(m.id)!] ?? conflict.get(m.id))}</span>` : '<span class="chip">New member</span>')}</tr>`).join(''))}</div>` : ''
   const notes = (data.diagnostics ?? []).map((d: any) => `<p class="meta">${h(d.message)}</p>`).join('')
+  const retained = data.retainedColumns?.length ? `<p>Kept only in the original CSV: ${data.retainedColumns.map(h).join(', ')}.</p>` : ''
   const source = data.csvBase64 ? hidden('csvBase64', data.csvBase64) : hidden('csv', data.csv)
   const format = data.formatKey ? hidden('format', data.formatKey) : ''
-  const apply = !data.members.length ? '<p class="notice">There are no valid member rows to import.</p>'
+  const apply = data.erasedOriginal ? '<p class="notice">This file contains an erased identity. Remove the affected data in the source before uploading it again.</p>'
+    : !data.members.length ? '<p class="notice">There are no valid member rows to import.</p>'
     : data.conflicts.length ? '<p class="notice">Resolve the rows marked for review before importing.</p>'
     : form('import.apply', '/app/import', source + format + hidden('fingerprint', data.fingerprint) + `<label class="check"><input type="checkbox" required>I reviewed ${data.members.length === 1 ? 'this' : 'these'} ${quantity(data.members.length, 'member row')} and approve this import.</label>`, 'Import these members')
-  return panel('Review the import', `<div class="panel-body"><p>${quantity(data.members.length, 'member row')} from ${h(data.format)}. Imported people start inactive; activate each in People before inviting them.</p>${notes}</div>${members}${body(apply)}`, { icon: 'upload', id: 'review' })
+  return panel('Review the import', `<div class="panel-body"><p>${quantity(data.members.length, 'member row')} from ${h(data.format)}. Imported people start inactive; activate each in People before inviting them.</p>${retained}${notes}</div>${members}${body(apply)}`, { icon: 'upload', id: 'review' })
 }
 
 export function importPage(s: any, notice: any) {

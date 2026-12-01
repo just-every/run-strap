@@ -375,7 +375,7 @@ export const commandCatalogue = () => Object.entries(handlers).map(([name,spec])
 
 export async function command(db: D1Database, who: Actor, name: string, input: Record<string,unknown>, context: NoticeContext = {}) {
   insist(input && typeof input === 'object' && !Array.isArray(input),'invalid_input');
-  const loaded = await load(db,who), tx = new Transaction(db,loaded.state,loaded.who);
+  const loaded = await load(db,who), tx = new Transaction(db,loaded.state,loaded.who,name==='person.erase');
   tx.notices = context;
   if (who.role === 'agent') insist(['plan.cancellation.prepare','lead.success.prepare','attendance.plan.prepare','recommendation.prepare','classes.prepare','pack.prepare','reminder.prepare','booking.change.prepare','series.prepare','series.change.prepare'].includes(name),'agents_can_only_prepare',403);
   const spec = Object.hasOwn(handlers, name) ? handlers[name as keyof typeof handlers] : undefined;

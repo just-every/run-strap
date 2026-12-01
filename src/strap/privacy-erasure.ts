@@ -5,10 +5,10 @@ import archivePolicy from './archive-policy.mjs';
 import { humanOwner, id, insist, instant, list, now, text, type Person, type RecordData, type State } from './domain/types';
 import type { Transaction } from './domain/store';
 import { hash } from './credentials';
-import { importContext } from './movein';
+import { commitMemberErasure } from './privacy-import-custody';
 import { privacyBillingKinds,retireBilling } from './privacy-billing';
 import { relationshipKinds,redactRelationship } from './privacy-related';
-import { retireD1ImportCustody, type D1Sql } from '../modules/import-kit/src/d1/index';
+import type { D1Sql } from '../modules/import-kit/src/d1/index';
 
 const disposable=new Set('memberCheckin memberProfile memberNote memberMessage memberPreference memberPreferenceEvent messagePreference messagePreferenceEvent messagePreferenceLaunch memberInvitation notice waiverLaunch waiverTabletLaunch intakeResponse intakeTabletLaunch attendanceAvailability attendancePlan renewalFollowup recognition recognitionLaunch recognitionPreference recognitionPreferenceEvent recoveryTask successProposal successTask reminderTask reminderTaskEvent classReminder marketingMessage marketingSuppression marketingSyncPending smsConsentReceipt smsTestSubmission smsTestInbound smsTestStatus privacyReview absencePreview'.split(' '));
 const automationKinds=new Set(['automationTask','automationOutcome','automationEvent','automationDeliveryPreview','automationDelivery','nurtureEnrollment','nurtureTask','nurtureOffer','introPreview']);
@@ -78,27 +78,6 @@ export async function disposeRetention(tx: Transaction, retained: RecordData) {
   const portability=await createPortability({db:tx.db,policy:archivePolicy});
   tx.sql.push(...await portability.redactionStatements(),...await portability.invalidateTransfersStatements());
   tx.sql.push(tx.statement('DELETE FROM st_records WHERE id=? AND kind=?',retained.id,'privacyRetention'));
-}
-/** Collect Base's own checkpoint SQL without changing its policy or transaction boundary. */
-async function checkpoint(db: D1Database): Promise<D1Sql[]> {
-  const specs=new WeakMap<object,D1Sql>();
-  const prepare=(sql:string,params:unknown[]=[]): any => {
-    const native=params.length?db.prepare(sql).bind(...params):db.prepare(sql);
-    const wrapped=new Proxy(native,{get(target,key) {
-      if(key==='bind')return (...values:unknown[])=>prepare(sql,values);
-      if(key==='privacySql')return {sql,params};
-      const value=(target as any)[key];return typeof value==='function'?value.bind(target):value;
-    }});
-    specs.set(wrapped,{sql,params});return wrapped;
-  };
-  const recording=new Proxy(db,{get(target,key) {
-    if(key==='prepare')return prepare;
-    const value=(target as any)[key];return typeof value==='function'?value.bind(target):value;
-  }});
-  const portability=await createPortability({db:recording,policy:archivePolicy});
-  return [...await portability.redactionStatements(),...await portability.invalidateTransfersStatements()].map(statement=>{
-    const spec=(statement as any).privacySql ?? specs.get(statement);insist(spec,'privacy_checkpoint_unavailable',500);return spec;
-  });
 }
 const auditFields=new Set('id personId action command actorId actorRole staffMade right channel at createdAt changed'.split(' '));
 const privateFields=new Set('name email phone emergencyContact before after result requestBasis reason comment note notes cancelReason suppressionReason body subject recipient text signature url checkoutUrl providerSessionId paymentMethodId customerId'.split(' '));
@@ -185,16 +164,10 @@ export async function eraseUsedMember(db: D1Database, tx: Transaction, request: 
   put('staffAction',{id:id(),action:'privacy.erase.confirm',command:'privacy.erase.confirm',personId:member.id,actorId:tx.who.id,actorRole:tx.who.role,staffMade:true,right:'privacy',channel:request.channel,at,
     before:{privacy:true,status:'verified',balanceCents:review.balanceCents},after:{privacy:true,status:'erased',receiptId:receipt.id,balanceCents:receipt.balanceAfterCents}});
   sql('UPDATE st_meta SET version=version+1 WHERE id=1');sql('DELETE FROM st_assert');
-  const context=importContext(db,tx.who), targets=context.storage.targets;
-  // Import custody regards a redacted, fenced identity as absent. The stable native ID remains for the ledger.
-  const privacyTargets={...targets,matches(row:any,dest:string,kind:string,key:string) {
-    return row?targets.matches(row,dest,kind,key):{sql:'EXISTS(SELECT 1 FROM st_people WHERE id=? AND erased_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM st_import_people_revisions WHERE person_id=?)',params:[key,key]};
-  }};
   try {
-    await retireD1ImportCustody({target:{kind:'member',id:member.id},values:[...new Set(identities)]},native,
-      {...context,storage:{...context.storage,targets:privacyTargets}},await checkpoint(db));
+    await commitMemberErasure(db,tx.who,member.id,identities,native);
   } catch(error) {
-    if(/st_assert|CHECK constraint|IMPORT_ATOMIC_GUARD|IMPORT_FINAL_GUARD/.test(String(error)))insist(false,'privacy_review_changed',409);
+    if(/st_assert|CHECK constraint|IMPORT_ATOMIC_GUARD|IMPORT_FINAL_GUARD|IMPORT_CUSTODY_STATE_CHANGED/.test(String(error)))insist(false,'privacy_review_changed',409);
     throw error;
   }
   return receipt;

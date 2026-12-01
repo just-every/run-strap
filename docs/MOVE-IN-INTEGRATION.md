@@ -13,7 +13,7 @@ Owner instructions and the CSV format are in [Move members into Strap](MOVE-IN.m
 | `import.rollback` | `{ jobId }` | `{ job }` |
 | `import.journal` | `{ jobId }` | `{ job, originals, batches, undo }` |
 
-Use `format: 'wellnessliving'` for the All Clients CSV. The original member CSV remains the default. The WellnessLiving browser form carries the reviewed file as `csvBase64` in place of `csv` to preserve the bytes across review and apply.
+Use `format: 'wellnessliving'` for the All Clients CSV. The original member CSV remains the default. The WellnessLiving browser form carries the reviewed file as `csvBase64` in place of `csv` to preserve the bytes across review and apply. Its preview adds `retainedColumns` for headers that only travel in the original and `erasedOriginal` to flag a file that cannot be retained. A new WellnessLiving job cannot start with a native identity conflict. Replaying an already approved file uses its existing job.
 
 Job lists filter `ik_jobs` by `destination='strap:members'`, the registered namespace and mapping version pairs, and the authenticated owner's `principal_id`. Detailed reads also enforce this binding. Render job/checkpoint states from the returned kit job; do not infer completion from an HTTP success.
 

@@ -1,4 +1,5 @@
-import { sha256 } from '../../modules/import-kit/src/d1/index';
+import { sha256, type D1Sql } from '../../modules/import-kit/src/d1/index';
+import { commitMemberErasure } from '../privacy-import-custody';
 import { DomainError, insist, type Actor, type Person, type RecordData, type State } from './types';
 import type { NoticeContext } from './notices';
 
@@ -65,8 +66,16 @@ export async function loadSystem(db: D1Database): Promise<{ state: State; who: A
 export class Transaction {
   sql: D1PreparedStatement[] = [];
   notices: NoticeContext = {};
-  constructor(public db: D1Database, public state: State, public who: Actor) {}
-  statement(sql: string, ...args: unknown[]) { return this.db.prepare(sql).bind(...args); }
+  erasure?: { memberId: string; identities: string[] };
+  private erasureSql?: WeakMap<D1PreparedStatement, D1Sql>;
+  constructor(public db: D1Database, public state: State, public who: Actor, erase = false) {
+    if (erase) this.erasureSql = new WeakMap();
+  }
+  statement(sql: string, ...params: unknown[]) {
+    const statement = this.db.prepare(sql).bind(...params);
+    this.erasureSql?.set(statement, { sql, params });
+    return statement;
+  }
   future(value: string) {
     // SQLite's clock is evaluated by the committing Worker, after any queue wait.
     this.sql.push(this.statement("INSERT INTO st_assert(value) SELECT CASE WHEN julianday(?)>julianday('now') THEN 1 ELSE 0 END",value));
@@ -92,15 +101,25 @@ export class Transaction {
       : who.isOwner
       ? this.statement("INSERT INTO st_assert(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND email=? AND status='active' AND role='owner' AND version=?) THEN 1 ELSE 0 END",who.id,who.email,state.operator.version)
       : this.statement("INSERT INTO st_assert(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM oa_operators o JOIN st_people p ON lower(p.email)=lower(o.email) WHERE o.id=? AND o.status='active' AND o.version=? AND p.id=? AND p.active=1 AND p.erased_at IS NULL AND p.role=? AND p.version=?) THEN 1 ELSE 0 END",who.id,state.operator.version,who.personId,p?.role,p?.version);
+    const statements = [
+      this.statement('INSERT INTO st_assert(value) SELECT CASE WHEN version=? THEN 1 ELSE 0 END FROM st_meta WHERE id=1',state.version),
+      authorization,...this.sql,
+      this.statement('UPDATE st_meta SET version=version+1 WHERE id=1'),this.statement('DELETE FROM st_assert'),
+    ];
     try {
-      await this.db.batch([
-        this.statement('INSERT INTO st_assert(value) SELECT CASE WHEN version=? THEN 1 ELSE 0 END FROM st_meta WHERE id=1',state.version),
-        authorization,...this.sql,
-        this.statement('UPDATE st_meta SET version=version+1 WHERE id=1'),this.statement('DELETE FROM st_assert'),
-      ]);
+      if (this.erasure) {
+        const native = statements.map(statement => {
+          const spec = this.erasureSql?.get(statement);
+          insist(spec, 'privacy_native_statement_unavailable', 500);
+          return spec;
+        });
+        await commitMemberErasure(this.db, who, this.erasure.memberId, this.erasure.identities, native);
+      } else {
+        await this.db.batch(statements);
+      }
     } catch (error) {
       const message = String(error);
-      if (/st_assert|CHECK constraint|UNIQUE constraint|strap_commit_conflict/.test(message)) throw new DomainError('conflict_refresh_and_retry',409);
+      if (/st_assert|CHECK constraint|UNIQUE constraint|strap_commit_conflict|IMPORT_ATOMIC_GUARD|IMPORT_FINAL_GUARD|IMPORT_CUSTODY_STATE_CHANGED/.test(message)) throw new DomainError('conflict_refresh_and_retry',409);
       throw error;
     }
   }
