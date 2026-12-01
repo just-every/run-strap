@@ -64,7 +64,17 @@ test(
     run(async (h) => {
       const { member, supplier } = await init(h),
         small = await h.cmd("retail.sku.add", variant(supplier, "S")),
-        large = await h.cmd("retail.sku.add", variant(supplier, "L"));
+        large = await h.cmd("retail.sku.add", { ...variant(supplier, "L"), category: "  Apparel  " });
+      assert.equal(large.category, "Apparel");
+      assert.equal(small.category, undefined);
+      const categoryPage = await h.send("/app/retail?category=APPAR", undefined, h.owner);
+      assert.equal(categoryPage.status, 200);
+      assert.match(categoryPage.text, /<td[^>]*>SHIRT-L<\/td>/);
+      assert.doesNotMatch(categoryPage.text, /<td[^>]*>SHIRT-S<\/td>/);
+      const noMatch = await h.send(`/app/retail?category=apparel&barcode=${small.barcode}`, undefined, h.owner);
+      assert.match(noMatch.text, /No matching stock/);
+      const exit = (await h.send("/api/strap/exit.json", undefined, h.owner)).value;
+      assert.equal(JSON.parse(exit.tables.st_records.find(row => row.id === large.id).data).category, "Apparel");
       const annex = await h.cmd("location.save", {
         name: "Annex",
         timeZone: "America/Los_Angeles",

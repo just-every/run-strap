@@ -87,6 +87,7 @@ test(
           sku: "S",
           barcode: "synthetic-strap-101",
           variant: "Small",
+          category: "Apparel",
           supplierId: supplier.id,
           priceCents: 2000,
           lowStock: 1,
@@ -203,6 +204,7 @@ test(
       await h.enroll(owner);
       const after = (await h.send("/api/strap/retail", undefined, owner)).value;
       assert.deepEqual(after, before);
+      assert.equal(after.skus.find(row => row.id === sku.id).category, "Apparel");
       assert.deepEqual(await h.cmd("retail.sell", input, owner), sale);
       const replay = (await h.send("/api/strap/retail", undefined, owner))
         .value;

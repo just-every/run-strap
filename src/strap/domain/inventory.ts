@@ -66,6 +66,7 @@ export function saveSku(tx: Transaction, input: Record<string, unknown>) {
     const sku = text(input.sku, "sku", 80),
       barcode = text(input.barcode, "barcode", 100),
       supplier = record(tx.state, input.supplierId, "supplier");
+    const category = typeof input.category === "string" ? input.category.trim() : input.category;
     insist(
       !list(tx.state, "sku").some(
         (s) =>
@@ -80,6 +81,7 @@ export function saveSku(tx: Transaction, input: Record<string, unknown>) {
       barcode,
       name: text(input.name, "product_name", 160),
       variant: text(input.variant, "variant", 80),
+      ...(category === undefined || category === "" ? {} : { category: text(category, "category", 80) }),
       supplierId: supplier.id,
       priceCents: integer(input.priceCents, "price_cents", 1, 100_000_000),
       lowStock: integer(input.lowStock, "low_stock", 0, 1_000_000),

@@ -88,7 +88,7 @@ export async function retailBrowser(h, { large }) {
   await screens(h, "SALE-003", async (page, width) => {
     await page.getByLabel("Find barcode", { exact: true }).fill(large.barcode);
     await page
-      .getByRole("button", { name: "Look up barcode", exact: true })
+      .getByRole("button", { name: "Find stock", exact: true })
       .click();
     assert.ok(
       await page.getByRole("cell", { name: large.sku, exact: true }).count(),

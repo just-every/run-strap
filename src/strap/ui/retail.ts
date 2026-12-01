@@ -73,31 +73,32 @@ export function retailPage(s: any, query: URLSearchParams) {
       ], "", "");
   const quantity = () =>
     field("quantity", "Quantity", 1, "number", 'required min="1" step="1"');
-  const barcode = query.get("barcode")?.trim(),
-    visibleStock = barcode
-      ? r.stock.filter(
-          (v: any) =>
-            r.skus.find((x: any) => x.id === v.skuId)?.barcode === barcode,
-        )
-      : r.stock;
-  const stocks = visibleStock
+  const barcode = query.get("barcode")?.trim() ?? "";
+  const category = query.get("category")?.trim() ?? "";
+  const categoryNeedle = category.toLowerCase();
+  const matchingSkus = new Map<string, any>(r.skus
+    .filter((item: any) => (!barcode || item.barcode === barcode)
+      && (!categoryNeedle || item.category?.toLowerCase().includes(categoryNeedle)))
+    .map((item: any) => [item.id, item]));
+  const stocks = r.stock
+    .filter((v: any) => matchingSkus.has(v.skuId))
     .map((v: any) => {
-      const item = r.skus.find((x: any) => x.id === v.skuId);
-      return `<tr>${cell("SKU", breakable(item.sku))}${cell("Product", breakable(item.name + " · " + item.variant))}${cell("Barcode", breakable(item.barcode))}${cell("Location", breakable(s.locations.find((l: any) => l.id === v.locationId)?.name))}${cell("On hand", breakable(v.onHand) + (v.low ? " <strong>Low stock</strong>" : ""))}${cell("Unit price", breakable(money(item.priceCents)))}</tr>`;
+      const item = matchingSkus.get(v.skuId);
+      return `<tr>${cell("SKU", breakable(item.sku))}${cell("Product", breakable(item.name + " · " + item.variant))}${cell("Category", item.category ? breakable(item.category) : "—")}${cell("Barcode", breakable(item.barcode))}${cell("Location", breakable(s.locations.find((l: any) => l.id === v.locationId)?.name))}${cell("On hand", breakable(v.onHand) + (v.low ? " <strong>Low stock</strong>" : ""))}${cell("Unit price", breakable(money(item.priceCents)))}</tr>`;
     })
     .join("");
   const catalog = panel(
     "Stock by location",
-    `<form class="form" method="get" action="/app/retail">${field("barcode", "Find barcode", barcode ?? "")}<button class="btn" type="submit">Look up barcode</button></form>` +
+    `<form class="form" method="get" action="/app/retail">${field("barcode", "Find barcode", barcode)}${field("category", "Find category", category)}<button class="btn" type="submit">Find stock</button></form>` +
       (stocks
         ? table(
-            ["SKU", "Product", "Barcode", "Location", "On hand", "Unit price"],
+            ["SKU", "Product", "Category", "Barcode", "Location", "On hand", "Unit price"],
             stocks,
           )
         : emptyLine(
-            barcode
-              ? "No matching barcode."
-              : "Add a supplier and two or more SKU variants to begin.",
+            barcode || category
+              ? "No matching stock."
+              : "Add a supplier and a SKU variant to begin.",
           )),
   );
   const setup = panel(
@@ -123,6 +124,7 @@ export function retailPage(s: any, query: URLSearchParams) {
               field("sku", "SKU", "", "text", "required") +
               field("name", "Product name", "", "text", "required") +
               field("variant", "Size or variant", "", "text", "required") +
+              field("category", "Category (optional)", "", "text", 'maxlength="80"') +
               field("barcode", "Barcode", "", "text", "required") +
               select(
                 "supplierId",
