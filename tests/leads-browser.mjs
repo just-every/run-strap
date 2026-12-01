@@ -133,6 +133,27 @@ async function offerContext(browser,h,cookie,width) {
   await context.route(h.origin+'/**',async route=>{const path=new URL(route.request().url()).pathname;if(!path.includes('..')&&/\.(css|svg|woff2|png|ico)$/.test(path))return route.fulfill({body:await readFile(join(process.cwd(),'public',path)),contentType:{'.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.ico':'image/x-icon'}[extname(path)]});return route.continue()})
   const split=cookie.indexOf('=');await context.addCookies([{name:cookie.slice(0,split),value:cookie.slice(split+1),url:h.origin}]);return context
 }
+export async function introMonthlyBrowser(h,{member,offer,firstCharge}) {
+  const browser=await chromium.launch(launchOptions)
+  await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})
+  try {
+    for(const width of [1440,390])for(const [who,cookie,path] of [['owner',h.owner,'/app/leads'],['member',member.cookie,'/app/offers']]) {
+      const context=await offerContext(browser,h,cookie,width),page=await context.newPage()
+      await page.goto(h.origin+path)
+      const card=page.locator(`[data-nurture-offer="${offer.id}"]`)
+      await card.scrollIntoViewIfNeeded()
+      assert.ok(await card.getByText(firstCharge,{exact:false}).first().isVisible())
+      assert.ok(await card.getByText('$189.00 on the first of each month',{exact:true}).isVisible())
+      assert.ok(await card.getByText('Stop immediately in one step',{exact:false}).isVisible())
+      const confirm=card.getByRole('checkbox',{name:'I agree to the prorated charge and monthly studio invoices.'})
+      if(who==='member')assert.equal(await confirm.isChecked(),false)
+      else assert.ok(await card.getByText('The member can accept these exact terms',{exact:false}).isVisible())
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+      await page.screenshot({path:join(process.env.STRAP_PROOF_DIR,`PLAN-001-intro-monthly-${who}-${width}.png`),fullPage:true})
+      await context.close()
+    }
+  } finally {await browser.close()}
+}
 export async function referralBrowser(h,{desk,referrer,friend,phone}) {
   const browser=await chromium.launch(launchOptions);let submitted=phone
   await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})

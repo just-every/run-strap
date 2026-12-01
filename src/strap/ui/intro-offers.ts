@@ -37,6 +37,7 @@ export function introOffersPanel(s: any, chosen = '') {
   const sales = data.sales.filter((r: any) => !chosen || r.personId === chosen).map((r: any) => `<article data-intro-sale="${h(r.id)}"><h3>${h(r.offerName)} · ${statusPill(r.expiresAt > new Date().toISOString() ? 'active' : 'expired')}</h3>`
     +(staff ? `<p>${h(person(s,r.personId))}</p>` : '')+`<p>${r.credits} original visits · ${money(r.amountCents)} original charge. Starts ${when(s,r.startsAt)}; expires ${when(s,r.expiresAt)} (exclusive). See Class packs and Credit history for available visits and usage.</p>`
     +(staff && r.exceptionReason ? `<p>Eligibility exception: ${h(r.exceptionReason)}. Retained in staff history under the price right.</p>` : '')
-    +'<p>Expiry alone creates no membership or invoice. <a href="#freezes">Review a separately offered recurring invoice agreement</a> to accept or decline; any agreement states its exact price, interval and first due date. No card or bank collection is authorized.</p></article>').join('');
+    +'<p>Expiry alone creates no membership or invoice. '+(staff ? '' : '<a href="/app/offers">Check Studio offers for your next membership</a>. ')+
+      '<a href="#freezes">Review a separate recurring invoice agreement</a> to see its exact price, interval and first due date. No card or bank collection is authorized.</p></article>').join('');
   return panel('Intro offers',body('<p>Choose a short introduction to the studio. Identity and household eligibility are checked privately by the owner before purchase.</p>'+setup+(offers || emptyLine('No intro offers are currently available.'))+previews+sales),{id:'intro-offers',icon:'card'});
 }

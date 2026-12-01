@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "f8a5b9555e0cf1589ea9efc4786085d4792227f5348aa558401b5cdcb57aa49c",
+      "sha256": "9f11626242540b84dfabe64074897ac3d263fe02c5102f9ae19834f588452912",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "87c151cb46a823811265f3b336286bc30e1648fab80b952601990f83995aed36",
+      "sha256": "f1a2542f327d0af67de0469a486641bf5d6065e6c3d87a8375a39594ec0ee185",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "3d767c16e88ee07d7b4304092f613eeda114034cd0ed53d4ca34703699573a60",
+      "sha256": "91fd32cd0c98a6efb9263cc64e831b7fcfefe4c45ae33d640e71394af4cbee69",
       "executable": false
     },
     "docs/classes.md": {
@@ -3306,7 +3306,7 @@
       "executable": false
     },
     "src/strap/domain/contract-billing.ts": {
-      "sha256": "ab42510d8ef592c513f726198e96b9cd42b648eadd762050f2e14330d599b9e9",
+      "sha256": "e1de533b8cfc79982e45c23b9cf584d7c3c9de41340eee7ab03271c9c6ee3a9d",
       "executable": false
     },
     "src/strap/domain/contract-cancellations.ts": {
@@ -3418,7 +3418,7 @@
       "executable": false
     },
     "src/strap/domain/leads.ts": {
-      "sha256": "84daf15238d16b26bab4dae2e36e092fab18aa3a10d2a92fa734c8f27c5bcba7",
+      "sha256": "1704dd2736fd544ca397bfef99ab77b1aba80a5187bda2f6b79623146f45c143",
       "executable": false
     },
     "src/strap/domain/locations.ts": {
@@ -3542,7 +3542,7 @@
       "executable": false
     },
     "src/strap/domain/staff-actions.ts": {
-      "sha256": "fe2a67fc34b645d49584b811f7672530de0c99563d7bb494d6b4b422429cd1f9",
+      "sha256": "f0e0bd6e7f7435e1952a96a9471e7dbc07a2c39ebb439ac96d6feef95858e769",
       "executable": false
     },
     "src/strap/domain/staff-command-access.ts": {
@@ -3934,7 +3934,7 @@
       "executable": false
     },
     "src/strap/ui/contract-invoices.ts": {
-      "sha256": "54279b52e3a30921ff6356063076df1838619197a1de212097717506ac18a95c",
+      "sha256": "e2934b376b7682649f062ca9d64556225839e61ff1b67e3615d9f35426ea14b5",
       "executable": false
     },
     "src/strap/ui/cooling-refund-value.ts": {
@@ -4018,7 +4018,7 @@
       "executable": false
     },
     "src/strap/ui/intro-offers.ts": {
-      "sha256": "006bafc4a639faf5f9b6b11ed11aeb224a82f0e56a244e70926f83c90975e634",
+      "sha256": "0a944ad1c49e12366dec1119fe0d9b977181399623b5a7845016a7e57a30df89",
       "executable": false
     },
     "src/strap/ui/kiosk.ts": {
@@ -4030,7 +4030,7 @@
       "executable": false
     },
     "src/strap/ui/leads.ts": {
-      "sha256": "7abaa464267886d5e6467e875d6e499f601402089a469544b92cce42b463886c",
+      "sha256": "8ac5f7f7a631b7b16ffa7f49043f2ec81b91fc11b6a82b005d64e7ae5d616fa3",
       "executable": false
     },
     "src/strap/ui/locations.ts": {
@@ -4170,7 +4170,7 @@
       "executable": false
     },
     "src/strap/ui/staff-actions.ts": {
-      "sha256": "13d61ace05d6a169a40f6b89f33647be5fcf9b38567fddd1e549c8a985205ae5",
+      "sha256": "1cc6b187af4602a58ac3291d003a27664c52b260915e21af6ccef3490e862813",
       "executable": false
     },
     "src/strap/ui/staff-desk.ts": {
@@ -4562,15 +4562,15 @@
       "executable": false
     },
     "tests/leads-browser.mjs": {
-      "sha256": "86b34092ee140638782edbbcae2452a1686fc6069d757cb393db1030b1ff6612",
+      "sha256": "1ed23c83f9206c52358c57104d333b8e407e235863904dd521e968509a84380a",
       "executable": false
     },
     "tests/leads-clock.mjs": {
-      "sha256": "47c64137067eb7886ded66327b5dcf657848083ec6caad0f9cb1de6448f4fcef",
+      "sha256": "4d531e3a8e85229bb9b7e51a45c16e87e1c38957db2ae329a662991787f0db3d",
       "executable": false
     },
     "tests/leads.test.mjs": {
-      "sha256": "b86846a0edaab8714c0fb5edbfcb444e55fb219561690d6f4ce74af965a3e88c",
+      "sha256": "d3d593482bdc2318368aa4a7db6e505a509041e7749b9ac5af7a5987ec5c8e71",
       "executable": false
     },
     "tests/locations-browser.mjs": {

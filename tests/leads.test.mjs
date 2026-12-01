@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile, rename, writeFile } from 'node:fs/promises'
 import { run } from './harness.mjs'
 import { leadsClock } from './leads-clock.mjs'
 
@@ -494,6 +495,124 @@ test('LEAD-003: real intro purchases receive approved welcome and preparation, a
   assert.equal((await h.state(coach.cookie)).nurture.messages.length,0)
   await h.cmd('lead.nurture.pause',{id:sequence.id})
 }))
+
+test('PLAN-001: an intro offer discloses the prorated charge and renews once only after personal acceptance',{timeout:120000},()=>leadsClock(()=>run(async h=>{
+  await h.confirmSetup(h.owner)
+  await h.cmd('studio.save',{location:'Brooklyn studio',timeZone:'America/New_York'})
+  const coach=await h.person('MonthlyCoach','instructor'),member=await h.person('MonthlyMember'),unaccepted=await h.person('MonthlyUnaccepted')
+  const intro=await h.cmd('intro.offer.save',{name:'Try Mat Yoga',days:1,credits:1,amountCents:2000,eligibility:'new',limit:'person',eligibleServices:['Mat Yoga']})
+  const sequence={introOfferId:intro.id,welcome:'Welcome to the studio.',guidance:'Bring your mat.',offerText:'Keep practicing with monthly access.',planName:'Monthly Mat Yoga',membershipType:'monthly',amountCents:18900}
+  await h.cmd('lead.nurture.save',sequence,coach.cookie,403)
+  await h.cmd('lead.nurture.save',sequence)
+  const sales=[]
+  for(const p of [member,unaccepted]) {
+    await h.cmd('preferences.save',{revision:0,requestId:'monthly-consent',marketingInApp:true,consentStatement:'Send me intro and membership offers in my account'},p.cookie)
+    await h.cmd('intro.identity.verify',{personId:p.id,householdChecked:true,reason:'Verified new client'})
+    const preview=await h.cmd('intro.preview',{offerId:intro.id,requestId:'monthly-intro'},p.cookie)
+    sales.push(await h.cmd('intro.purchase',{id:preview.id,key:preview.key,confirm:true},p.cookie))
+  }
+  const start=new Date(Date.now()+4000).toISOString(),end=new Date(Date.parse(start)+1000).toISOString()
+  const {classes:[entry]}=await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:'2032-03-08',classes:[{title:'Mat Yoga',room:'Mat room',start,end,capacity:2,instructorId:coach.id}]})).id})
+  for(const p of [member,unaccepted]) {
+    const booking=await h.cmd('booking.book',{classId:entry.id},p.cookie)
+    await h.cmd('attendance.checkin',{id:booking.id},coach.cookie)
+  }
+  await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(end)-Date.now()+25)))
+  const {offers}=await h.cmd('lead.nurture.review',{})
+  const offer=offers.find(o=>o.personId===member.id)
+  assert.equal(offers.length,2)
+  const {terms}=offer,firstDueAt='2032-04-01T04:00:00.000Z'
+  assert.equal(terms.startsAt,sales[0].expiresAt)
+  assert.equal(terms.firstDueAt,firstDueAt,'invoices run on the studio clock after the daylight-saving change')
+  const cycleStart=Date.parse('2032-03-01T05:00:00Z')
+  const expected=Math.round(18900*(Date.parse(firstDueAt)-Date.parse(sales[0].expiresAt))/(Date.parse(firstDueAt)-cycleStart))
+  assert.equal(terms.firstChargeCents,expected)
+  assert.ok(expected>0 && expected<18900)
+  const firstCharge=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(expected/100)
+  const page=await h.send('/app/offers',undefined,member.cookie)
+  assert.equal(page.status,200)
+  for(const label of [firstCharge,'$189.00','Prorated first charge on acceptance','Next invoice','Thu, Apr 1','Stop immediately in one step','Join monthly membership'])
+    assert.ok(page.text.includes(label),label)
+  assert.ok(page.text.includes('name="confirm" value="true" required'))
+  assert.ok((await h.send('/app/packs',undefined,member.cookie)).text.includes('Check Studio offers for your next membership'))
+  assert.ok(!(await h.send('/app/offers',undefined,unaccepted.cookie)).text.includes(offer.id))
+  const ownerPage=await h.send('/app/leads',undefined,h.owner)
+  assert.ok(ownerPage.text.includes('The member can accept these exact terms'))
+  assert.ok(!ownerPage.text.includes('Join monthly membership'))
+  if(process.env.STRAP_PROOF_DIR)await(await import('./leads-browser.mjs')).introMonthlyBrowser(h,{member,offer,firstCharge})
+
+  const sweep=async()=>{for(let i=0;i<2;i++)await (await h.mf.getWorker()).scheduled({cron:'* * * * *'})}
+  await h.cmd('lead.nurture.review',{})
+  await sweep()
+  const before=await h.state()
+  assert.deepEqual(before.charges.map(c=>c.amountCents),[2000,2000])
+  assert.deepEqual(before.recurring.terms,[])
+  assert.equal(before.staffActions.filter(a=>a.command==='lead.nurture.review'&&a.right==='membership-sale'&&a.after.id===offer.id).length,1)
+  const auditPage=await h.send('/app/people?person='+member.id,undefined,h.owner)
+  assert.equal(auditPage.status,200)
+  assert.ok(auditPage.text.includes('Offer monthly studio invoices'))
+  const purchase={id:offer.id,key:offer.key,confirm:true,requestId:'accept-monthly'}
+  await h.cmd('lead.nurture.purchase',purchase,h.owner,403)
+  await h.cmd('lead.nurture.purchase',purchase,coach.cookie,403)
+  await h.cmd('lead.nurture.purchase',purchase,unaccepted.cookie,404)
+  await h.cmd('lead.nurture.purchase',{...purchase,key:'changed'},member.cookie,409)
+  await h.cmd('lead.nurture.purchase',{...purchase,confirm:false},member.cookie,409)
+  assert.deepEqual((await h.state()).charges,before.charges)
+  const separate=await h.cmd('plan.recurring.prepare',{packId:sales[0].packId,intervalMonths:1,requestId:'separate-intro-renewal'})
+  const form=await h.mf.dispatchFetch(h.origin+'/app/action?name=lead.nurture.purchase&returnTo=%2Fapp%2Foffers',{
+    method:'POST',headers:{host:new URL(h.origin).host,origin:h.origin,cookie:member.cookie,'content-type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({...purchase,confirm:'true'}).toString(),redirect:'manual'
+  })
+  assert.equal(form.status,303)
+  assert.equal(form.headers.get('location'),'/app/offers')
+  await h.cmd('plan.recurring.accept',{id:separate.id,key:separate.key},member.cookie,409)
+  const pack=await h.cmd('lead.nurture.purchase',purchase,member.cookie)
+  assert.equal((await h.cmd('lead.nurture.purchase',{...purchase,requestId:'new-retry'},member.cookie)).id,pack.id)
+  assert.equal(pack.termStartAt,terms.startsAt)
+  assert.equal(pack.expiresAt,firstDueAt)
+  const {classes:[next]}=await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:'2032-03-15',classes:[
+    {title:'Mat Yoga',room:'Mat room',start:'2032-03-17T22:00:00Z',end:'2032-03-17T23:00:00Z',capacity:2,instructorId:coach.id}
+  ]})).id})
+  assert.equal((await h.cmd('booking.book',{classId:next.id},member.cookie)).packId,pack.id)
+  const agreement=(await h.state(member.cookie)).recurring.terms.find(t=>t.id===pack.recurringTermsId)
+  assert.equal(agreement.acknowledgement.text,terms.consent)
+  assert.equal(agreement.acknowledgement.firstChargeCents,expected)
+  assert.equal(agreement.acknowledgement.firstDueAt,firstDueAt)
+  const charges=async cookie=>(await h.state(cookie)).charges.filter(c=>c.recurringTermsId===agreement.id).map(c=>c.amountCents)
+  assert.deepEqual(await charges(member.cookie),[expected])
+  await sweep()
+  assert.deepEqual(await charges(member.cookie),[expected])
+
+  const clock=process.env.STRAP_RECOVERY_CLOCK
+  let offset=Number(await readFile(clock,'utf8'))
+  const jump=async target=>{
+    offset=Math.ceil((Date.parse(target)-(Date.now()-offset*1000))/1000)
+    await writeFile(clock+'.new',String(offset))
+    await rename(clock+'.new',clock)
+    await new Promise(resolve=>setTimeout(resolve,50))
+    await sweep()
+    for(const p of [member,unaccepted])p.cookie=await h.signIn(p.email)
+  }
+  await jump(firstDueAt)
+  let renewed=(await h.state(member.cookie)).recurring
+  assert.equal(renewed.invoices.length,1)
+  assert.equal(renewed.invoices[0].dueAt,firstDueAt)
+  assert.equal(renewed.invoices[0].amountCents,18900)
+  assert.equal(renewed.terms.find(t=>t.id===agreement.id).nextRenewalAt,'2032-05-01T04:00:00.000Z')
+  assert.deepEqual(await charges(member.cookie),[expected,18900])
+  const declined=await h.state(unaccepted.cookie)
+  assert.deepEqual(declined.charges.map(c=>c.amountCents),[2000])
+  assert.deepEqual(declined.recurring.invoices,[])
+  assert.equal(declined.nurture.offers[0].status,'suppressed')
+  const stopPage=await h.send(terms.stopPath.split('#')[0],undefined,member.cookie)
+  assert.ok(stopPage.text.includes('Stop future invoices now'))
+  await h.cmd('plan.recurring.stop',{id:agreement.id,requestId:'stop-monthly'},member.cookie)
+  await jump('2032-05-01T04:00:00.000Z')
+  renewed=(await h.state(member.cookie)).recurring
+  assert.equal(renewed.terms.find(t=>t.id===agreement.id).status,'stopped')
+  assert.equal(renewed.invoices.length,1)
+  assert.deepEqual(await charges(member.cookie),[expected,18900])
+}),{date:'2032-03-13T05:00:00Z',pattern:'PLAN-001: an intro offer'}))
 
 test('LEAD-005: approved former-member audiences renew native plans, phone referrals attribute once, rewards reconcile to later visits and opt-outs stay suppressed',{timeout:process.env.STRAP_PROOF_DIR?240000:120000},()=>run(async h=>{
   await h.confirmSetup(h.owner);await h.cmd('studio.save',{location:'Brooklyn studio',timeZone:'America/New_York'})

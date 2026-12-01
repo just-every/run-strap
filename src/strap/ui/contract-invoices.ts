@@ -24,7 +24,8 @@ export function recurringPanel(s: any, choices: [unknown,unknown][], staff: bool
       hidden('id',r.id)+identity()+(staff ? textarea('reason','Reason for stopping future invoices','','required maxlength="500"')+channel() : ''),'Stop future invoices now','quiet') : ''
     return `<article id="recurring-${h(r.id)}" data-recurring="${h(r.id)}"><h3>Recurring studio invoices · ${statusPill(r.stale ? 'stale' : r.status)}</h3>`
       + `<p>${h(staff ? person(s,r.personId)+': ' : '')}${money(r.amountCents)} every ${h(r.intervalMonths)} calendar month(s), on the agreed ${h(r.timeZone)} clock. ${r.entitlement && r.entitlement.kind !== 'credits' ? 'The existing visit plan continues each term.' : `${h(r.credits)} credits per new term; unused old credits expire under the old term.`}</p>`
-      + `<p>First invoice ${r.firstDueAt ? exact(s,r.firstDueAt) : 'Original first due date was not retained'}. Next invoice ${exact(s,r.nextRenewalAt)}. Invoices continue until stopped.</p>`
+      + (r.introSaleId ? `<p>Prorated first charge ${money(r.firstChargeCents)}. Membership starts ${when(s,r.startsAt,r.timeZone)}. First monthly invoice ${when(s,r.firstDueAt,r.timeZone)}. Next invoice ${when(s,r.nextRenewalAt,r.timeZone)}. Invoices continue until stopped.</p>`
+        : `<p>First invoice ${r.firstDueAt ? exact(s,r.firstDueAt) : 'Original first due date was not retained'}. Next invoice ${exact(s,r.nextRenewalAt)}. Invoices continue until stopped.</p>`)
       + `<p>Original accepted agreement terms:</p><p data-recurring-consent="${h(r.id)}">${h(r.consent)}</p><p><a href="${h(r.stopPath)}">Stop future invoices in one step</a>. Stopping is effective immediately, without a member reason. Access continues to the current term end.</p>`
       + saleContext(r)
       + (staff && r.status === 'preview' && r.contractAcceptanceChannel === 'in-person' ? `<p>The member’s required checkbox says: “${h(acceptancePresenceText)}”</p>` : '')
