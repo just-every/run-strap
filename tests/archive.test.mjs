@@ -158,11 +158,6 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     await h.cmd('payment.record',{personId:member.id,amountCents:5000,reference:'Processor-backup-1'})
     const csv=await readFile('tests/fixtures/members.csv','utf8'),preview=await h.cmd('import.preview',{csv})
     await h.cmd('import.apply',{csv,fingerprint:preview.fingerprint})
-    const workbook=await readFile('tests/fixtures/vagaro-customer-list.xlsx');
-    const vagaroInput={format:'vagaro',workbook:workbook.toString('base64')};
-    const vagaroPreview=await h.cmd('import.preview',vagaroInput);
-    const vagaroJob=(await h.cmd('import.apply',{...vagaroInput,fingerprint:vagaroPreview.fingerprint})).job;
-    assert.equal((await h.cmd('import.resume',{jobId:vagaroJob.id})).job.state,'completed');
     const passkey = softwarePasskey(h.origin), options = await h.cmd('mfa.passkey.options', { purpose: 'register' })
     await h.cmd('mfa.passkey.register', { challenge_id: options.challenge_id, ...passkey.registration(options.publicKey.challenge) })
     const factorMaterial = (await h.db.prepare('SELECT sealed_secret,credential_id,public_key FROM st_mfa_factors').all()).results.flatMap(Object.values).filter(Boolean)
@@ -233,12 +228,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual(portable.tables.st_records.filter(r=>r.kind==='widgetClass').map(r=>JSON.parse(r.data)),[widgetProof.publication]);
     assert.ok(!('st_tax_connections' in portable.tables));assert.ok(!download.text.includes(billingAuth.STRIPE_TAX_TEST_KEY),'portable exit excludes the configured tax provider credential');
     assertPortableTax(portable,taxProof);
-    const sourceFiles=[
-      {name:'members.csv',bytes:csv},
-      {name:'members.csv',bytes:privacyFixture.csv},
-      {name:'vagaro-customer-list.xlsx',bytes:workbook},
-    ];
-    reconstructExit(portable,sourceFiles,taxProof,privacyFixture.sharedCourse)
+    reconstructExit(portable,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse)
     assertWaiverDocuments(portable,[signedBefore.value,guardianBefore.value,copyEvidenceBefore.value]);
     for(const table of ['st_evidence_copies','st_evidence_copy_mail'])assert.ok(!(table in portable.tables),'portable exit excludes initialized personal-copy credentials and mail review')
     for(const credential of [copyToken,copyRecord.token_hash,copyReview.connection_id])assert.ok(!download.text.includes(credential),'portable exit omits personal-copy authority')
@@ -292,8 +282,6 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const restoredOwner=await h.signIn(h.auth.OWNER_EMAIL)
     assert.equal((await h.send('/api/strap/exit.json',undefined,restoredOwner)).value.error,'mfa_enrollment_required','SEC-004 second factors never restore: the owner enrolls again before any export')
     await h.enroll(restoredOwner)
-    const restoredWorkbook=await h.cmd('import.journal',{jobId:vagaroJob.id},restoredOwner);
-    assert.equal(restoredWorkbook.originals[0].original.base64,vagaroInput.workbook,'native restore returns the exact imported workbook');
     assert.equal((await h.send('/booking/widget?embeddingOrigin='+encodeURIComponent(widgetOrigin))).status,404,'restored publication remains disconnected');
     for(const table of ['st_widget_signup_requests','st_widget_connections','st_widget_selections'])assert.equal((await h.db.prepare('SELECT COUNT(*) AS n FROM '+table).first()).n,0);
     const restoredPublications=(await h.send('/api/strap/exit.json',undefined,restoredOwner)).value.tables.st_records.filter(r=>r.kind==='widgetPublicationEvent').map(r=>JSON.parse(r.data));
@@ -350,7 +338,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.equal(adultHtmlAfter.status,200);assert.equal(adultHtmlAfter.text,adultHtmlBefore.text,'restored member downloads the identical readable signed evidence');
     assert.equal(guardianHtmlAfter.status,200);assert.equal(guardianHtmlAfter.text,guardianHtmlBefore.text,'owner retains identical historical guardian evidence');
     assert.equal((await h.send('/api/strap/waiver-evidence.html?id='+guardianEvidence.id,undefined,restoredGuardian)).status,404,'native restore cannot revive historical guardian HTML-download access');
-    reconstructExit(restoredDownload.value,sourceFiles,taxProof,privacyFixture.sharedCourse)
+    reconstructExit(restoredDownload.value,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse)
     const recoveredRenewals=(await h.send('/api/strap/reports/renewals?lowCredits=10000',undefined,restoredOwner)).value
     assert.equal(recoveredRenewals.rows.find(r=>r.packId===renewalRow.packId).followup.leadId,renewalTask.leadId,'RPT-007 native restore retains the pack/task relationship')
     assert.deepEqual(await h.cmd('renewal.followup.create',renewalInput,restoredOwner),renewalTask,'RPT-007 native restore reuses the once-only task')
@@ -447,6 +435,53 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
   } finally { if(h)await h.close();await rm(temporary,{recursive:true,force:true}) }
 })
 
+
+test('MOVE-003 / ARCHIVE-001: the Vagaro workbook and import journal survive native restore', { timeout: 180_000 }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'strap-vagaro-archive-'))
+  const source = join(temporary, 'source'), restored = join(temporary, 'restored')
+  const archive = join(temporary, 'vagaro.rer')
+  const workbook = await readFile('tests/fixtures/vagaro-customer-list.xlsx')
+  const input = { format: 'vagaro', workbook: workbook.toString('base64') }
+  let h
+  try {
+    await checkout(source)
+    await checkout(restored)
+    await exec(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'd1', 'migrations', 'apply', 'foundation', '--local'],
+      { cwd: source, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, maxBuffer: 2e6 })
+    h = await harness({ root: source })
+    assert.equal((await h.confirmSetup(h.owner)).status, 303)
+    const preview = await h.cmd('import.preview', input)
+    const applied = await h.cmd('import.apply', { ...input, fingerprint: preview.fingerprint })
+    const { job } = await h.cmd('import.resume', { jobId: applied.job.id })
+    assert.equal(job.state, 'completed')
+    const exit = await h.send('/api/strap/exit.json', undefined, h.owner)
+    assert.equal(exit.status, 200)
+    const [original] = exit.value.tables.ik_originals
+    assert.equal(original.name, 'vagaro-customer-list.xlsx')
+    assert.equal(original.size, workbook.length)
+    assert.equal(original.sha256, createHash('sha256').update(workbook).digest('hex'))
+    const identity = { auth: h.auth, owner: h.owner }
+    await h.close()
+    h = undefined
+
+    await command(source, ['export', '--output', archive, '--no-queue'])
+    await command(restored, ['import', '--input', archive, '--yes', '--no-queue'])
+    h = await harness({ root: restored, ...identity })
+    await h.state(identity.owner, 401)
+    const owner = await h.signIn(h.auth.OWNER_EMAIL)
+    await h.enroll(owner)
+    const journal = await h.cmd('import.journal', { jobId: job.id }, owner)
+    assert.equal(journal.job.fingerprint, preview.fingerprint)
+    assert.equal(journal.job.checkpoint, 12)
+    assert.equal(journal.job.state, 'completed')
+    assert.equal(journal.originals[0].name, original.name)
+    assert.deepEqual(Buffer.from(journal.originals[0].original.base64, 'base64'), workbook)
+    assert.equal((await h.state(owner)).people.length, 12)
+  } finally {
+    if (h) await h.close()
+    await rm(temporary, { recursive: true, force: true })
+  }
+})
 
 // Same origin is deliberate: restored owner IDs and an unchanged hostname are
 // insufficient authority to restart billing. Only the excluded live epoch is.
