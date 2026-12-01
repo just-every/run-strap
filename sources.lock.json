@@ -386,7 +386,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "f229e5b3c0f368243fabab71eca7d854dac5805b3f6ec3e3e1ab50c3a59d84ff",
+      "sha256": "ee2c75ef63916ae0b5666be84436d1c37b61b9c0fa450439090a930fe11a1ba8",
       "executable": false
     },
     "docs/INTEGRATIONS.md": {
@@ -454,7 +454,7 @@
       "executable": false
     },
     "examples/harbour-and-vine/README.md": {
-      "sha256": "a475b59be13fe6ee03f1d9fcc60e09c95034d8adc57571b89205188c00e8b051",
+      "sha256": "d2562dbb8f1d54b7f848f5b847c01a87d21b5565bf31d8a1733945a44da9e2f0",
       "executable": false
     },
     "HOMEPAGE-VARIANTS.md": {

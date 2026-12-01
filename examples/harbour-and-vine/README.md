@@ -20,7 +20,7 @@ rer setup --owner-email owner@harbour-and-vine.example --owner-name "Nina Park"
 rer dev
 ```
 
-Open the private launch link. If **Finish setup** appears, check the confirmation box and submit. The branding patch sets the installation name and colour. The example profile adds the customer schedule heading and introduction and the Melbourne time zone. Check the **Harbour & Vine** name at the signed-out Lobby and the **Wine tastings** heading after signing in as a customer. [Launcher recovery for containers](../../docs/getting-started.md#local-launch-recovery).
+Open the private launch link. If **Finish setup** appears, check the confirmation box and submit. In **Security**, enroll the owner's second factor before inviting people or granting staff access. The branding patch sets the installation name and colour. The example profile adds the customer schedule heading and introduction and the Melbourne time zone. Check the **Harbour & Vine** name at the signed-out Lobby and the **Wine tastings** heading after signing in as a customer. [Launcher recovery for containers](../../docs/getting-started.md#local-launch-recovery).
 
 ## Set up the two sites
 

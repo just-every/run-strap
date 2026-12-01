@@ -71,6 +71,7 @@ foreground server, press Ctrl-C and wait for it to exit before launching again.
 
 The first time you open Strap you see **Finish setup**. Check the owner name and email, tick the box and press
 **Finish setup**. Strap then opens on **Today**, which first asks for your studio's location and time zone.
+In **Security**, enroll an authenticator app or a passkey before inviting people, granting staff rights or downloading exports.
 
 ## Find your way around
 
