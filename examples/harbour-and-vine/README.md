@@ -11,7 +11,9 @@ git worktree add -b harbour-and-vine-local ../harbour-and-vine HEAD
 cd ../harbour-and-vine
 git apply --check examples/harbour-and-vine/branding.patch
 git apply examples/harbour-and-vine/branding.patch
-git add src/branding.json src/strap/ui/member.ts public/rer-theme.css public/fonts/fonts.css
+node scripts/edition-authoring/cli.mjs lock
+node scripts/edition-authoring/cli.mjs check
+git add src/branding.json src/strap/ui/member.ts public/rer-theme.css public/fonts/fonts.css sources.lock.json
 git commit -m "Brand Harbour & Vine [skip ci]"
 rer setup --owner-email owner@harbour-and-vine.example --owner-name "Nina Park"
 rer dev

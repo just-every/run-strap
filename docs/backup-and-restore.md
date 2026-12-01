@@ -48,7 +48,8 @@ Use the same owner email the archive was made with. Use `rer setup --port 8899 -
 if the original port is busy. Open the new private launch link and complete setup if prompted. Compare locations,
 booking rules, stock and a few stable record IDs from the old and new exit downloads. In **Security → Staff rights**,
 review saved scopes, then have a staff member sign in afresh, enroll a second factor and verify one permitted action and
-one expected refusal. The old sessions and factors are excluded by design. Complete each provider's connection review
+one expected refusal. The old sessions and factors are excluded by design. Reissue any invitation the recipient had
+yet to accept. Complete each provider's connection review
 before turning on delivery or payments. A damaged archive or a destination that holds data is refused.
 
 ## After erasing someone
