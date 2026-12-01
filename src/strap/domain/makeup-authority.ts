@@ -119,12 +119,23 @@ export function makeupRecipients(tx: Transaction, personId: string): string[] {
   return [...recipients];
 }
 
-export function makeupNotice(tx: Transaction, personId: string, notice: {id: string; subject: string; body: string; bookingIds?: string[]}) {
+export function courseNoticeParticipant(state: State, notice: RecordData): string | undefined {
+  const booking = state.records.get(notice.bookingId)?.data;
+  const credit = state.records.get(booking?.makeupCreditId)?.data;
+  const [, source, sourceId] = notice.id.split(':');
+  const absence = source === 'absence' || source === 'absence-restored' ? state.records.get(sourceId) : null;
+  const enrollment = state.records.get(notice.courseEnrollmentId ?? credit?.courseEnrollmentId ?? (absence?.kind === 'absence' ? absence.data.courseEnrollmentId : undefined));
+  return enrollment?.kind === 'courseEnrollment' ? enrollment.data.personId : undefined;
+}
+
+export function makeupNotice(tx: Transaction, personId: string, notice: {id: string; subject: string; body: string; bookingIds?: string[]; courseEnrollmentId?: string}) {
   const bookingIds = notice.bookingIds ?? [], body = messageBody(tx.state,notice.body,bookingIds);
   for (const recipient of makeupRecipients(tx,personId)) {
     const suffix = recipient === personId ? '' : `:guardian:${recipient}`, noticeId = `notice:${notice.id}${suffix}`;
     if (tx.state.records.has(noticeId)) continue;
-    putNotice(tx,{id:noticeId,personId:recipient,subject:notice.subject,body,...(bookingIds.length === 1 ? {bookingId:bookingIds[0]} : {})},true);
+    putNotice(tx,{id:noticeId,personId:recipient,subject:notice.subject,body,
+      ...(notice.courseEnrollmentId ? {courseEnrollmentId:notice.courseEnrollmentId} : {}),
+      ...(bookingIds.length === 1 ? {bookingId:bookingIds[0]} : {})},true);
     reserveMail(tx,tx.notices,{id:`mail:${notice.id}${suffix}`,sourceKind:'booking_action',sourceId:notice.id,personId:recipient,bookingIds,subject:notice.subject,body,prepared:true});
   }
 }

@@ -5,6 +5,8 @@ import type { Transaction } from './store';
 import { latestWaiver, currentWaiver, currentWaiverReceipt } from './bookings';
 import { memberCheckin } from './checkin';
 import { memberMail } from './notices';
+import { courseMakeupEnrollment } from './makeups';
+import { requireClassRight } from './staff-command-access';
 
 export const staffChannel = (input: Record<string,unknown>) => { const channel = text(input.channel ?? 'desk','channel',20); insist(['desk','phone','inbox'].includes(channel),'invalid_channel'); return channel; };
 export const staffActions = (state: State) => [...list(state,'staffAction'),...list(state,'bookingAction').filter(a => a.staffMade && (!a.parentActionId || !['staffAction','bookingAction'].includes(state.records.get(a.parentActionId)?.kind ?? ''))),...list(state,'profileChange').filter(a => a.staffMade)].sort((a,b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
@@ -46,6 +48,11 @@ export function priorStaffRequest(tx: Transaction, name: string, input: Record<s
   const prior = staffActions(tx.state).find(a => a.actorId === tx.who.id && a.requestId === requestId);
   if (!prior) return null;
   insist(prior.command === name && prior.requestBasis === basis,'staff_request_changed',409);
+  if (name.startsWith('booking.') && prior.after && courseMakeupEnrollment(tx.state,prior.after)) {
+    for (const classId of new Set([prior.before?.classId,prior.after.classId].filter(Boolean))) {
+      requireClassRight(tx,'booking',prior.personId,record(tx.state,classId,'class'));
+    }
+  }
   if (name === 'checkin.code.staff' || name === 'checkin.rotate') {
     person(tx.state,input.personId);
     const current = memberCheckin(tx.state,String(input.personId));
@@ -63,7 +70,8 @@ export function retainStaffAction(tx: Transaction, name: string, right: string, 
     .find(({data}) => !priorIds.has(data.id) && data.staffMade && !data.parentActionId && data.actorId === tx.who.id);
   const metadata = {command:name,...(input.requestId ? {requestId:text(input.requestId,'requestId',100),requestBasis:requestBasis(input),result:after} : {})};
   if (existing) { tx.put(existing.kind,{...existing.data,...metadata}); return; }
-  const reason = typeof input.reason === 'string' ? input.reason : typeof result.exceptionReason === 'string' ? result.exceptionReason : name.startsWith('freeze.') && typeof result.reason === 'string' ? result.reason : null;
+  const reason = typeof input.reason === 'string' ? input.reason : typeof result.exceptionReason === 'string' ? result.exceptionReason
+    : (name.startsWith('freeze.') || name === 'course.absence.report') && typeof result.reason === 'string' ? result.reason : null;
   const event = {id:result.staffActionId ?? id(),action:name,actorId:tx.who.id,actorRole:tx.who.role,staffMade:true,right,personId,channel,before,after,reason,at:now(),...metadata};
   tx.put('staffAction',event);
 }

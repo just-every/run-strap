@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "28724f8065e953328345c491ca3027b2fccf9062a23099110fee86140b9b2900",
+      "sha256": "ac04a02abbf83459aa0f8e51e978eca5b6def49d53d9eb83d92d85cd0fb6d139",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "1793e77ab0196fe2bca0c249d2e74f1e4c308d543faf01cfe993069374daa9bb",
+      "sha256": "d65fd85d5d33e074b30e97e5b23ea833b3ae1fab8ef3e5dbd8fdcef353f5eaee",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "14489651dec8b9a8ba3cc1f8ba650d65856cd6740f422991ffb7af12dce56868",
+      "sha256": "819b93cc9e88cbfd3cd34b0d612e8f82fd1e2a93092b92ecb8ade76f4b8394db",
       "executable": false
     },
     "docs/classes.md": {
@@ -3290,7 +3290,7 @@
       "executable": false
     },
     "src/strap/domain/closures.ts": {
-      "sha256": "3f1d13bfd735e267ddc216386e6a3d5b36fd81d47ad6ab176637efdcd6605731",
+      "sha256": "944be491dfc73394b197c77d3cd8150689e9a88de6c30f6ce65895f7e7e1bcfa",
       "executable": false
     },
     "src/strap/domain/command-catalogue.ts": {
@@ -3338,7 +3338,7 @@
       "executable": false
     },
     "src/strap/domain/courses.ts": {
-      "sha256": "b14eff4b90a1f6c104ea3769c5a59cf62f78f930deca4eb91ccc531f326469c0",
+      "sha256": "8c888980a465c6ec32f4bd9ea1a39dd933de893e85e3596591597f45d612b9a4",
       "executable": false
     },
     "src/strap/domain/demand.ts": {
@@ -3402,7 +3402,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "3954e0a405f4752202513233ac94098521f6aede6dce6784311f82ea219562be",
+      "sha256": "75f69ceff9adf6f703fa5244c8e5cce9d805e3abbc0284aba04c7e250424f0e7",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3426,11 +3426,11 @@
       "executable": false
     },
     "src/strap/domain/makeup-authority.ts": {
-      "sha256": "01d6aafa6629fc9ec5ebfab036770af25c871e2bd112f0b77e5b00e3409041d7",
+      "sha256": "55ff39f7e6140d77ba07c328fd987036e51ca8ea5aff67308e237f51d7591ad6",
       "executable": false
     },
     "src/strap/domain/makeups.ts": {
-      "sha256": "0c5f13b8c422643a77296a1259a7e3cde3befe5a8ad98b287786a3fc7f57b807",
+      "sha256": "cb6f6c9854b934c9a71e44e0a258080a8b99f7eeeba4b3719a636aa16b594cc0",
       "executable": false
     },
     "src/strap/domain/member-records.ts": {
@@ -3542,7 +3542,7 @@
       "executable": false
     },
     "src/strap/domain/staff-actions.ts": {
-      "sha256": "36334fcaacbfd5652c82ce418dbd591f61c118a0dd3ba423f86711f978e894d0",
+      "sha256": "197a1d162d190042068ca02e73bd9e5c96031276a9ed33c3f05ca33157abadaa",
       "executable": false
     },
     "src/strap/domain/staff-command-access.ts": {
@@ -3594,7 +3594,7 @@
       "executable": false
     },
     "src/strap/domain/waitlist.ts": {
-      "sha256": "6cd870b3eef2f751b1244745b5ec4ea731e286d67e2263ea1a865cfb3ea2141d",
+      "sha256": "fde7e361b9232492b539f6d5ed50ba69e4ee5123c98e2d52c3e784bbe9d6da90",
       "executable": false
     },
     "src/strap/evidence-copy.ts": {
@@ -3602,7 +3602,7 @@
       "executable": false
     },
     "src/strap/exit-export.ts": {
-      "sha256": "4fc51b42a46ece9cb1bc10726a31777844edfd0758f930574e069a80b5e49f11",
+      "sha256": "12dca2c6b71b3a5d56eda12834c295b0e8d0264786f8eabb5bd7c5d78b5fe344",
       "executable": false
     },
     "src/strap/finance-finite-refunds.ts": {
@@ -4142,7 +4142,7 @@
       "executable": false
     },
     "src/strap/ui/staff-actions.ts": {
-      "sha256": "e5907eeb33566a6be0dc1a5202d9f54a8dca4341ad23c1efce1dd32d94a05cf3",
+      "sha256": "b3d5815df5865fc873d8c35cee5fede7e9f2894a4dff9a7ac8721a0cbf5072b0",
       "executable": false
     },
     "src/strap/ui/staff-desk.ts": {
@@ -4390,7 +4390,7 @@
       "executable": false
     },
     "tests/course-makeups.mjs": {
-      "sha256": "fcc11270ca90b87baf85da380b20524747d1d3f675e8a01ea897ed25bd69725f",
+      "sha256": "3e1b44327a01f1b31190c2b40766140cbd7b8a0d39cbf759ae57763af822af94",
       "executable": false
     },
     "tests/course-pair.mjs": {
@@ -4398,7 +4398,7 @@
       "executable": false
     },
     "tests/courses-browser.mjs": {
-      "sha256": "68e7a0c49a2086fd85b042c9cfd9884f622d5a207367d4809bbb1e8611548f96",
+      "sha256": "e1b8b2a62086bfddfa88498d306028b7547a1dd9ebfad39a14b1d8aa5d266656",
       "executable": false
     },
     "tests/courses-clock.mjs": {
@@ -4446,7 +4446,7 @@
       "executable": false
     },
     "tests/exit-receiver.mjs": {
-      "sha256": "0ccbd5b44a0167e1166f72028e2b05cbb605cdaeb23357e8575b205be95db47a",
+      "sha256": "3378f275eb2a642fae1fab1768da6508765047880468aaa34a578b33c9f624c5",
       "executable": false
     },
     "tests/fees-browser.mjs": {

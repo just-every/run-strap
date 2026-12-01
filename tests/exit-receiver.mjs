@@ -45,7 +45,18 @@ export function reconstructExit(bundle, expectedCsvs, tax, sharedCourse, courseM
     assert.deepEqual(courseRows.filter(record=>bundle.tables.st_records.find(row=>row.id===record.id).kind==='charge').map(record=>record.amountCents).sort((a,b)=>a-b),[-3000,4000],'shared course keeps original tuition and withdrawal credit');
     assert.deepEqual(courseRows.filter(record=>bundle.tables.st_records.find(row=>row.id===record.id).kind==='payment').map(record=>record.amountCents),[1000],'shared course keeps the received deposit');
     assert.deepEqual(byId.get(sharedCourse.id),sharedCourse,'the independent receiver reconstructs exact shared course evidence');
-    const makeupRows=bundle.tables.st_records.filter(row=>JSON.parse(row.data).courseEnrollmentId===courseMakeup.source.id);
+    const enrollment=byId.get(courseMakeup.source.id);
+    const originalCourse=byId.get(enrollment.courseId);
+    const makeupRows=bundle.tables.st_records.filter(row=>row.id===enrollment.id || row.id===originalCourse.id || JSON.parse(row.data).courseEnrollmentId===enrollment.id);
+    const readRecord=receiver.prepare('SELECT id,kind,data,version FROM st_records WHERE id=?');
+    for (const exported of makeupRows) assert.deepEqual({...readRecord.get(exported.id)},exported,'the receiving database retains every field');
+    const {absence,booking,report,source}=courseMakeup;
+    const credit=byId.get(absence.creditId);
+    assert.ok(originalCourse.sessions.some(session=>session.id===source.sessionId));
+    assert.deepEqual(byId.get(absence.id),absence);
+    assert.deepEqual(byId.get(booking.id),booking);
+    assert.deepEqual([byId.get(report.previewId).absenceId,enrollment.attendance[0].absenceId,credit.absenceId,credit.sessionId,credit.bookingId,credit.expiresAt],
+      [absence.id,absence.id,absence.id,source.sessionId,booking.id,absence.expiresAt]);
     assert.deepEqual(makeupRows.filter(row=>row.kind==='charge').map(row=>JSON.parse(row.data).amountCents),[3000]);
     assert.deepEqual(makeupRows.filter(row=>row.kind==='payment').map(row=>JSON.parse(row.data).amountCents),[1000]);
     assert.deepEqual(makeupRows.filter(row=>row.kind==='makeupCredit').map(row=>row.id),[courseMakeup.absence.creditId]);

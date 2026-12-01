@@ -10,6 +10,7 @@ import { appendPackEvent } from './pack-credits';
 import { requestBasis, staffChannel } from './staff-actions';
 import { authorizeCourseMakeup } from './courses';
 import { classRightVisible, requireClassRight } from './staff-command-access';
+import { intakeMissing } from './intake';
 
 export function saveAbsencePolicy(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
@@ -166,7 +167,7 @@ function bookReplacement(tx: Transaction,input: Record<string,unknown>,credit: R
   insist(seatCapacity(tx.state,entry).onlineOpen > 0,'class_full',409);
   const spot = chooseSpot(tx.state,entry,input.spot), seated = {...booking,...(spot ? {spot} : {})};
   reserveMakeupCredit(tx,seated); tx.put('booking',seated);
-  makeupNotice(tx,credit.personId,{id:`makeup-booked:${seated.id}`,bookingIds:[seated.id],subject:'Makeup booking confirmed',body:'Your replacement class is booked using the linked makeup credit. Your original absence remains recorded.'}); return seated;
+  makeupNotice(tx,credit.personId,{id:`makeup-booked:${seated.id}`,bookingIds:[seated.id],courseEnrollmentId:credit.courseEnrollmentId,subject:'Makeup booking confirmed',body:'Your replacement class is booked using the linked makeup credit. Your original absence remains recorded.'}); return seated;
 }
 export function courseMakeupView(state: State,who: Actor,absence: RecordData) {
   const credit=record(state,absence.creditId,'makeupCredit'), at=now();
@@ -176,13 +177,16 @@ export function courseMakeupView(state: State,who: Actor,absence: RecordData) {
   const staff=who.role!=='member', canVoid=!credit.bookingId && !credit.reservedAt && !credit.voidedAt;
   const eligible=credit.voidedAt || credit.expiresAt<=at ? [] : list(state,'class').filter(entry=>{
     if (!maySee(entry) || entry.status!=='published' || entry.start<=at || entry.start>=credit.expiresAt || serviceKey(classService(entry))!==serviceKey(credit.service)
-      || memberBookings.some(b=>b.classId===entry.id && b.status!=='cancelled') || !acknowledged(state,credit.personId,entry)) return false;
+      || memberBookings.some(b=>b.classId===entry.id && b.status!=='cancelled') || !acknowledged(state,credit.personId,entry)
+      || intakeMissing(state,credit.personId,[classService(entry)]).length) return false;
     const window=bookingWindow(state,entry);
     return (!window.opensAt || window.opensAt<=at) && window.closesAt>at;
   });
   const booking=credit.bookingId ? state.records.get(credit.bookingId)?.data
     : memberBookings.findLast(b=>b.makeupCreditId===credit.id && b.status==='cancelled' && !b.moveFromBookingId);
-  const entry=booking && state.records.get(booking.classId)?.data, future=entry?.status==='published' && entry.start>at;
+  const bookedClass=booking && state.records.get(booking.classId)?.data;
+  const entry=bookedClass && maySee(bookedClass) ? bookedClass : null;
+  const future=entry?.status==='published' && entry.start>at;
   const cancelEffect=booking?.status==='booked' && future ? cancellationEffect(booking,entry!,at) : null;
   const choices=eligible.filter(entry=>seatCapacity(state,entry).onlineOpen>0).map(label);
   const moveChoices=cancelEffect ? eligible.map(entry=>{
@@ -194,7 +198,7 @@ export function courseMakeupView(state: State,who: Actor,absence: RecordData) {
     return maySee(target) ? [{id:b.id,entry:label(target)}] : [];
   }) : [];
   return {creditId:credit.id,expiresAt:credit.expiresAt,voided:!!credit.voidedAt,used:!!credit.bookingId,canVoid,
-    choices,moveChoices,offers,booking:entry && maySee(entry) ? {id:booking.id,status:booking.status,entry:label(entry),attendance:booking.attendance ?? null,cancelEffect,
+    choices,moveChoices,offers,booking:entry && booking ? {id:booking.id,status:booking.status,entry:label(entry),attendance:booking.attendance ?? null,cancelEffect,
       canRestore:staff && future && !credit.voidedAt && credit.expiresAt>entry.start && booking.status==='cancelled' && ['early','late'].includes(booking.cancellation)} : null};
 }
 export function makeupSnapshot(state: State, who: Actor) {

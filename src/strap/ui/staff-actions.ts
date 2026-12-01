@@ -58,7 +58,7 @@ export function staffProfileActions(s: any, p: any, back: string) {
 function effect(s: any, value: any) {
   if (!value) return 'No previous record'
   if (value.courseEnrollmentId) {
-    if ('attendance' in value) return value.attendance ? `Original session marked ${h(value.attendance.outcome)}` : 'Original session has no attendance recorded';
+    if (value.sessionId && 'attendance' in value) return value.attendance ? `Original session marked ${h(value.attendance.outcome)}` : 'Original session has no attendance recorded';
     if (value.creditExpiresAt) return `Course absence review · one makeup credit expires ${when(s,value.creditExpiresAt)}`;
     if (value.creditId) return value.restoredAt ? 'Original session restored and unused makeup credit voided'
       : `Original session marked absent · one makeup credit expires ${when(s,value.expiresAt)}`;

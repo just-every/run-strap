@@ -1,3 +1,4 @@
+import { authorizeMakeup, courseNoticeParticipant } from './makeup-authority';
 import { humanOwner, id, instant, insist, list, now, record, text, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 import { mailBasis, seriesBasis } from './series-model';
@@ -117,6 +118,8 @@ export function refuseLocationClosures(state: State, classes: RecordData[]) {
 export function dismissNotice(tx: Transaction, input: Record<string,unknown>) {
   const notice = record(tx.state,input.id,'notice');
   insist(tx.who.personId === notice.personId,'forbidden',403);
+  const participant = courseNoticeParticipant(tx.state,notice);
+  if (participant) authorizeMakeup(tx,participant);
   if (notice.dismissedAt) return notice;
   const dismissed = {...notice,dismissedAt:now()}; tx.put('notice',dismissed); return dismissed;
 }

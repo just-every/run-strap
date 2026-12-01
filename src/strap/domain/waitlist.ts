@@ -1,6 +1,6 @@
 import { intakeMissing } from './intake';
 import { assertMakeupTarget, authorizeMakeupAllocation, courseMakeupEnrollment } from './makeups';
-import { canManageMakeup } from './makeup-authority';
+import { canManageMakeup, makeupRecipients } from './makeup-authority';
 import { assertGuestTarget } from './guest-bookings';
 import { canManageGuest } from './guest-consent';
 import { acceptPendingMove } from './booking-actions';
@@ -79,9 +79,17 @@ export function promote(tx: Transaction, entry: RecordData) {
       const expiresAt = new Date(Math.min(Date.parse(now())+policy.claimMinutes*60_000,Date.parse(entry.start))).toISOString();
       const offer = {id:id(),sentAt:now(),expiresAt,claimMinutes:policy.claimMinutes,...(source ? {sourceTerms:cancellationEffect(source,sourceEntry!).key} : {}),reason:late && policy.lateWindow === 'offer' ? 'late_window' : 'policy',policyRevision:policy.revision};
       tx.put('booking',{...candidate,status:'offered',offer});
-      const body = `A spot opened in ${title} on ${when}. Claim it in Strap by ${whenText(tx.state,expiresAt,entry.timeZone)}; after that it goes to the next person waiting. ${candidate.moveFromBookingId ? source?.packId ? 'Your original seat and credit stay reserved until you confirm the move. Claiming carries that credit; it does not use another.' : 'Your original unpaid visit stays booked until you confirm the move; no credit is used.' : 'A credit is used only when you claim it.'}`;
-      putNotice(tx,{id:`notice:offer:${candidate.id}`,personId:candidate.personId,bookingId:candidate.id,classId:entry.id,subject:`Spot offered: ${title}, ${when}`,body});
-      reserveMail(tx,tx.notices,{id:`mail:offer:${candidate.id}`,category:'waitlist_offer',sourceKind:'booking',sourceId:candidate.id,personId:candidate.personId,bookingIds:[candidate.id],subject:`Spot offered: ${title}, ${when}`,body});
+      const creditEffect = source?.makeupCreditId ? 'The current replacement seat stays booked until you confirm the move. The same makeup credit moves with it.'
+        : source?.packId ? 'Your original seat and credit stay reserved until you confirm the move. Claiming carries that credit; it does not use another.'
+        : source ? 'Your original unpaid visit stays booked until you confirm the move; no credit is used.' : 'A credit is used only when you claim it.';
+      const body = `A spot opened in ${title} on ${when}. Claim it in Strap by ${whenText(tx.state,expiresAt,entry.timeZone)}; after that it goes to the next person waiting. ${creditEffect}`;
+      const subject = `Spot offered: ${title}, ${when}`;
+      const recipients = courseMakeupEnrollment(tx.state,candidate) ? makeupRecipients(tx,candidate.personId) : [candidate.personId];
+      for (const recipient of recipients) {
+        const suffix = recipient === candidate.personId ? '' : `:guardian:${recipient}`;
+        putNotice(tx,{id:`notice:offer:${candidate.id}${suffix}`,personId:recipient,bookingId:candidate.id,classId:entry.id,subject,body});
+        reserveMail(tx,tx.notices,{id:`mail:offer:${candidate.id}${suffix}`,category:'waitlist_offer',sourceKind:'booking',sourceId:candidate.id,personId:recipient,bookingIds:[candidate.id],subject,body});
+      }
     } else {
       seat(tx,candidate,entry,pack!);
       const body = `A spot opened in ${title} on ${when} and you moved up from the waitlist. You are booked; one credit from your pack is reserved.`;

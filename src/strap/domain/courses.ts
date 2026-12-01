@@ -223,7 +223,7 @@ export function reportCourseAbsence(tx: Transaction,input: Record<string,unknown
   issueMakeupCredit(tx,absence,expiresAt);
   tx.put('courseEnrollment',{...e,attendance:[...e.attendance,{sessionId:session.id,outcome:'absent',absenceId:absence.id,actorId:tx.who.id,at}]});
   tx.put('absencePreview',{...preview,status:'reported',absenceId:absence.id});
-  makeupNotice(tx,e.personId,{id:`absence:${absence.id}`,subject:'Course absence recorded',
+  makeupNotice(tx,e.personId,{id:`absence:${absence.id}`,courseEnrollmentId:e.id,subject:'Course absence recorded',
     body:`Your absence for ${c.name} on ${whenText(tx.state,session.start,c.timeZone)} is recorded. Tuition stays as agreed. One makeup credit expires ${whenText(tx.state,expiresAt,c.timeZone)}.`});
   return absence;
 }
@@ -242,7 +242,7 @@ export function restoreCourseAbsence(tx: Transaction,input: Record<string,unknow
   tx.put('absence',restored);
   tx.put('makeupCredit',{...credit,voidedAt:at,voidedBy:tx.who.id,voidReason:reason});
   tx.put('courseEnrollment',{...e,attendance:e.attendance.filter((a: RecordData)=>a.sessionId!==session.id)});
-  makeupNotice(tx,e.personId,{id:`absence-restored:${absence.id}`,subject:'Course absence restored',
+  makeupNotice(tx,e.personId,{id:`absence-restored:${absence.id}`,courseEnrollmentId:e.id,subject:'Course absence restored',
     body:`Your original session for ${c.name} on ${whenText(tx.state,session.start,c.timeZone)} is available to attend. Its unused makeup credit was voided.`});
   return restored;
 }
