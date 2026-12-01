@@ -15,6 +15,7 @@ import type { Transaction } from "./store";
 import { placeId, locations } from "./locations";
 import { retailRequest, ordered } from "./retail-records";
 import { postDrawerTender } from "./drawer";
+import { earnRetailCommission, reverseRetailCommission } from "./retail-commissions";
 
 export const onHand = (s: State, skuId: string, locationId: string): number =>
   ordered(s, "stockMovement")
@@ -182,6 +183,7 @@ export function cartStockLines(s: State, locationId: string, items: unknown) {
 
 function writeRetailSale(tx: Transaction, sale: RecordData, payerId = sale.personId) {
   tx.put("retailSale", sale);
+  earnRetailCommission(tx, sale);
   tx.put("charge", {
     id: sale.chargeId, personId: payerId, locationId: sale.locationId,
     ...(payerId === sale.personId ? {} : { forPersonId: sale.personId }),
@@ -309,19 +311,11 @@ export function returnRetail(tx: Transaction, input: Record<string, unknown>) {
       quantity = integer(input.quantity, "quantity", 1, sale.quantity),
       reason = text(input.reason, "return_reason", 500);
     insist(typeof input.restock === "boolean", "choose_restock_treatment");
-    insist(
-      quantity +
-        list(tx.state, "retailReturn")
-          .filter((r) => r.saleId === sale.id)
-          .reduce((n, r) => n + r.quantity, 0) <=
-        sale.quantity,
-      "quantity_already_returned",
-      409,
-    );
     const priorQuantity = list(tx.state, "retailReturn")
         .filter((r) => r.saleId === sale.id)
-        .reduce((n, r) => n + r.quantity, 0),
-      amountCents =
+        .reduce((n, r) => n + r.quantity, 0);
+    insist(priorQuantity + quantity <= sale.quantity, "quantity_already_returned", 409);
+    const amountCents =
         Math.round(
           (sale.amountCents * (priorQuantity + quantity)) / sale.quantity,
         ) - Math.round((sale.amountCents * priorQuantity) / sale.quantity),
@@ -372,6 +366,7 @@ export function returnRetail(tx: Transaction, input: Record<string, unknown>) {
       ...(payer.forPersonId ? { forPersonId: payer.forPersonId } : {}),
     };
     tx.put("retailReturn", result);
+    reverseRetailCommission(tx, sale, result, priorQuantity);
     tx.put("charge", {
       id: saved.chargeId,
       ...subject,

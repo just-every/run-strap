@@ -57,10 +57,17 @@ export function nativeReportDownload(state: State, who: Actor, name: string, for
     csvContent = renewalCsv(report)
   } else {
     const report = teachingPay(state,query.get('instructorId') ?? undefined,query.get('from') ?? undefined,query.get('to') ?? undefined)
-    const columns = ['classId','title','service','instructorId','instructorName','start','end','classStatus','cancelledAt','status','unconfiguredReason','attendees','bookingIds','attendedBookingIds','ruleId','ruleVersion','rule','substitute','substitution','calculation','baseCents','adjustments','adjustmentCents','totalCents']
-    rows = table(columns,report.rows); asOf = report.asOf; filters = {instructorId:report.instructorId,from:report.from,to:report.to}
-    definitions = ['Only ended or canceled classes appear. Start bounds are inclusive exact instants; corrected attendance, immutable pay rules and reasoned adjustments retain their source identities. Unconfigured pay has an unavailable total, distinct from the configured subtotal. This is teaching compensation, not payroll or a funds transfer.']
-    extra = [{name:'Totals',rows:[['Metric','Value'],['complete',report.complete],['totalCents',report.totalCents],['configuredTotalCents',report.configuredTotalCents],['adjustmentTotalCents',report.adjustmentTotalCents]]}]
+    const columns = ['classId','title','service','instructorId','instructorName','start','end','classStatus','cancelledAt','status','unconfiguredReason','attendees','bookingIds','attendedBookingIds','ruleId','ruleVersion','rule','substitute','substitution','calculation','baseCents','adjustments','adjustmentCents','totalCents',
+      'kind','commissionId','commissionRuleId','staffId','actorId','retailSaleId','retailReturnId','skuId','name','variant','quantity','mode','amountPerUnitCents','basisPoints','netRetailCents','createdAt']
+    rows = table(columns,[...report.rows,...report.commissions.map(row=>({...row,commissionId:row.id,totalCents:row.amountCents}))])
+    asOf = report.asOf; filters = {instructorId:report.instructorId,from:report.from,to:report.to}
+    definitions = [
+      'Only ended or canceled classes and attended, ended private appointments appear. Corrected attendance, immutable pay rules and reasoned adjustments retain their source identities.',
+      'Inclusive UTC bounds apply to the class start or the recorded retail sale or return. Retail return rows carry the original seller and rate. A commission row records its signed amount in totalCents.',
+      'In Totals, totalCents and configuredTotalCents cover teaching pay. Compensation totals also include retail commissions. An unconfigured class leaves the overall total unavailable.',
+    ]
+    extra = [{name:'Totals',rows:[['Metric','Value'],['complete',report.complete],['totalCents',report.totalCents],['configuredTotalCents',report.configuredTotalCents],['adjustmentTotalCents',report.adjustmentTotalCents],
+      ['commissionTotalCents',report.commissionTotalCents],['configuredCompensationTotalCents',report.configuredCompensationTotalCents],['compensationTotalCents',report.compensationTotalCents]]}]
   }
   const context: Cell[][] = [['Field','Value'],['asOf',asOf],['timeZone',studioSettings(state)?.timeZone ?? 'UTC'],['filters',JSON.stringify(filters)],['currency','USD'],['unavailable','Blank XLSX cells / JSON null in CSV mean unavailable, never zero.'],['structuredCells','Nested identities, calculation and audit records are JSON text in XLSX; CSV data cells are JSON values.'],...definitions.map(value => ['definition',value])]
   return downloadResponse(name,format,[{name:'Sources',rows},...extra,{name:'Context',rows:context}],csvContent)

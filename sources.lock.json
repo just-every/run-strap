@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "7ffa58ab4704340102a674ed73504b6596a3f9b4e3351dff7eb49290b56d142d",
+      "sha256": "d31bc96c858419cf5dc0d5cd337477a8205e698ef64e07549b20431210a2bc6e",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "46d1ac4c1b13e4aa159e5958671418c0cb2c642b100b7925179f174e59f608dc",
+      "sha256": "3ce34d7a05ba77055b2f584539c63895331dd9aba0e8ed067fb6c99c513e2484",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "7c83e3a3c52bccdd1adc99590305a8e830b4a995a7dc9d13667f15bcbcf07ad6",
+      "sha256": "a440e93198b9990f9a77855a0069158eb19593dc1c3977d548b06ac56de881b7",
       "executable": false
     },
     "docs/classes.md": {
@@ -382,7 +382,7 @@
       "executable": false
     },
     "docs/EXIT-EXPORT.md": {
-      "sha256": "a27e855194cf62c83c27b9c8997d7da36e258322c122d6763a26c6a9b092070a",
+      "sha256": "9e71d438c7bd797099a46488b66a991c0c21a3d618ed52839392bd9512837824",
       "executable": false
     },
     "docs/getting-started.md": {
@@ -3402,7 +3402,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "9a21a67583d8f81e447b11d09d0921653d9dd5b4580dcbe460b0bc5f6728ef77",
+      "sha256": "9a2120a27782358b98fcd39bbebe7e6afd2de656e800649c37560c31421dad3a",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3414,7 +3414,7 @@
       "executable": false
     },
     "src/strap/domain/inventory.ts": {
-      "sha256": "8b98684bd43eb8889d003d2dcc8e001df65d2e7412541e9df6fcef8f3cf47b7c",
+      "sha256": "61417271d7e002860ac59ff26fae4331fced21bec23ca966b089770006a5788d",
       "executable": false
     },
     "src/strap/domain/leads.ts": {
@@ -3505,6 +3505,10 @@
       "sha256": "022e14f706a75d8fc18ff9daf3cccbf2cfee52b98ec8495ab0afd917698cb1a8",
       "executable": false
     },
+    "src/strap/domain/retail-commissions.ts": {
+      "sha256": "714a611f29c9692b886afaf9074cadf5b5e75c0c16528b5eb61e9d3bca9c9cea",
+      "executable": false
+    },
     "src/strap/domain/retail-records.ts": {
       "sha256": "ee99d944a6179900555a9681db9b20fd0d7dad96dc802d106cb65a4f5c321c41",
       "executable": false
@@ -3578,7 +3582,7 @@
       "executable": false
     },
     "src/strap/domain/teaching-pay.ts": {
-      "sha256": "80a676cfeb8bee91ac04335ba83efb3b79fab8c48989711b9abfa94e4efced14",
+      "sha256": "2fdc073fe9fa9307f2d5c1af79c2ab3d90108471cff92e6311396f0ab2dbc2f0",
       "executable": false
     },
     "src/strap/domain/termination-reasons.ts": {
@@ -3602,7 +3606,7 @@
       "executable": false
     },
     "src/strap/exit-export.ts": {
-      "sha256": "95c78c4e92c3656435e797915c4618f557f43114574e180969b235351aa177d3",
+      "sha256": "10d44f1164988a49d49e60dc3f3dadb004f9779b57ff1ca8dc3a0dd9c26f400a",
       "executable": false
     },
     "src/strap/finance-finite-refunds.ts": {
@@ -3626,11 +3630,11 @@
       "executable": false
     },
     "src/strap/forms.ts": {
-      "sha256": "888b7c5d9155c9fcbeb7a6218cfc31abf75a891e2b7f999daa038dc3da1278ae",
+      "sha256": "4813210886bc063688456decefc016b633d9b230c6727b71c8ec7d442e416558",
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "9a6b3df85a8ad5351244da4ffef6916e8e44d3531bfb78c52e39134bfcc1ff4b",
+      "sha256": "45fab911e46005abeee34a093c7784efc839e32cf1d420410474fb5e16782ac7",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -3754,7 +3758,7 @@
       "executable": false
     },
     "src/strap/report-exports.ts": {
-      "sha256": "7a041d8b9460c28194891760f1927ede3cf7a551ebd1c7d0fbb452f45cbf435f",
+      "sha256": "18a883784fcc9bb83b7655d4ddbbf02e7401ee002e53125b32bbd48af33ff057",
       "executable": false
     },
     "src/strap/retention-churn.ts": {
@@ -4154,7 +4158,7 @@
       "executable": false
     },
     "src/strap/ui/shell.ts": {
-      "sha256": "cc362943de773344064363e11316a30e3d578ce048a805877aad1bc294ccd6b6",
+      "sha256": "a92350be5ac2718afe9750a5b3526984c825c262b239f4fb33d2e01aafde5b42",
       "executable": false
     },
     "src/strap/ui/signing-documents.ts": {
@@ -4210,7 +4214,7 @@
       "executable": false
     },
     "src/strap/ui/teaching-pay.ts": {
-      "sha256": "38d3351f2befb709021ef0a31b238a4717cd73807055aa59a1b45e1f556e8b52",
+      "sha256": "0782ab8e74675b212ce3cd640146ea7caafd6f15eae6fa24e010e90ce10a4caa",
       "executable": false
     },
     "src/strap/ui/termination-reasons.ts": {
@@ -4498,7 +4502,7 @@
       "executable": false
     },
     "tests/fixed-clock.mjs": {
-      "sha256": "4d6ff393bd8594bf92c390afa67962fee7eea670ad715a481adeba3a3bc385e4",
+      "sha256": "29d417bdb2904fbadb05f3ff80b61e8e952f6693935c2a894f196952a75c0b88",
       "executable": false
     },
     "tests/fixtures/members.csv": {
@@ -4754,15 +4758,15 @@
       "executable": false
     },
     "tests/retail-archive.test.mjs": {
-      "sha256": "4069e74d76c57a553896847b3f6de3e3cb2e753ac048c6f8b450ec597107d2d1",
+      "sha256": "b511e6d4a0a4300fdd999711ab597a5ee3c5391b25c6543ec87ed99467d66878",
       "executable": false
     },
     "tests/retail-browser.mjs": {
-      "sha256": "0c4069db81175ada585438762dd4b2f889fc758ac237472ebd7a74bb2c18fe45",
+      "sha256": "2f6ab6fcc654b7979bde02d67f364ed994976d82b948d3106088b53d2ca9d55a",
       "executable": false
     },
     "tests/retail.test.mjs": {
-      "sha256": "8f9780467ccbfd686fefa9c4efa332f66f0d1081b029052fbf9a414dadfdc2ef",
+      "sha256": "2fa6f0c314b2c8aab69527bd5c45ad291013a9e499dbfec224bda18b52ed0271",
       "executable": false
     },
     "tests/revenue-browser.mjs": {

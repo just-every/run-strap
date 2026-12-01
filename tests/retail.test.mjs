@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { run } from "./harness.mjs";
+import { fixedClock } from "./fixed-clock.mjs";
+import { totp } from "./mfa-helpers.mjs";
+import { parseCsv, readDownload } from "./report-downloads.mjs";
 
 const init = async (h) => {
   await h.confirmSetup(h.owner);
@@ -56,6 +60,134 @@ const denied = async (h, name, input, cookie) => {
   );
   assert.equal((await h.state()).version, version);
 };
+
+test("STAFF-005: retail earnings follow the seller and reverse once in the return period",
+  { timeout: 120000 }, (t) => fixedClock(t, import.meta.url, "2031-01-01T12:00:00Z", () => run(async (h) => {
+    const { member, supplier } = await init(h);
+    const desk = await h.person("CommissionSeller"), manager = await h.person("CommissionManager");
+    const scope = { enabled: true, scopes: [{ memberIds: [member.id], locationIds: ["studio"], doors: ["all"] }] };
+    await h.cmd("staff.access.grant", { personId: desk.id, role: "front-desk", enabled: true, rights: { sale: scope } });
+    await h.cmd("staff.access.grant", { personId: manager.id, role: "manager", enabled: true, rights: { sale: scope, refund: scope } });
+    const deskFactor = await h.enroll(desk.cookie), managerFactor = await h.enroll(manager.cookie);
+    const sku = await h.cmd("retail.sku.add", variant(supplier, "Commission"));
+    await h.cmd("retail.receive", receive(sku, 12, "commission-stock"));
+
+    const name = "pay.commission.rule.save";
+    const percentage = { skuId: sku.id, mode: "percentage", basisPoints: 1667, effectiveAt: "2031-01-02T00:00:00Z" };
+    const path = "/api/strap/teaching-pay";
+    await denied(h, name, percentage, desk.cookie);
+    await denied(h, name, percentage, member.cookie);
+    await h.cmd(name, { ...percentage, basisPoints: 10001 }, h.owner, 400);
+    const rule = await h.cmd(name, percentage);
+    await h.cmd(name, percentage, h.owner, 409);
+    const form = new URLSearchParams({ skuId: sku.id, mode: "flat", effectiveAt: "2031-02-01T00:00:00", rate: "2.51" });
+    const posted = await h.mf.dispatchFetch(h.origin + "/app/action?name=" + name + "&returnTo=%2Fapp%2Fteaching-pay", {
+      method: "POST", headers: { origin: h.origin, cookie: h.owner, "content-type": "application/x-www-form-urlencoded" },
+      body: form.toString(), redirect: "manual",
+    });
+    assert.equal(posted.status, 303);
+    const ownerPage = await h.send("/app/teaching-pay", undefined, h.owner);
+    assert.equal(ownerPage.status, 200);
+    assert.match(ownerPage.text, /Publish commission rule/);
+    assert.match(ownerPage.text, /\$2\.51 per unit/);
+    await h.cmd("retail.promotion.add", {
+      skuId: sku.id, code: "STAFFTEST", amountCents: 2000, startsAt: percentage.effectiveAt, endsAt: "2031-02-01T00:00:00Z",
+      maxUses: 1, perMember: 1, stackable: false, requestId: "commission-discount",
+    });
+
+    const report = async (query = "", cookie = h.owner) => {
+      const result = await h.send(path + "?" + query, undefined, cookie);
+      assert.equal(result.status, 200, result.text);
+      return result.value;
+    };
+    const beforeRule = await h.cmd("retail.sell", sell(member, sku, "commission-before"), desk.cookie);
+    assert.deepEqual((await report()).commissions, []);
+    const clock = process.env.STRAP_RECOVERY_CLOCK;
+    let offset = Number(await readFile(clock, "utf8"));
+    const jump = async (at) => {
+      offset = Math.ceil((Date.parse(at) - Date.now() + offset * 1000) / 1000);
+      await writeFile(clock + ".new", String(offset));
+      await rename(clock + ".new", clock);
+      for (const [actor, factor] of [[h, h.mfaOwner], [desk, deskFactor], [manager, managerFactor]]) {
+        const cookie = await h.signIn(actor.email ?? h.auth.OWNER_EMAIL);
+        await h.cmd("mfa.verify", { code: totp(factor.secret) }, cookie);
+        if (actor === h) h.owner = cookie;
+        else actor.cookie = cookie;
+      }
+      member.cookie = await h.signIn(member.email);
+    };
+
+    await jump("2031-01-10T12:00:00Z");
+    const saleInput = sell(member, sku, "commission-sale", { quantity: 3, expectedCents: 4000, promoCodes: ["STAFFTEST"] });
+    const sale = await h.cmd("retail.sell", saleInput, desk.cookie);
+    assert.deepEqual(await h.cmd("retail.sell", saleInput, desk.cookie), sale);
+    const january = "from=2031-01-01T00:00:00Z&to=2031-01-31T23:59:59.999Z";
+    const february = "from=2031-02-01T00:00:00Z&to=2031-02-28T23:59:59.999Z";
+    const januaryBefore = await report(january);
+    assert.equal(januaryBefore.commissionTotalCents, 667);
+    assert.equal(januaryBefore.compensationTotalCents, 667);
+    assert.deepEqual(januaryBefore.commissions.map(r => [r.kind, r.staffId, r.retailSaleId, r.commissionRuleId, r.netRetailCents, r.amountCents]),
+      [["retail-sale", desk.id, sale.id, rule.id, 4000, 667]]);
+
+    await jump("2031-02-10T12:00:00Z");
+    const returnInput = { saleId: sale.id, quantity: 1, restock: true, reason: "One unit returned", requestId: "commission-return" };
+    const returned = await h.cmd("retail.return", returnInput, manager.cookie);
+    assert.deepEqual(await h.cmd("retail.return", returnInput, manager.cookie), returned);
+    assert.deepEqual(await h.cmd("retail.sell", saleInput, desk.cookie), sale, "later replay retains the sale and its rate");
+    await h.cmd("retail.return", { ...returnInput, saleId: beforeRule.id, requestId: "commission-legacy-return" }, manager.cookie);
+    const flatSale = await h.cmd("retail.sell", sell(member, sku, "commission-flat", { quantity: 2, expectedCents: 4000 }), manager.cookie);
+
+    const feb = await report(february);
+    assert.equal(feb.commissionTotalCents, 280);
+    assert.equal(feb.compensationTotalCents, 280);
+    const reversal = feb.commissions.find(r => r.retailReturnId === returned.id);
+    assert.deepEqual([reversal.kind, reversal.staffId, reversal.retailSaleId, reversal.commissionRuleId, reversal.createdAt, reversal.amountCents],
+      ["retail-return", desk.id, sale.id, rule.id, returned.createdAt, -222]);
+    const ownerJanuary = await report(january);
+    assert.deepEqual(ownerJanuary.commissions, januaryBefore.commissions);
+    assert.equal(ownerJanuary.commissionTotalCents, 667);
+    const seller = await report(february + "&instructorId=" + manager.id, desk.cookie);
+    assert.deepEqual(seller.commissions, [reversal]);
+    assert.equal(seller.commissionTotalCents, -222);
+    const managerReport = await report(february + "&instructorId=" + desk.id, manager.cookie);
+    assert.equal(managerReport.commissionTotalCents, 502);
+    assert.deepEqual(managerReport.commissions.map(r => [r.retailSaleId, r.mode, r.amountPerUnitCents]), [[flatSale.id, "flat", 251]]);
+    assert.equal((await h.send(path, undefined, member.cookie)).status, 403);
+    assert.equal((await h.send(path + ".csv", undefined, desk.cookie)).status, 403);
+
+    const staffPage = await h.send("/app/teaching-pay?" + february + "&instructorId=" + manager.id, undefined, desk.cookie);
+    assert.equal(staffPage.status, 200);
+    assert.match(staffPage.text, /Retail commissions -\$2\.22/);
+    assert.doesNotMatch(staffPage.text, /\$5\.02|Publish commission rule|Download pay CSV/);
+    const filteredOwnerPage = await h.send("/app/teaching-pay?" + february.replaceAll("Z", ""), undefined, h.owner);
+    assert.equal(filteredOwnerPage.status, 200);
+    assert.match(filteredOwnerPage.text, /teaching-pay\.csv\?from=2031-02-01/);
+    const invalidPeriod = "from=2031-03-01T00:00:00Z&to=2031-02-28T23:59:59.999Z";
+    assert.equal((await h.send(path + "?" + invalidPeriod, undefined, desk.cookie)).status, 400);
+    const invalidPage = await h.send("/app/teaching-pay?" + invalidPeriod, undefined, desk.cookie);
+    assert.match(invalidPage.text, /Enter a valid UTC period/);
+    assert.doesNotMatch(invalidPage.text, /data-commission/);
+
+    for (const [period, amounts] of [[january, [667]], [february, [-222, 502]]]) {
+      const response = await h.send(path + ".csv?" + period, undefined, h.owner);
+      assert.equal(response.status, 200);
+      const [columns, ...rows] = parseCsv(response.text);
+      assert.deepEqual(rows.map(r => r[columns.indexOf("totalCents")]).sort((a,b) => a-b), amounts);
+      const workbook = await readDownload(h, path + ".xlsx?" + period);
+      assert.deepEqual(workbook.find(s => s.sheet === "Sources").data, [columns, ...rows]);
+      const totals = Object.fromEntries(workbook.find(s => s.sheet === "Totals").data.slice(1));
+      assert.equal(totals.compensationTotalCents, amounts.reduce((sum, cents) => sum + cents, 0));
+    }
+    if (process.env.STRAP_PROOF_DIR || process.env.STRAP_RIGHTS_PROOF_DIR)
+      await (await import("./retail-browser.mjs")).retailCommissionBrowser(h, desk.cookie);
+
+    for (const requestId of ["second-partial", "final-partial"]) {
+      await h.cmd("retail.return", { ...returnInput, requestId }, manager.cookie);
+    }
+    const allSeller = await report("instructorId=" + desk.id);
+    assert.equal(allSeller.commissionTotalCents, 0, "rounding returns the entire original earning");
+    assert.deepEqual(allSeller.commissions.map(r => r.amountCents).sort((a,b) => a-b), [-223, -222, -222, 667]);
+  }), { startupToleranceMs: 20_000 }));
 
 test(
   "Inventory reconciles variants, barcode sales, last-unit refusal, transfers, counts and explicit damaged returns through HTTP",

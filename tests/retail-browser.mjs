@@ -3,7 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { join, extname } from "node:path";
 import { chromium } from "@playwright/test";
 
-async function screens(h, name, act, cookie = h.owner) {
+async function screens(h, name, act, cookie = h.owner, { path = "/app/retail", heading = "Inventory and drawers" } = {}) {
   const browser = await chromium.launch({
     headless: true,
     executablePath: process.env.STRAP_CHROMIUM_PATH,
@@ -39,9 +39,9 @@ async function screens(h, name, act, cookie = h.owner) {
         },
       ]);
       const page = await context.newPage();
-      await page.goto(h.origin + "/app/retail");
+      await page.goto(h.origin + path);
       await page
-        .getByRole("heading", { name: "Inventory and drawers", exact: true })
+        .getByRole("heading", { name: heading, exact: true })
         .waitFor();
       await act(page, width);
       assert.equal(
@@ -84,6 +84,26 @@ async function screens(h, name, act, cookie = h.owner) {
     await browser.close();
   }
 }
+
+export async function retailCommissionBrowser(h, cookie) {
+  await screens(h, "STAFF-005", async (page, width) => {
+    const menu = page.locator("details.menu > summary");
+    if (width === 390) await menu.click();
+    await page.getByRole("link", { name: "My pay", exact: true }).waitFor();
+    if (width === 390) await menu.click();
+    await page.getByLabel("Period start (UTC)").fill("2031-03-01T00:00");
+    await page.getByLabel("Period end (UTC)").fill("2031-02-28T23:59:59.999");
+    await page.getByRole("button", { name: "Show period" }).click();
+    await page.getByRole("alert").filter({ hasText: "Enter a valid UTC period" }).waitFor();
+    assert.equal(await page.locator("[data-commission]").count(), 0);
+    await page.getByLabel("Period start (UTC)").fill("2031-02-01T00:00");
+    await page.getByRole("button", { name: "Show period" }).click();
+    await page.getByText("Retail commissions -$2.22", { exact: true }).waitFor();
+    assert.equal(await page.locator("[data-commission]").count(), 1);
+    assert.equal(await page.getByRole("link", { name: "Download pay CSV" }).count(), 0);
+  }, cookie, { path: "/app/teaching-pay", heading: "My pay" });
+}
+
 export async function retailBrowser(h, { large }) {
   await screens(h, "SALE-003", async (page, width) => {
     await page.getByLabel("Find barcode", { exact: true }).fill(large.barcode);
