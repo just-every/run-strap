@@ -158,6 +158,11 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     await h.cmd('payment.record',{personId:member.id,amountCents:5000,reference:'Processor-backup-1'})
     const csv=await readFile('tests/fixtures/members.csv','utf8'),preview=await h.cmd('import.preview',{csv})
     await h.cmd('import.apply',{csv,fingerprint:preview.fingerprint})
+    const salesList=(await readFile('tests/fixtures/mindbody-sales-list.xls')).toString('base64')
+    const salesPreview=await h.cmd('import.preview',{report:salesList})
+    let salesJob=(await h.cmd('import.apply',{report:salesList,fingerprint:salesPreview.fingerprint})).job
+    while(salesJob.state==='applying') salesJob=(await h.cmd('import.resume',{jobId:salesJob.id})).job
+    assert.equal(salesJob.state,'completed')
     const passkey = softwarePasskey(h.origin), options = await h.cmd('mfa.passkey.options', { purpose: 'register' })
     await h.cmd('mfa.passkey.register', { challenge_id: options.challenge_id, ...passkey.registration(options.publicKey.challenge) })
     const factorMaterial = (await h.db.prepare('SELECT sealed_secret,credential_id,public_key FROM st_mfa_factors').all()).results.flatMap(Object.values).filter(Boolean)
@@ -282,6 +287,8 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const restoredOwner=await h.signIn(h.auth.OWNER_EMAIL)
     assert.equal((await h.send('/api/strap/exit.json',undefined,restoredOwner)).value.error,'mfa_enrollment_required','SEC-004 second factors never restore: the owner enrolls again before any export')
     await h.enroll(restoredOwner)
+    const restoredSales=await h.cmd('import.journal',{jobId:salesJob.id},restoredOwner)
+    assert.equal(restoredSales.originals[0].original.base64,salesList,'native restore retains the exact Sales List workbook and journal')
     assert.equal((await h.send('/booking/widget?embeddingOrigin='+encodeURIComponent(widgetOrigin))).status,404,'restored publication remains disconnected');
     for(const table of ['st_widget_signup_requests','st_widget_connections','st_widget_selections'])assert.equal((await h.db.prepare('SELECT COUNT(*) AS n FROM '+table).first()).n,0);
     const restoredPublications=(await h.send('/api/strap/exit.json',undefined,restoredOwner)).value.tables.st_records.filter(r=>r.kind==='widgetPublicationEvent').map(r=>JSON.parse(r.data));

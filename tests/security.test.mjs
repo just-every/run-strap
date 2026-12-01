@@ -162,6 +162,7 @@ test('SEC-004: owners are held at reports, pay, exports, staff access and provid
   for (const path of ['/api/strap/staff-history', '/api/strap/staff-history.csv', '/api/strap/reports/revenue', '/api/strap/reports/revenue.csv', '/api/strap/reports/attendance.xlsx', '/api/strap/teaching-pay', '/api/strap/teaching-pay.csv', '/api/strap/exit.json', '/api/strap/preferences.json']) await unchanged(() => get(h, path, second, 403, 'mfa_enrollment_required'), path)
   for (const page of ['/app/revenue', '/app/teaching-pay', '/app/integrations', '/app/agent']) await unchanged(async () => { const r = await h.send(page, undefined, second); assert.equal(r.status, 403, page); assert.equal(r.headers.get('x-strap-refusal'), 'mfa_enrollment_required') }, page)
   assert.equal((await h.send('/app/people', undefined, second)).status, 200)
+  await unchanged(() => refused(h, 'import.journal', { jobId: 'synthetic-import' }, second, 403, 'mfa_enrollment_required'), 'original import file')
   for (const [name, input] of [['agent.create', { label: 'Assistant' }], ['integration.create', { label: 'Door' }], ['kiosk.pair', { label: 'Desk' }], ['pay.rule.save', {}], ['pay.adjust', adjustment], ['mail.connect', {}], ['finance.grant', { id: 'x' }], ['mfa.reset', { operatorId: first }]]) await unchanged(() => refused(h, name, input, second, 403, 'mfa_enrollment_required'), name)
   const staffChanges = [
     ['person.invite', { id: member.id }],
@@ -184,6 +185,7 @@ test('SEC-004: owners are held at reports, pay, exports, staff access and provid
     ['person.invite', { id: member.id }],
     ['pay.adjust', { ...adjustment, adjustment: '3.50' }],
     ['integration.create', { label: 'synthetic-strap-6', 'sc_roster:read': 'true', location: 'studio' }],
+    ['import.journal', { jobId: 'synthetic-import' }],
   ]) await unchanged(async () => {
     const form = await h.mf.dispatchFetch(h.origin + `/app/action?name=${name}&returnTo=%2Fapp%2Fpeople`, { method: 'POST', headers: { origin: h.origin, cookie: second, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(input).toString() })
     assert.equal(form.status, 403); assert.equal(form.headers.get('x-strap-refusal'), 'mfa_enrollment_required')

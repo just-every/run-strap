@@ -6,6 +6,7 @@ import { humanOwner, id, insist, instant, list, now, text, type Person, type Rec
 import type { Transaction } from './domain/store';
 import { hash } from './credentials';
 import { importContext } from './movein';
+import { reportArtifactName, reportContainsMember } from './movein/mindbody';
 import { privacyBillingKinds,retireBilling } from './privacy-billing';
 import { relationshipKinds,redactRelationship } from './privacy-related';
 import { retireD1ImportCustody, type D1Sql } from '../modules/import-kit/src/d1/index';
@@ -191,7 +192,9 @@ export async function eraseUsedMember(db: D1Database, tx: Transaction, request: 
     return row?targets.matches(row,dest,kind,key):{sql:'EXISTS(SELECT 1 FROM st_people WHERE id=? AND erased_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM st_import_people_revisions WHERE person_id=?)',params:[key,key]};
   }};
   try {
-    await retireD1ImportCustody({target:{kind:'member',id:member.id},values:[...new Set(identities)]},native,
+    const emails = new Set(identities.filter(value => value.includes('@')).map(value => value.toLowerCase()));
+    await retireD1ImportCustody({target:{kind:'member',id:member.id},values:[...new Set(identities)],
+      related:{original:(bytes,artifact)=>artifact.name===reportArtifactName && reportContainsMember(bytes,member.id,emails)}},native,
       {...context,storage:{...context.storage,targets:privacyTargets}},await checkpoint(db));
   } catch(error) {
     if(/st_assert|CHECK constraint|IMPORT_ATOMIC_GUARD|IMPORT_FINAL_GUARD/.test(String(error)))insist(false,'privacy_review_changed',409);

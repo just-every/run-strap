@@ -1,6 +1,6 @@
 import {
   planD1Import, createD1ImportJob, applyD1ImportBatches, undoD1Import, resumeD1Import,
-  readD1ImportJob, readD1ImportOriginals, readD1ImportUndoReport, rollbackD1Import, d1RequestContext,
+  readD1ImportJob, readD1ImportOriginals, readD1ImportUndoReport, rollbackD1Import, d1RequestContext, sha256,
 } from '../../modules/import-kit/src/d1/index.ts'
 import type { D1ImportContext, D1Database as KitDatabase, ImportMapping, ImportPlan } from '../../modules/import-kit/src/d1/index.ts'
 import { formatName, namespace, memberSource } from './csv.ts'
@@ -34,27 +34,47 @@ const memberValues = (plan: ImportPlan) => plan.entries.flatMap(entry => entry.e
 /** The transport authenticates a human session and checks request origin.
  * Current owner authority is also fenced inside every kit transaction. */
 export async function importCommand(db: D1Database, actor: ImportActor, name: string, input: Record<string, unknown>): Promise<unknown> {
-  const context = d1RequestContext(importContext(db, actor))
+  let context = d1RequestContext(importContext(db, actor))
   const owner = await db.prepare("SELECT 1 FROM oa_operators WHERE id=? AND lower(email)=? AND role='owner' AND status='active'")
     .bind(actor.id, actor.email.toLowerCase()).first()
   if (!owner) throw new ImportError('owner_required', 403)
   try {
     if (name === 'import.preview' || name === 'import.apply') {
-      const isReport = input.report !== undefined
-      if (isReport && input.csv !== undefined) throw new ImportError('invalid_import_source', 400, 'Submit one member file at a time')
-      const source = isReport ? mindbodyReportSource(input.report) : memberSource(input.csv)
+      if (input.report !== undefined && input.csv !== undefined) throw new ImportError('invalid_import_source', 400, 'Submit one member file at a time')
+      const report = input.report === undefined ? undefined : mindbodyReportSource(input.report)
+      const source = report ? report.source : memberSource(input.csv)
       const plan = await planD1Import(source, mapping, context)
       const members = memberValues(plan), conflicts = await nativeConflicts(db, members)
+      const previous = report ? await db.prepare(`SELECT id FROM ik_jobs
+        WHERE destination=? AND namespace=? AND mapping_version=? AND principal_id=? AND fingerprint=?`)
+        .bind(destination, namespace, mappingVersion, actor.id, plan.fingerprint).first<{ id: string }>() : null
+      const reportPrivacy = report && {
+        sql: `NOT EXISTS(SELECT 1 FROM st_erasure_journal WHERE identity_hash IN (SELECT value FROM json_each(?)))
+          AND NOT EXISTS(SELECT 1 FROM st_people WHERE erased_at IS NOT NULL AND id IN (SELECT value FROM json_each(?)))`,
+        params: [JSON.stringify(report.emails.map(sha256)), JSON.stringify(report.ids)],
+      }
+      const blockedOriginal = reportPrivacy && !await db.prepare(`SELECT 1 WHERE ${reportPrivacy.sql}`).bind(...reportPrivacy.params).first()
       if (name === 'import.preview') {
-        const previous = isReport ? await db.prepare(`SELECT id FROM ik_jobs
-          WHERE destination=? AND namespace=? AND mapping_version=? AND principal_id=? AND fingerprint=?`)
-          .bind(destination, namespace, mappingVersion, actor.id, plan.fingerprint).first<{ id: string }>() : null
-        return { format: isReport ? reportFormatName : formatName, fingerprint: plan.fingerprint,
-          counts: plan.counts, diagnostics: plan.diagnostics, members, conflicts, ...(previous ? { jobId: previous.id } : {}) }
+        return { format: report ? reportFormatName : formatName, fingerprint: plan.fingerprint,
+          counts: plan.counts, diagnostics: plan.diagnostics, members, conflicts,
+          ...(blockedOriginal ? { blockedOriginal: true } : {}), ...(previous ? { jobId: previous.id } : {}) }
       }
       const reviewedFingerprint = requiredText(input.fingerprint, 'fingerprint')
       if (reviewedFingerprint !== plan.fingerprint) throw new ImportError('review_fingerprint_mismatch', 409, 'Preview this exact file again before applying')
-      if (conflicts.some(c => c.reason === 'erased_identity')) throw new ImportError('erased_identity', 409, 'An erased member identity cannot be imported again')
+      if (blockedOriginal || conflicts.some(c => c.reason === 'erased_identity')) throw new ImportError('erased_identity', 409, 'An erased member identity cannot be imported again')
+      if (!members.length) throw new ImportError('no_importable_clients', 422, 'This report has no clients to import')
+      if (report && conflicts.length && !previous) {
+        throw new ImportError('import_conflict', 409, 'Resolve the rows marked for review before importing')
+      }
+      if (reportPrivacy) {
+        // The original can contain erased identities on skipped rows. Fence the
+        // kit transaction that takes custody, along with current owner authority.
+        const authorization = context.authorization
+        context = { ...context, authorization: { ...authorization, predicate(action, dest) {
+          const owner = authorization.predicate(action, dest)
+          return { sql: `(${owner.sql}) AND (${reportPrivacy.sql})`, params: [...owner.params ?? [], ...reportPrivacy.params] }
+        } } }
+      }
       const job = await createD1ImportJob(plan, { ...context, reviewedFingerprint })
       return { job: await applyD1ImportBatches(job.id, context) }
     }

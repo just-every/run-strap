@@ -56,16 +56,7 @@ function decodeReport(bytes: Buffer): string {
   catch { return new TextDecoder('windows-1252').decode(bytes) }
 }
 
-export function mindbodyReportSource(value: unknown): SourceBundle {
-  const base64 = requiredText(value, 'report')
-  if (base64.length > Math.ceil(memberFileLimit / 3) * 4) {
-    throw new ImportError('report_too_large', 413, 'Mindbody export is limited to 1 MB')
-  }
-  const bytes = Buffer.from(base64, 'base64')
-  if (bytes.length > memberFileLimit) throw new ImportError('report_too_large', 413, 'Mindbody export is limited to 1 MB')
-  if (!bytes.length || bytes.toString('base64') !== base64) {
-    throw new ImportError('invalid_report', 422, 'Upload the original Mindbody Sales List .xls file')
-  }
+function salesList(bytes: Buffer) {
   const text = decodeReport(bytes)
   const tables = text.includes('\0') ? [] : reportTables(text)
   if (tables.length !== 1) {
@@ -80,6 +71,25 @@ export function mindbodyReportSource(value: unknown): SourceBundle {
   if (rows.length > memberRowLimit) throw new ImportError('invalid_member_count', 422, 'Export at most 1,000 clients at a time')
 
   const [id, first, last, email] = indexes.map(([index]) => index)
+  return { header, rows, id, first, last, email }
+}
+
+export function reportContainsMember(bytes: Uint8Array, memberId: string, emails: ReadonlySet<string>) {
+  const { rows, id } = salesList(Buffer.from(bytes))
+  return rows.some(({ cells }) => cells[id] === memberId || cells.some(cell => emails.has(cell.toLowerCase())))
+}
+
+export function mindbodyReportSource(value: unknown): { source: SourceBundle; ids: string[]; emails: string[] } {
+  const base64 = requiredText(value, 'report')
+  if (base64.length > Math.ceil(memberFileLimit / 3) * 4) {
+    throw new ImportError('report_too_large', 413, 'Mindbody export is limited to 1 MB')
+  }
+  const bytes = Buffer.from(base64, 'base64')
+  if (bytes.length > memberFileLimit) throw new ImportError('report_too_large', 413, 'Mindbody export is limited to 1 MB')
+  if (!bytes.length || bytes.toString('base64') !== base64) {
+    throw new ImportError('invalid_report', 422, 'Upload the original Mindbody Sales List .xls file')
+  }
+  const { header, rows, id, first, last, email } = salesList(bytes)
   const artifact = memberArtifact(reportArtifactName, bytes)
   const diagnostics: Diagnostic[] = []
   const warn = (line: number, code: string, reason: string) => diagnostics.push({
@@ -123,12 +133,14 @@ export function mindbodyReportSource(value: unknown): SourceBundle {
       records.push(memberRecord(artifact, line, payload))
     }
   }
-  if (!records.length) {
-    throw new ImportError('no_importable_clients', 422, diagnostics[0]?.message ?? 'The Mindbody Sales List has no clients to import')
-  }
-  if (header.length > headings.length) diagnostics.push({
+  const mapped = new Set([id, first, last, email])
+  const unused = header.flatMap((label, index) => mapped.has(index) ? [] : [label || `Column ${index + 1} (unnamed)`])
+  if (unused.length) diagnostics.push({
     severity: 'warning', code: 'unused_report_columns',
-    message: 'Strap imports client IDs, names and email addresses. Other Sales List columns stay in the original file.',
+    message: `Kept in the original file only: ${unused.join(', ')}.`,
   })
-  return { records, diagnostics, artifacts: [artifact] }
+  return { source: { records, diagnostics, artifacts: [artifact] },
+    ids: [...new Set(rows.map(row => row.cells[id]).filter(Boolean))],
+    emails: [...new Set(rows.flatMap(row => row.cells.filter(cell => cell.includes('@')).map(cell => cell.toLowerCase())))],
+  }
 }

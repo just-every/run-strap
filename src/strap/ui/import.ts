@@ -16,9 +16,11 @@ function preview(notice: any) {
   const apply = data.jobId
     ? '<p class="notice">There is already an import for this exact file. View its journal for the current status.</p>'
       + form('import.journal', '/app/import', hidden('jobId', data.jobId), 'View journal', 'quiet')
-    : data.conflicts.length ? '<p class="notice">Resolve the rows marked for review before importing.</p>'
-      : form('import.apply', '/app/import', source + hidden('fingerprint', data.fingerprint) + `<label class="check"><input type="checkbox" required>I reviewed ${data.members.length === 1 ? 'this' : 'these'} ${quantity(data.members.length, 'member row')} and approve this import.</label>`, 'Import these members')
-  return panel('Review the import', `<div class="panel-body"><p>${quantity(data.members.length, 'member row')} from ${h(data.format)}. Imported people start inactive; activate each in People before inviting them.</p>${notes}</div>${members}${body(apply)}`, { icon: 'upload', id: 'review' })
+    : data.blockedOriginal ? '<p class="notice">This file includes an erased identity. Exclude that client in Mindbody and export the report again.</p>'
+      : data.conflicts.length ? '<p class="notice">Resolve the rows marked for review before importing.</p>'
+        : !data.members.length ? '<p class="notice">This report has no clients to import.</p>'
+          : form('import.apply', '/app/import', source + hidden('fingerprint', data.fingerprint) + `<label class="check"><input type="checkbox" required>I reviewed ${data.members.length === 1 ? 'this' : 'these'} ${quantity(data.members.length, 'member row')} and approve this import.</label>`, 'Import these members')
+  return panel('Review the import', `<div class="panel-body"><p>${quantity(data.members.length, 'member row')} from ${h(data.format)}. Imported people start inactive. Activate each in People before inviting them.</p>${notes}</div>${data.members.length ? members : ''}${body(apply)}`, { icon: 'upload', id: 'review' })
 }
 
 export function importPage(s: any, notice: any) {
