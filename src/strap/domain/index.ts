@@ -43,7 +43,8 @@ import { requestFreeze, prepareFreeze, confirmFreeze, prepareEndFreeze, confirmE
 import { prepareRecurringTerms, acceptRecurringTerms, stopRecurringTerms, reconnectRecurringBilling, applyDueRecurringInvoices, recurringSnapshot, recurringForPack } from './contract-billing';
 import { saveMakeupGuardian, acceptMakeupGuardian, revokeMakeupGuardian, launchMakeupGuardian } from './makeup-authority';
 import { saveAbsencePolicy, previewAbsence, reportAbsence, bookMakeup, makeupSnapshot } from './makeups';
-import { previewGuestBooking, bookGuest, guestSnapshot } from './guest-bookings';
+import { previewGuestBooking, bookGuest, guestPublicResult, guestSnapshot } from './guest-bookings';
+import { launchGuestSigning } from '../guest-signing';
 import { saveGuestConsent, revokeGuestConsent, launchGuestConsent } from './guest-consent';
 import { createRenewalFollowup } from './renewals';
 import { prepareReservations, confirmReservations, prepareReservationCancellation, confirmReservationCancellation, reservationSnapshot } from './reservations';
@@ -224,6 +225,7 @@ export const handlers = {
   'guest.consent.revoke':defineCommand(revokeGuestConsent,['member'],{member:{staff:'guest.consent.launch',right:'booking',ownStep:true}}),
   'guest.consent.launch':defineCommand(launchGuestConsent,['owner'],{staffRight:'booking'}),
   'guest.preview':defineCommand(previewGuestBooking,['owner','member'],{member:{staff:'guest.preview',right:'booking'},staffRight:'booking'}),
+  'guest.waiver.link':defineCommand(launchGuestSigning,['owner','member'],{member:{staff:'guest.waiver.link',right:'booking'},staffRight:'booking'}),
   'guest.book':defineCommand(bookGuest,['owner','member'],{member:{staff:'guest.book',right:'booking'},staffRight:'booking'}),
   'renewal.followup.create':defineCommand(createRenewalFollowup,['owner']),
   'reservation.prepare':defineCommand(prepareReservations,['owner','member'],{member:{staff:'reservation.prepare',right:'booking'},staffRight:'booking'}),
@@ -418,7 +420,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }
   if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : replay;
   const before = staff ? staffBefore(tx,name,input) : null, priorIds = new Set([...list(tx.state,'bookingAction'),...list(tx.state,'profileChange')].map(a => a.id));
-  const privatePreparation = name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
+  const privatePreparation = name === 'guest.waiver.link' || name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
   // Private preparations and reviews must not execute unrelated due billing, notices or entitlements.
   if (!privatePreparation && !name.startsWith('appointment.')) {
     applyDueCancellations(tx); applyDueFreezes(tx); await deliverRenewalDisclosures(tx); if(!['plan.recurring.stop','plan.cancellation.stop','plan.cancellation.statutory'].includes(name)) await applyDueRecurringInvoices(tx); applyDuePlanChanges(tx);
@@ -434,7 +436,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   const introException = (name === 'intro.preview' || name === 'intro.purchase') && !!result.exceptionReason;
   if (staff && !clientReplay) retainStaffAction(tx,name,introException ? 'price' : spec.staffRight!,input,result,before,priorIds);
   if (!privatePreparation && !name.startsWith('appointment.')) { processRecognition(tx); suppressNurture(tx); suppressWinback(tx); suppressAutomation(tx); }
-  await tx.commit(); return name.startsWith('course.') ? coursePublicResult(tx.who,result) : name.startsWith('freeze.') ? freezePublicResult(tx.who,result) : result;
+  await tx.commit(); return name.startsWith('course.') ? coursePublicResult(tx.who,result) : name.startsWith('freeze.') ? freezePublicResult(tx.who,result) : guestPublicResult(tx.who,result);
 }
 /** Runs every minute (Cron Trigger): expires unclaimed MSG-004 offers and
  * moves each freed seat on. Returns the emails it reserved, to send after commit. */

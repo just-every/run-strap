@@ -19,6 +19,7 @@ import { timeSnapshot, approvedHours } from './domain/time-clock'
 import { giftSnapshot } from './domain/gift-cards'
 import { inventorySnapshot } from './domain/inventory'
 import { drawerSnapshot, tenderDay } from './domain/drawer'
+import { guestSigningPath } from './guest-signing'
 import { intakeTabletResponse } from './intake-tablet'
 import { evidenceCopyPath, evidenceCopyResponse, evidenceCopyMailStatus, reviewEvidenceCopyMail } from './evidence-copy'
 import { smsConsentWebhook } from './consent-webhook'
@@ -228,7 +229,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
   }
   if (path==='/api/strap/billing/webhook') return billingWebhook(request,runtimeBindings(original))
   if (path===evidenceCopyPath) return evidenceCopyResponse(request,runtimeBindings(original))
-  if (path === '/intake/tablet' || path === '/intake/tablet/start') return intakeTabletResponse(request,runtimeBindings(original))
+  if (path === '/intake/tablet' || path === '/intake/tablet/start' || path === guestSigningPath) return intakeTabletResponse(request,runtimeBindings(original))
   if (path === '/api/strap/sms/test/status' || path === '/api/strap/sms/test/inbound') return smsTestWebhook(request,runtimeBindings(original))
   if (path === '/api/strap/consent/twilio') return smsConsentWebhook(request,runtimeBindings(original))
   if (path === '/kiosk' || path.startsWith('/kiosk/')) return kioskResponse(request, runtimeBindings(original))
@@ -428,6 +429,10 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         if (['mfa.totp.start','mfa.totp.confirm','mfa.recovery.renew'].includes(name)) {
           const target = back.split(/[?#]/)[0] === '/app/security' ? back : `/app/security?returnTo=${encodeURIComponent(back)}`
           return actionResultRedirect(env, who, target, { result })
+        }
+        if (name === 'guest.waiver.link') {
+          const handoff = result as {url:string}
+          return actionResultRedirect(env, who, back, { result: { guestWaiverUrl: new URL(handoff.url,env.AUTH_ORIGIN).href } })
         }
         if (['agent.create','integration.create','integration.rotate','kiosk.pair'].includes(name)) return actionResultRedirect(env, who, back, { result })
         if (name === 'person.invite') return actionResultRedirect(env, who, back, { message: (result as { message: string }).message })

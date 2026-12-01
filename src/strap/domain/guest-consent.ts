@@ -35,7 +35,7 @@ export function guestPayer(state: State, sponsorId: string, payerId: string, amo
   insist(consent && consent.maxChargeCents >= amountCents,'guest_payer_consent_required',403);
 }
 export function canManageGuest(state: State, who: Actor, booking: RecordData) {
-  return who.role === 'owner' || who.personId === booking.personId || (who.role === 'member' && who.personId === booking.sponsorId && !!guestConsent(state,booking.sponsorId,booking.personId));
+  return who.role === 'owner' || who.personId === booking.personId || (who.role === 'member' && who.personId === booking.sponsorId && (!!booking.guestName || !!guestConsent(state,booking.sponsorId,booking.personId)));
 }
 
 export function launchGuestConsent(tx: Transaction, input: Record<string,unknown>) {

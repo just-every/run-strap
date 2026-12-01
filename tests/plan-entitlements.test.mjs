@@ -614,3 +614,66 @@ test('Versioned finite-pack catalog preserves two purchases and refuses changed 
   console.log('PROBE PLAN-001 service and location versions: member booking -> correct Mat location reserves one original credit; Reformer and wrong-location bookings refuse without writes.');
 
 }));
+
+test('SCHED-012: accountless guests compete for the last pass-funded seat and desk check-in requires the current signed waiver', () => run(async h => {
+  const coach = await studio(h), host = await h.person('Casey'), outsider = await h.person('Drew');
+  const guestTerms = {passes:2,period:'week',rollover:0,services:['Mat'],perGuest:1,windowDays:365,excess:'refuse'};
+  const pack = await sell(h,host.id,{credits:10,guestTerms});
+  const date = addDays(today(),1);
+  const classes = await publish(h,coach,[{key:'last',title:'Last guest spot',date,time:'11:00',capacity:1}]);
+  const classId = classes.get('last').id;
+  const publishWaiver = text => h.cmd('waiver.publish',{text,requiresSignature:true});
+  await publishWaiver('Original studio guest waiver.');
+  const names = ['Alex','Sam'];
+  const drafts = [];
+  for (const guestName of names) {
+    drafts.push(await h.cmd('guest.preview',{guestName,guestEmail:guestName.toLowerCase()+'@studio.example',packId:pack.id,classId},host.cookie));
+  }
+  const book = draft => h.send('/api/strap/command',{name:'guest.book',input:{id:draft.id,confirm:true}},host.cookie);
+  const raced = await Promise.all(drafts.map(book));
+  assert.deepEqual(raced.map(r=>r.status).sort(),[200,409]);
+  const winning = raced.find(r=>r.status===200).value;
+  const winner = winning.result ?? winning;
+  const losingDraft = drafts.find(d=>d.guestName!==winner.guestName);
+  assert.equal((await book(losingDraft)).value.error,'class_full');
+  const replay = (await book(drafts.find(d=>d.guestName===winner.guestName))).value;
+  assert.equal((replay.result ?? replay).id,winner.id);
+  assert.equal(winner.personId,undefined);
+  const owner = await h.state(), hostState = await h.state(host.cookie);
+  const booking = owner.bookings.find(b=>b.id===winner.id);
+  assert.equal(owner.bookings.filter(b=>b.classId===classId && b.status==='booked').length,1);
+  assert.deepEqual(hostState.guests.events.map(e=>[e.type,e.funding]),[['reserve','pass']]);
+  assert.equal(hostState.packs.find(p=>p.id===pack.id).remaining,10);
+  assert.equal(owner.people.find(p=>p.id===booking.personId).email,null);
+  assert.equal(owner.pipeline.leads.find(l=>l.personId===booking.personId).referrerId,host.id);
+  assert.equal((await h.state(outsider.cookie)).guests.bookings.length,0);
+  assert.equal((await h.cmd('guest.waiver.link',{id:booking.id},outsider.cookie,403)).error,'forbidden');
+  const getLink = () => h.cmd('guest.waiver.link',{id:booking.id},host.cookie);
+  const checkin = status => h.cmd('attendance.checkin',{id:booking.id},h.owner,status);
+  const guestGet = path => h.send(path);
+  const sign = (path, extra = {}, origin = h.origin) => h.mf.dispatchFetch(h.origin+'/guest/waiver',{
+    method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({token:new URL(path,h.origin).searchParams.get('token'),signerName:winner.guestName,confirm:'yes',adultConfirmed:'yes',...extra}).toString()
+  });
+  assert.equal((await checkin(409)).error,'waiver_signature_required');
+  const original = await getLink();
+  assert.match((await guestGet(original.url)).text,/Original studio guest waiver/);
+  assert.equal((await h.send(original.url,undefined,host.cookie)).status,403);
+  await publishWaiver('Updated studio guest waiver.');
+  assert.equal((await sign(original.url)).headers.get('x-strap-refusal'),'document_changed');
+  assert.equal((await checkin(409)).error,'waiver_signature_required');
+  const replaced = await getLink(), current = await getLink();
+  assert.equal((await guestGet(replaced.url)).status,410);
+  assert.match((await guestGet(current.url)).text,/Updated studio guest waiver/);
+  assert.equal((await sign(current.url,{},'https://unrelated.example')).status,403);
+  assert.equal((await sign(current.url,{adultConfirmed:''})).status,400);
+  assert.equal((await sign(current.url)).status,200);
+  assert.equal((await sign(current.url)).status,410);
+  await publishWaiver('Latest studio guest waiver.');
+  assert.equal((await checkin(409)).error,'waiver_signature_required');
+  const latest = await getLink();
+  const submissions = await Promise.all([sign(latest.url),sign(latest.url)]);
+  assert.equal(submissions.filter(r=>r.status===200).length,1);
+  assert.equal((await checkin(200)).attendance,'attended');
+  assert.deepEqual((await h.state(host.cookie)).guests.events.map(e=>e.type),['reserve','consume']);
+}));

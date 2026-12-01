@@ -30,7 +30,7 @@ export function staffBefore(tx: Transaction, name: string, input: Record<string,
   return target ? structuredClone(target) : null;
 }
 export function staffAfter(name: string, result: RecordData) {
-  if(name === 'intake.tablet.launch' || name === 'waiver.tablet.launch') return Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'url')) as RecordData;
+  if(name === 'guest.waiver.link' || name === 'intake.tablet.launch' || name === 'waiver.tablet.launch') return Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'url')) as RecordData;
   if (name === 'checkin.code.staff' || name === 'checkin.rotate') return codeEffect(result);
   if (name === 'notice.dismiss.staff') return noticeEffect(result);
   return structuredClone(result);

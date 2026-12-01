@@ -32,7 +32,8 @@ function guestManage(s: any, b: any, bookings: any[], staff: boolean, path: stri
   const c = rows(s,'classes').find(c=>c.id===b.classId), future = c?.start>new Date().toISOString();
   if (b.status==='booked' && future && b.cancelEffect) {
     const e = b.cancelEffect, fields = hidden('id',b.id)+guestActionFields(s,b,staff);
-    return `<small>${h(e.timing)} cancellation: guest pass returned or guest price reversed; ${money(e.feeCents)} host fee.</small>`
+    const link = b.guestName && !b.guestWaiverSigned ? form('guest.waiver.link',path,hidden('id',b.id),'Get guest waiver link','quiet') : '';
+    return link+`<small>${h(e.timing)} cancellation: guest pass returned or guest price reversed; ${money(e.feeCents)} host fee.</small>`
       +form('booking.cancel',path,fields,'Cancel guest seat','quiet')
       +`<details><summary>Move guest seat</summary>${form('booking.move',path,fields+hidden('requestId',crypto.randomUUID())+select('classId','Replacement class',rows(s,'classes').filter(c=>c.status==='published' && c.start>new Date().toISOString() && c.id!==b.classId).map(c=>[c.id,`${c.title} · ${whenLabel(s, c.start, c.timeZone)}`])),'Move guest seat','quiet')}</details>`;
   }
@@ -65,11 +66,19 @@ export function guestsPanel(s: any) {
     +select('guestId','Consenting guest',guestOptions.map((p: any)=>[p.id,p.name]))
     +select('classId','Guest class',rows(s,'classes').filter(c=>c.status==='published' && c.start>new Date().toISOString()).map(c=>[c.id,`${c.title} · ${whenLabel(s, c.start, c.timeZone)}`]))
     +select('payerId','Payer (for a charged seat)',[['','Host pays'],...consents.filter((c: any)=>c.type==='payer' && c.active).map((c: any)=>[c.personId,c.name] as [string,string])],'',''),'Preview guest booking'))}</details>` : '';
-  const drafts = g.drafts.filter((d: any)=>d.status==='preview').slice(-5).reverse().map((d: any) => `<article class="record"><h3>Guest booking preview</h3>${body(`<p>${h(guestName(d.personId))} · ${h(rows(s,'classes').find(c=>c.id===d.classId)?.title)} · ${d.funding==='pass' ? 'One guest pass; own credits unchanged' : money(d.amountCents)+' to the consenting payer’s studio balance'}. No payment is collected.</p><p>${h(d.cancelTerms ? guestTermsText(d.cancelTerms) : 'Cancellation terms changed. Prepare a new preview before confirming.')}</p>${form('guest.book',path,hidden('id',d.id)+'<label class="check"><input type="checkbox" name="confirm" value="true" required> Confirm this guest seat and exact charge.</label>','Confirm guest booking')}`)}</article>`).join('');
+  const upcoming = rows(s,'classes').filter(c=>c.status==='published' && !c.privatePersonId && c.start>new Date().toISOString());
+  const named = packs.length && upcoming.length ? `<details class="more"><summary>Book a guest without an account</summary>${body(form('guest.preview',path,
+    (staff ? select('sponsorId','Host',rows(s,'people').filter(p=>p.role==='member' && p.active).map(p=>[p.id,p.name])) : '')
+    +select('packId','Host’s guest allowance',packs.map(p=>[p.id,(staff ? person(s,p.personId)+' · ' : '')+packName(p)]))
+    +field('guestName','Guest’s full name','','text','required maxlength="160"')
+    +field('guestEmail','Guest’s email','','email','required maxlength="254"')
+    +select('classId','Guest class',upcoming.map(c=>[c.id,`${c.title} · ${whenLabel(s,c.start,c.timeZone)}`]))
+    ,'Preview guest-pass booking'))}</details>` : '';
+  const drafts = g.drafts.filter((d: any)=>d.status==='preview').slice(-5).reverse().map((d: any) => `<article class="record"><h3>Guest booking preview</h3>${body(`<p>${h(d.guestName ?? guestName(d.personId))} · ${h(rows(s,'classes').find(c=>c.id===d.classId)?.title)} · ${d.funding==='pass' ? 'One guest pass; own credits unchanged' : money(d.amountCents)+' to the consenting payer’s studio balance'}. No payment is collected.</p><p>${h(d.cancelTerms ? guestTermsText(d.cancelTerms) : 'Cancellation terms changed. Prepare a new preview before confirming.')}</p>${form('guest.book',path,hidden('id',d.id)+'<label class="check"><input type="checkbox" name="confirm" value="true" required> Confirm this guest seat and exact charge.</label>','Confirm guest booking')}`)}</article>`).join('');
   const seats = bookings.length ? `<div class="table-wrap">${table(['Guest','Guest class','Allocation','Status','Manage'],bookings.map((b: any)=>{
     const c = rows(s,'classes').find(c=>c.id===b.classId);
-    return `<tr>${cell('Guest',h(guestName(b.personId)))}${cell('Guest class',h(c?.title ?? 'Class')+(c ? `<small>${when(s, c.start, c.timeZone)}</small>` : ''))}${cell('Allocation',b.guestFunding==='pass' ? 'Guest pass' : money(b.guestPriceCents)+' · payer balance')}${cell('Status',h(b.status))}${cell('Manage',guestManage(s,b,bookings,staff,path))}</tr>`;
+    return `<tr>${cell('Guest',h(b.guestName ?? guestName(b.personId)))}${cell('Guest class',h(c?.title ?? 'Class')+(c ? `<small>${when(s, c.start, c.timeZone)}</small>` : ''))}${cell('Allocation',b.guestFunding==='pass' ? 'Guest pass' : money(b.guestPriceCents)+' · payer balance')}${cell('Status',h(b.status)+(b.guestName && b.status==='booked' && b.attendance!=='attended' ? `<small>${b.guestWaiverSigned ? 'Waiver signed' : 'Waiver required'}</small>` : ''))}${cell('Manage',guestManage(s,b,bookings,staff,path))}</tr>`;
   }).join(''))}</div>` : emptyLine('No guest bookings.');
-  const events = g.events.length ? `<details class="more"><summary>Guest-pass ledger</summary><div class="table-wrap">${table(['When','Guest','Event','Allocation'],g.events.slice().reverse().map((e: any)=>`<tr>${cell('When',when(s,e.at))}${cell('Guest',h(guestName(e.guestId)))}${cell('Event',h(e.type))}${cell('Allocation',h(e.funding))}</tr>`).join(''))}</div></details>` : '';
-  return panel('Guest passes',body(allowances+permissions)+grants+body(prepare)+drafts+seats+events,{id:'guests',icon:'users'});
+  const events = g.events.length ? `<details class="more"><summary>Guest-pass ledger</summary><div class="table-wrap">${table(['When','Guest','Event','Allocation'],g.events.slice().reverse().map((e: any)=>`<tr>${cell('When',when(s,e.at))}${cell('Guest',h(e.guestName ?? guestName(e.guestId)))}${cell('Event',h(e.type))}${cell('Allocation',h(e.funding))}</tr>`).join(''))}</div></details>` : '';
+  return panel('Guest passes',body(allowances+permissions)+grants+body(prepare+named)+drafts+seats+events,{id:'guests',icon:'users'});
 }

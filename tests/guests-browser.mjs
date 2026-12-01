@@ -75,7 +75,7 @@ export async function guestsBrowser(h, {host,guest,packId,classId}) {
           }
           if (role==='host') {
             await page.locator('#guests').getByText('Book a guest',{exact:true}).click();
-            const prepare=page.locator('form[action*="name=guest.preview"]');
+            const prepare=page.locator('form[action*="name=guest.preview"]').filter({has:page.locator('select[name=guestId]')});
             await prepare.locator('select[name=packId]').selectOption(packId);
             await prepare.locator('select[name=guestId]').selectOption(guest.id);
             await prepare.locator('select[name=classId]').selectOption(classId);
