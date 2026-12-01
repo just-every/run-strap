@@ -2,12 +2,53 @@ import { automationHistory } from './automation';
 import { body, cell, field, form, h, hidden, panel, person, select as baseSelect, table, textarea } from './shared'
 import { when } from './format'
 import { leadReportPanel } from './lead-report'
+import { widgetPage } from './booking-widget'
+import { inquiryContactStatement } from '../domain/leads'
 const select=(name:string,label:string,choices:[unknown,unknown][],value:unknown='',attrs='required')=>baseSelect(name,label,choices,value,attrs+' aria-label="'+h(label)+'"')
 const path='/app/leads'
 const labels: Record<string,string>={inquiry:'Inquiry','intro-booked':'Intro booked','first-visit':'First visit',offer:'Offer',membership:'Membership',lost:'Lost'}
 const stages=Object.entries(labels)
 const request=()=>hidden('requestId',crypto.randomUUID())
 const localUTC=(at: string|null)=>at?.slice(0,16) ?? ''
+const sourceLabel = (channel: string) => channel === 'website' ? 'Website' : 'Front desk'
+function inquiryFields(desk: boolean) {
+  return request()+field('name','Full name','','text','required maxlength="160" autocomplete="name"')
+    +field('email','Email','','email','required maxlength="254" autocomplete="email"')
+    +field('classInterest','Which classes are you interested in?','','text','required maxlength="160"')
+    +select('contactAllowed',desk ? 'Did the person give permission to email them about this inquiry?' : inquiryContactStatement,
+      [['','Choose an option'],['true','Yes'],['false','No']]);
+}
+
+export function inquiryPage(status = 200, received = false) {
+  const title = received ? 'Inquiry received' : 'Ask about studio classes';
+  const content = received ? '<p>Thank you for your inquiry. The studio will review it.</p>'
+    : (status === 200 ? '' : '<p class="notice error" role="alert">We couldn’t record your inquiry. Check your details and try again.</p>')
+      +'<form class="form" method="post" action="/inquiry">'+inquiryFields(false)+'<button class="btn" type="submit">Send inquiry</button></form>';
+  return widgetPage(`<h1>${title}</h1>${content}`,[],status,title,'/inquiry');
+}
+
+export function deskInquiryPanel(back: string) {
+  return panel('Record a desk inquiry',body('<p>Enter what the person told you. The studio owner reviews the inquiry before it appears on a member profile.</p>'
+    +form('lead.capture.desk',back,inquiryFields(true),'Save desk inquiry')));
+}
+
+function captureHistory(s: any, sources: any[]) {
+  return `<ul>${sources.map(source=>`<li>${h(sourceLabel(source.channel))} · ${when(s,source.at)}<p>${h(source.name)} · ${h(source.classInterest)} · Permission to email about this inquiry: ${source.contactPermission.allowed ? 'Yes' : 'No'}</p></li>`).join('')}</ul>`;
+}
+
+function inquiryReviewPanel(s: any) {
+  const url = new URL('/inquiry',s.origin).href;
+  const pending = s.pipeline.pendingInquiries.map((sources: any[])=>{
+    const first = sources[0];
+    return `<article><h3>${h(first.name)}</h3><p>${h(first.email)}</p>${captureHistory(s,sources)}${form('lead.capture.review',path,
+      request()+hidden('id',first.id)+hidden('captureIds',sources.map(source=>source.id).join(','))
+      +taskFields(s,{ownerId:s.actor.id,nextAction:'Review class inquiry',dueAt:new Date().toISOString()}),
+      'Approve inquiry and link member profile')}</article>`;
+  }).join('');
+  return panel('Inquiries to review',body(`<p>Link <a href="${h(url)}">${h(url)}</a> from your studio website.</p>`
+    +'<p>Check the submitted email and source history. Approval reuses a matching member profile or creates one. Send any account invitation separately.</p>'
+    +(pending || '<p>No inquiries awaiting review.</p>')));
+}
 function taskFields(s: any,lead?: any) {
   return select('ownerId','Assigned owner',s.leadOwners.map((o: any)=>[o.id,o.name]),lead?.ownerId ?? s.actor.id)
     + field('nextAction','Next action',lead?.nextAction ?? 'Call about a first class','text','maxlength="300"')
@@ -27,9 +68,13 @@ export function leadsPage(s: any,query: URLSearchParams) {
   if(selected) {
     const l=selected,back=path+'?lead='+encodeURIComponent(l.id)+'#lead'
     const bookings=s.bookings.filter((b: any)=>b.personId===l.personId)
+    const captures=r.captureSources.filter((source: any)=>source.leadId===l.id)
+    const purchases=r.introPurchases.filter((purchase: any)=>purchase.leadId===l.id)
     const guestSources=(r.guestSources ?? []).filter((source: any)=>source.leadId===l.id).map((source: any)=>`<li>Guest referrer: ${h(person(s,source.referrerId))} · ${when(s,source.at)} · ${h(source.channel)} · <a href="/app?booking=${encodeURIComponent(source.bookingId)}">Guest reservation</a></li>`).join('')
     const history=r.events.filter((e: any)=>e.leadId===l.id).map((e: any)=>`<li>${when(s,e.at)} · ${h(e.command==='guest.book' && e.actorRole!=='owner' ? 'Member booking' : s.leadOwners.find((o: any)=>o.id===e.actorId)?.name ?? 'Former owner')} · ${h(e.command==='guest.book'?'Guest booking recorded':e.command==='lead.note'?'Conversation recorded':e.command==='lead.create'?'Inquiry recorded':'Follow-up updated')}${e.after?.stage?` · ${h(labels[e.after.stage])}`:''}${e.note?`<p>${h(e.note)}</p>`:''}<details><summary>Recorded change</summary><p>From ${h(labels[e.before?.stage] ?? 'New inquiry')} to ${h(labels[e.after.stage])}. Next action: ${h(e.after.nextAction ?? 'Closed')}${e.after.dueAt?` · ${when(s,e.after.dueAt)}`:''}. Assigned owner: ${h(s.leadOwners.find((o: any)=>o.id===e.after.ownerId)?.name ?? 'Inactive owner')}.</p></details></li>`).join('')
     detail=panel(person(s,l.personId),body(`<p>Inquiry source: ${h(l.source ?? 'Unknown source')}</p><p>Stage: ${h(labels[l.stage])}${l.lostReason?` · Lost reason: ${h(l.lostReason)}`:''}${l.externalMembershipReference?` · Owner-recorded external membership: ${h(l.externalMembershipReference)}`:''}</p>`
+      +(captures.length ? `<p><a href="/app/people?person=${encodeURIComponent(l.personId)}">Open member profile</a></p><h3>Inquiry history</h3>${captureHistory(s,captures)}` : '')
+      +(purchases.length ? `<h3>Intro purchases</h3><ul>${purchases.map((purchase: any)=>`<li>${h(purchase.offerName)} · ${when(s,purchase.at)}</li>`).join('')}</ul>` : '')
       +(guestSources ? `<p>Recorded from guest bookings; no reward or marketing permission granted.</p><ul>${guestSources}</ul>` : '')
       +form('lead.update',back,hidden('id',l.id)+hidden('version',l.version)+request()+select('stage','Pipeline stage',stages,l.stage)+taskFields(s,l)
         +select('bookingId','Intro or attended booking',[['','No booking'],...bookings.map((b: any)=>[b.id,(s.classes.find((c: any)=>c.id===b.classId)?.title ?? b.classId)+' · '+(b.attendance ?? b.status)])],l.bookingId ?? '','')
@@ -39,9 +84,10 @@ export function leadsPage(s: any,query: URLSearchParams) {
       +`<ol>${history}</ol>`),{id:'lead'})
   }
   return `<div class="page"><div class="page-main"><div class="page-title"><h1>Lead follow-up</h1><p>Assigned next actions and a retained history from inquiry to membership.</p></div>`
+    +inquiryReviewPanel(s)
     +panel('Staff queue',body(`<form method="get" action="${path}" class="form">${select('stage','Filter stage',[['','All stages'],...stages],stage,'')}${select('overdue','Due filter',[['false','All leads'],['true','Overdue only']],String(onlyOverdue))}<button class="btn-quiet">Filter follow-up</button></form><p><a href="${path}?overdue=true">${h(r.overdue.length)} overdue follow-ups</a></p>`)+`<div class="table-wrap">${table(['Person','Stage','Assigned owner','Next action'],list||'<tr><td colspan="4">No leads in this view.</td></tr>')}</div>`)
     +automationHistory(s,'intro',path)+recoveryPanel(s)+successPanel(s)+emptyPlacesPanel(s)+nurturePanel(s)+winbackPanel(s)+referralPanel(s)+detail+panel('Stage report',`<div class="table-wrap">${table(['Stage','Leads','Overdue'],report)}</div>`)+leadReportPanel(s.leadReport)
-    +'</div><aside class="rail">'+panel('Record an inquiry',body(form('lead.create',path,request()+select('personId','Person',[['','Choose a person'],...s.people.filter((p: any)=>p.role==='member').map((p: any)=>[p.id,p.name])])+taskFields(s)+field('source','Inquiry source (optional)','','text','maxlength="100"')+textarea('note','Inquiry note','','maxlength="2000"'),'Add inquiry')))
+    +'</div><aside class="rail">'+deskInquiryPanel(path)+panel('Record an inquiry',body(form('lead.create',path,request()+select('personId','Person',[['','Choose a person'],...s.people.filter((p: any)=>p.role==='member').map((p: any)=>[p.id,p.name])])+taskFields(s)+field('source','Inquiry source (optional)','','text','maxlength="100"')+textarea('note','Inquiry note','','maxlength="2000"'),'Add inquiry')))
     +panel('Recorded conversations',body('<p>Record calls, emails or conversations that actually happened. Saving a note does not send a message. The studio owner manages this queue until staff roles ship.</p>'))+'</aside></div>'
 }
 

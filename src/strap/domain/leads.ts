@@ -1,5 +1,5 @@
 import { humanOwner, instant, insist, integer, list, now, person, preparer, record, text, type Actor, type RecordData, type State } from './types';
-import type { Transaction } from './store';
+import { loadSystem, Transaction } from './store';
 import { addDays, localDate } from '../zone';
 import { wallStart } from './series-model';
 import { packServiceEligible, planBlock, appendPackEvent } from './pack-credits';
@@ -12,13 +12,16 @@ import { sha256 } from '../../modules/import-kit/src/d1/index';
 import { promote } from './waitlist';
 import { confirmBooking } from './notices';
 import { contractNotice } from './contract-billing';
-import { requireMemberRecord, memberRecordGrant } from './member-records';
+import { linkedMemberIds, requireMemberRecord, memberRecordGrant } from './member-records';
+import { savePerson } from './people';
 import { staffChannel } from './staff-actions';
 import { debtorOf } from './households';
 
 export const leadStages = ['inquiry','intro-booked','first-visit','offer','membership','lost'] as const;
 const open = (stage: string) => stage !== 'membership' && stage !== 'lost';
 export const externalOutcomeLabel = 'Owner-recorded external outcome only';
+export const inquiryContactStatement = 'The studio may email me about this inquiry.';
+const captureSource = {website:'Website',desk:'Front desk'} as const;
 
 /** Request identity is shared by all lead commands for this native actor. */
 async function request(tx: Transaction, input: Record<string,unknown>, command: string) {
@@ -78,7 +81,7 @@ function save(tx: Transaction, command: string, req: Awaited<ReturnType<typeof r
   return after;
 }
 
-/** LEAD-001 capture and identities remain separate: use an existing member. */
+/** Record a pipeline entry for a known member. */
 export async function createLead(tx: Transaction, input: Record<string,unknown>) {
   const req = await request(tx,input,'lead.create');
   if (req.prior) return req.prior;
@@ -93,6 +96,76 @@ export async function createLead(tx: Transaction, input: Record<string,unknown>)
     createdAt:at,createdBy:tx.who.id,updatedAt:at,updatedBy:tx.who.id};
   insist(!tx.state.records.has(lead.id),'lead_exists',409);
   return save(tx,'lead.create',req,null,lead,note);
+}
+
+async function captureInquiry(tx: Transaction, input: Record<string,unknown>, channel: keyof typeof captureSource) {
+  const requestId = text(input.requestId,'requestId',100);
+  const name = text(input.name,'name',160), email = text(input.email,'email',254).toLowerCase();
+  insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'invalid_email');
+  const classInterest = text(input.classInterest,'classInterest',160);
+  insist(typeof input.contactAllowed === 'boolean','invalid_contactAllowed');
+  const contactPermission = {allowed:input.contactAllowed,channel:'email',statement:inquiryContactStatement};
+  const actorId = channel === 'website' ? null : tx.who.id;
+  const id = `lead-capture:${sha256(JSON.stringify([channel,actorId,requestId]))}`;
+  const requestBasis = sha256(JSON.stringify([name,email,classInterest,contactPermission.allowed]));
+  const prior = tx.state.records.get(id)?.data;
+  if (prior) {
+    insist(prior.requestBasis === requestBasis,'lead_request_changed',409);
+    return {received:true};
+  }
+  const identityHash = sha256(email);
+  // A receipt never reveals whether the submitted address is already known or erased.
+  if (await tx.db.prepare('SELECT 1 FROM st_erasure_journal WHERE identity_hash=?').bind(identityHash).first()) return {received:true};
+  tx.sql.push(tx.statement('INSERT INTO st_assert(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM st_erasure_journal WHERE identity_hash=?) THEN 1 ELSE 0 END',identityHash));
+  tx.put('leadCapture',{id,name,email,classInterest,contactPermission,channel,actorId,actorRole:channel === 'website' ? 'visitor' : tx.who.role,
+    requestBasis,at:now(),leadId:null,personId:null,reviewedAt:null,reviewedBy:null});
+  return {received:true};
+}
+
+export async function submitWebsiteInquiry(db: D1Database, input: Record<string,unknown>) {
+  const loaded = await loadSystem(db), tx = new Transaction(db,loaded.state,loaded.who);
+  await captureInquiry(tx,input,'website');
+  if (tx.sql.length) await tx.commit();
+}
+
+export function captureDeskInquiry(tx: Transaction, input: Record<string,unknown>) {
+  if (tx.who.role === 'front-desk') {
+    requireMemberRecord(tx.state,tx.who);
+    insist(memberRecordGrant(tx.state,tx.who)?.canCreate,'member_record_create_right_required',403);
+  } else humanOwner(tx.who);
+  return captureInquiry(tx,input,'desk');
+}
+
+function pendingInquiries(state: State) {
+  const groups = new Map<string,RecordData[]>();
+  for (const source of list(state,'leadCapture')) {
+    if (source.leadId) continue;
+    const sources = groups.get(source.email) ?? [];
+    sources.push(source);
+    groups.set(source.email,sources);
+  }
+  return groups;
+}
+
+export async function reviewInquiry(tx: Transaction, input: Record<string,unknown>) {
+  const req = await request(tx,input,'lead.capture.review');
+  if (req.prior) return req.prior;
+  const selected = record(tx.state,input.id,'leadCapture');
+  const sources = pendingInquiries(tx.state).get(selected.email);
+  insist(!selected.leadId && sources && sources.map(source => source.id).join(',') === input.captureIds,'lead_inquiries_changed',409);
+  const match = tx.state.people.find(p => !p.erasedAt && p.email?.toLowerCase() === selected.email);
+  const profile = match ? person(tx.state,linkedMemberIds(tx.state,match.id)[0],false)
+    : await savePerson(tx,{name:selected.name,email:selected.email,role:'member',active:true});
+  insist(profile.role === 'member','member_required');
+  const before = list(tx.state,'lead').find(lead => lead.personId === profile.id);
+  const at = now(), updated = {updatedAt:at,updatedBy:tx.who.id};
+  const after = before ? {...before,...updated,version:before.version+1} : {
+    id:req.key.replace('lead-event:','lead:'),personId:profile.id,ownerId:await assignment(tx,input.ownerId),stage:'inquiry',version:1,
+    source:captureSource[sources[0].channel as keyof typeof captureSource],...nextTask(input,'inquiry'),bookingId:null,lostReason:null,
+    externalMembershipReference:null,externalMembershipNote:null,externalOutcomeLabel:null,createdAt:at,createdBy:tx.who.id,...updated,
+  };
+  for (const source of sources) tx.put('leadCapture',{...source,personId:profile.id,leadId:after.id,reviewedAt:at,reviewedBy:tx.who.id});
+  return save(tx,'lead.capture.review',req,before ?? null,after,null);
 }
 
 /** A committed guest reservation records its source privately, without a reward,
@@ -173,7 +246,12 @@ export function leadSnapshot(state: State, who: Actor) {
   const queue = leads.filter(lead => open(lead.stage)).sort((a,b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
   const events = list(state,'leadEvent').sort((a,b) => a.at.localeCompare(b.at) || a.after.version-b.after.version || a.id.localeCompare(b.id));
   const stages = leadStages.map(stage => ({stage,count:leads.filter(lead => lead.stage === stage).length,overdue:leads.filter(lead => lead.stage === stage && lead.overdue).length}));
-  return {asOf,leads,events,guestSources:list(state,'guestLeadSource'),queue,overdue:queue.filter(lead => lead.overdue),stages,recoveryRule:state.records.get('recovery-rule')?.data ?? null,recoveryTasks:list(state,'recoveryTask'),successRule:state.records.get('success-rule')?.data ?? null,successProposals:list(state,'successProposal'),successTasks:list(state,'successTask')};
+  const captureSources = list(state,'leadCapture').filter(source => source.leadId);
+  const introPurchases = list(state,'introSale').flatMap(sale => {
+    const lead = captureSources.find(source => source.personId === sale.personId);
+    return lead ? [{leadId:lead.leadId,saleId:sale.id,personId:sale.personId,offerName:sale.offerName,at:sale.createdAt}] : [];
+  });
+  return {asOf,leads,events,guestSources:list(state,'guestLeadSource'),captureSources,pendingInquiries:[...pendingInquiries(state).values()],introPurchases,queue,overdue:queue.filter(lead => lead.overdue),stages,recoveryRule:state.records.get('recovery-rule')?.data ?? null,recoveryTasks:list(state,'recoveryTask'),successRule:state.records.get('success-rule')?.data ?? null,successProposals:list(state,'successProposal'),successTasks:list(state,'successTask')};
 }
 
 // Recovery uses studio-local weekly slots, not a duration since an arbitrary

@@ -10,6 +10,7 @@ import { preferencesPanel } from './preferences';
 import { body, cell, field, form, h, hidden, panel, select, table, textarea } from './shared';
 import { money, when } from './format';
 import { actionChannel } from './booking-rules';
+import { deskInquiryPanel } from './leads';
 const reference=(value:unknown) => h(value).replace(/([a-zA-Z0-9]{16})/g,'$1<wbr>');
 const identity = () => hidden('requestId',crypto.randomUUID())+actionChannel();
 const summary = (s:any,event:any) => {
@@ -19,11 +20,13 @@ const summary = (s:any,event:any) => {
   if(event.kind === 'memberMessage') return (r.staffMade ? 'Studio staff' : 'Member')+': '+r.text;
   if(event.kind === 'pack') return (r.entitlement?.name ?? 'Class credits')+' · '+r.remaining+' credits remaining';
   if(event.kind === 'memberInvitation') return 'Account invitation · '+r.status;
+  if(event.kind === 'leadCapture') return `${r.channel === 'website' ? 'Website' : 'Front desk'} inquiry · ${r.classInterest} · Email permission ${r.contactPermission.allowed ? 'given' : 'declined'}`;
+  if(event.kind === 'introSale') return `${r.offerName} · ${money(r.amountCents)} added to studio balance`;
   return r.command ?? r.action ?? r.type ?? r.status ?? event.kind;
 };
 export function memberHistoryPanel(s:any,p:any,back:string) {
   const history=s.memberRecords?.find((r:any) => r.personId === p.id);if(!history)return '';
-  const events=history.timeline.map((e:any) => `<li data-member-event="${h(e.id)}"><p>${h(e.kind)} · ${when(s,e.at || new Date(0).toISOString())}</p><p>${h(summary(s,e))}</p><small>Source member ${reference(e.personId)} · record ${reference(e.id)}</small></li>`).join('');
+  const events=history.timeline.map((e:any) => `<li data-member-event="${h(e.id)}"><p>${h(e.kind === 'leadCapture' ? 'Inquiry' : e.kind === 'introSale' ? 'Intro purchase' : e.kind)} · ${when(s,e.at || new Date(0).toISOString())}</p><p>${h(summary(s,e))}</p>${e.kind === 'leadCapture' ? `<p><a href="/app/leads?lead=${encodeURIComponent(e.record.leadId)}#lead">Open reviewed lead</a></p>` : ''}<small>Source member ${reference(e.personId)} · record ${reference(e.id)}</small></li>`).join('');
   const ledger=history.ledger.map((r:any) => `<tr>${cell('Entry',h(r.kind))}${cell('Amount',money(r.amountCents))}${cell('Source',reference(r.personId)+'<br>'+reference(r.id))}</tr>`).join('');
   const owner=s.actor.role === 'owner';
   const notes=owner?`<details><summary>Restricted notes and check-in alerts</summary>${history.notes.map((n:any) => `<p>${h(n.text)}${n.alert?' · Owner check-in alert':''} · ${when(s,n.at)}</p>`).join('')}${form('member.note.add',back,hidden('personId',p.id)+identity()+textarea('text','Restricted note','','required maxlength="2000"')+select('alert','Show at owner check-in',[['false','No'],['true','Yes']]),'Add restricted note')}</details>`:'';
@@ -45,5 +48,5 @@ export function memberRecordDesk(s:any,query:URLSearchParams) {
     + (s.signingGrant?.enabled ? '<details class="more"><summary>Member waiver link</summary>'+waiverLaunch(s,chosen,back)+'</details>' : '')
     + form('member.record.invite',back,hidden('personId',chosen.id)+identity(),'Send account invitation')+memberHistoryPanel(s,chosen,back)+attendancePlanControls(s,chosen.id,back)+billingStaffControls(s,chosen.id,back)+staffDeskPanel(s,chosen.id,back)+(s.freezePacks?.some((p:any)=>p.personId===chosen.id)?freezesPanel(s,chosen.id,back+'#freezes'):'')+appointmentsPanel(s,chosen.id,back)+clientAppointmentsPanel(s,chosen.id,back+'#client-appointments'))):'';
   const create=s.recordGrant?.canCreate?panel('Create a member profile',body(form('member.record.create',back,identity()+field('name','Full name','','text','required maxlength="160"')+field('email','Email','','email','required')+field('phone','Mobile phone','','tel'),'Create member profile'))):'';
-  return `<div class="page"><div class="page-main"><div class="page-title"><h1>Member records</h1><p>Only the member records explicitly assigned to you.</p></div>${panel('Assigned members',body('<ul>'+list+'</ul>'))}${profile}</div><aside class="rail">${create}</aside></div>`;
+  return `<div class="page"><div class="page-main"><div class="page-title"><h1>Member records</h1><p>Only the member records explicitly assigned to you.</p></div>${panel('Assigned members',body('<ul>'+list+'</ul>'))}${profile}</div><aside class="rail">${create}${s.actor.role === 'front-desk' && s.recordGrant?.enabled && s.recordGrant.canCreate ? deskInquiryPanel(back) : ''}</aside></div>`;
 }

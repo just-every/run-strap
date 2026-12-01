@@ -3402,7 +3402,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "9097fc27edddec23f25dfd2d93f3ad3f594526883ee22826628536c99501d49e",
+      "sha256": "6775b6b3700e59cb801178bb5c4be8280f371d6f3884540d27495504a6e7f990",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3418,7 +3418,7 @@
       "executable": false
     },
     "src/strap/domain/leads.ts": {
-      "sha256": "84daf15238d16b26bab4dae2e36e092fab18aa3a10d2a92fa734c8f27c5bcba7",
+      "sha256": "f35d3b28d20c8714752f42ba22bce8b9cbf226fd0d628dac49c9afc8c4d07f8a",
       "executable": false
     },
     "src/strap/domain/locations.ts": {
@@ -3434,7 +3434,7 @@
       "executable": false
     },
     "src/strap/domain/member-records.ts": {
-      "sha256": "32f9eb3f77261308ac89a97445baa53b9b2b2933f3f06eea1a935fc2b98d54a5",
+      "sha256": "8bcbfee5e603724428cd91c1bd0f94a9e5e8ca080dbc05db81ff0c73fac5a02e",
       "executable": false
     },
     "src/strap/domain/message-settings.ts": {
@@ -3458,7 +3458,7 @@
       "executable": false
     },
     "src/strap/domain/people.ts": {
-      "sha256": "063bf5b5c9becac73e57384103bda8b856cc8fe604a22d7505d02bc917d4ee23",
+      "sha256": "662343c14e94028f9cd916edb43c566c6e7c72cd97177a2784075c2091818c84",
       "executable": false
     },
     "src/strap/domain/phone.ts": {
@@ -3602,7 +3602,7 @@
       "executable": false
     },
     "src/strap/exit-export.ts": {
-      "sha256": "4fc51b42a46ece9cb1bc10726a31777844edfd0758f930574e069a80b5e49f11",
+      "sha256": "fdc6a7c6cdeba75f67e295707f41549d8f454e5dec551b675af637f1449722bd",
       "executable": false
     },
     "src/strap/finance-finite-refunds.ts": {
@@ -3626,11 +3626,11 @@
       "executable": false
     },
     "src/strap/forms.ts": {
-      "sha256": "f91e35100029bb42a7e22f30241165fc531e11563fae5b8f5eeda63e496e81d1",
+      "sha256": "2f68ab683c09fcc2c758ae37d5a736d11e7b1ace9d5c208159b14c4578513197",
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "0277a630ef7bce0a0e812432dd2bbcfbcdc02541870b255a1226bb32ecfaa39c",
+      "sha256": "c75e8eec88b91ef7588b7e3e4ae82470ef3929d72a5e8a31f560ff1f11762880",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -3714,7 +3714,7 @@
       "executable": false
     },
     "src/strap/privacy-erasure.ts": {
-      "sha256": "156eed207de13362a19b1256ab589c582b1a85b20dde10391d991b175a5508bf",
+      "sha256": "9664861a7ea85abb82b9f9a893d120071145deeaba785d2563c3d194201e87ce",
       "executable": false
     },
     "src/strap/privacy-related.ts": {
@@ -3882,7 +3882,7 @@
       "executable": false
     },
     "src/strap/ui/booking-widget.ts": {
-      "sha256": "7984942fcd76cbdd03c842ac2dda38da6503e330862c560f8cd66910e0a365b1",
+      "sha256": "dc740c23feeb4a952fdd6830db29156ac77c6534ba80a18925c3e325406279ba",
       "executable": false
     },
     "src/strap/ui/checkin.ts": {
@@ -4002,7 +4002,7 @@
       "executable": false
     },
     "src/strap/ui/leads.ts": {
-      "sha256": "7abaa464267886d5e6467e875d6e499f601402089a469544b92cce42b463886c",
+      "sha256": "da32cd18f8907bb73e8964d45085dc89331fe59a8ddd1cb12c74d5434ca28db8",
       "executable": false
     },
     "src/strap/ui/locations.ts": {
@@ -4018,7 +4018,7 @@
       "executable": false
     },
     "src/strap/ui/member-records.ts": {
-      "sha256": "c5c865af8dfeef049e266b5f4a92f4500424a6fdfee13ee9708ef4ff53bc4ede",
+      "sha256": "c9ff258d6de7b0b77ed94743c32574e07eaa9eae27ce162863b24a7d9ac95420",
       "executable": false
     },
     "src/strap/ui/member.ts": {
@@ -4530,7 +4530,7 @@
       "executable": false
     },
     "tests/leads.test.mjs": {
-      "sha256": "b86846a0edaab8714c0fb5edbfcb444e55fb219561690d6f4ce74af965a3e88c",
+      "sha256": "fd471fc34a125471ffbe7f73562cad0aad267e40b4e531f2a8c1b8c7f91b7f99",
       "executable": false
     },
     "tests/locations-browser.mjs": {
