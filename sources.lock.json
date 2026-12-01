@@ -3410,7 +3410,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "f4ce22d3c3273fddf433479d6fe7a7f17b341f75bcef25326fe4af5f8a9a4d61",
+      "sha256": "1999ff2bed9dcb6dcbe655e66b23d3255c05275757c3c9ace9836e2964dc3f0d",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
