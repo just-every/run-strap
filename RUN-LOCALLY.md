@@ -43,6 +43,22 @@ with exit 3 and a message naming the field.
   `rer deploy --site --dry-run` prints the site Worker, custom domains and www
   redirect it would create, with no provider request.
 
+## Pinned toolchain fallback
+
+If the launcher cannot download pnpm or the exact Node release and your shell
+already has a working npm registry connection, run this from the checkout root.
+It reads the checkout’s pins and uses the npm cache for the exact packages:
+
+```sh
+strap_node="$(cat .node-version)"
+strap_pnpm="$(node -p 'require("./package.json").packageManager')"
+npm exec --yes --package="node@$strap_node" --package="$strap_pnpm" -- rer dev
+```
+
+The same prefix works with `rer setup`, `rer verify`, and `pnpm run typecheck`.
+Keep the launcher’s directory on PATH. An existing Node installation may be new
+enough for the launcher while still differing from the exact project runtime.
+
 ## Install for a real owner
 
 To install with a real owner mailbox, run the verbs yourself from the runnable
