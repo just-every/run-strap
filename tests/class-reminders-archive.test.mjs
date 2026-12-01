@@ -31,6 +31,17 @@ const setup = async (h, cookie) => assert.equal((await h.mf.dispatchFetch(h.orig
 })).status, 303)
 const tick = async h => (await h.mf.getWorker()).scheduled({ cron: '* * * * *' })
 const reminders = async h => (await h.db.prepare("SELECT * FROM st_notice_deliveries WHERE source_kind='reminder' ORDER BY created_at,id").all()).results
+async function announcementHistory(h, owner) {
+  const response = await h.send('/api/strap/exit.json', undefined, owner)
+  assert.equal(response.status, 200, response.text)
+  const tables = response.value.tables
+  assert.equal(tables.st_announcement_connections, undefined)
+  assert.equal(tables.st_announcement_dispatches, undefined)
+  return {
+    records: tables.st_records.filter(row => ['studioAnnouncement','announcementRecipient'].includes(row.kind) || (row.kind === 'notice' && JSON.parse(row.data).announcementId)),
+    deliveries: tables.st_notice_deliveries.filter(row => row.source_kind === 'announcement'),
+  }
+}
 async function records(h, owner) {
   const response = await h.send('/api/strap/exit.json', undefined, owner)
   assert.equal(response.status, 200, response.text)
@@ -57,8 +68,14 @@ test('MSG-003 / MSG-005 / MOVE-011: native restore retains reminder identities a
       cwd: source, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, maxBuffer: 2e6,
     })
     const smsAuth = { TWILIO_TEST_ACCOUNT_SID: 'synthetic-strap-1', TWILIO_TEST_AUTH_TOKEN: 'synthetic-strap-2' }
-    let smsSubmissions = 0
+    let smsSubmissions = 0, announcementSubmissions = 0
     const outbound = async request => {
+      if (new URL(request.url).hostname === 'api.resend.com') {
+        announcementSubmissions++
+        // A concurrent studio edit leaves the next email committed but unattempted.
+        await h.cmd('studio.save', { location: 'Brooklyn Studio', timeZone: 'America/New_York' })
+        return Response.json({ id: 'announcement-restore-test' })
+      }
       assert.equal(new URL(request.url).hostname, 'api.twilio.com')
       smsSubmissions++
       return Response.json({ sid: 'synthetic-strap-restore-' + smsSubmissions, status: 'queued', num_segments: '1', price: null, price_unit: 'USD' }, { status: 201 })
@@ -71,11 +88,17 @@ test('MSG-003 / MSG-005 / MOVE-011: native restore retains reminder identities a
     await h.cmd('sms.test.send', testSend)
     assert.equal(smsSubmissions, 1)
     const member = await h.person('Ana'), quiet = await h.person('Ben'), coach = await h.person('Maya', 'instructor')
-    await h.cmd('pack.approve', { id: (await h.cmd('pack.prepare', { personId: member.id, credits: 5, amountCents: 10000, expiresAt: '2099-12-31T00:00:00Z' })).id })
-    await h.cmd('preferences.save', { revision: 0, requestId: 'restore-announcement-permission', marketingInApp: true, consentStatement: 'I want studio announcements in app' }, member.cookie)
+    for (const recipient of [member, quiet]) {
+      await h.cmd('pack.approve', { id: (await h.cmd('pack.prepare', { personId: recipient.id, credits: 5, amountCents: 10000, expiresAt: '2099-12-31T00:00:00Z' })).id })
+      await h.cmd('preferences.save', { revision: 0, requestId: 'restore-announcement-permission', marketingInApp: true, marketingEmail: true, consentStatement: 'I want studio announcements' }, recipient.cookie)
+    }
     const announcement = { locationId: 'studio', subject: 'Studio news', body: 'The studio has new mats.' }
+    await h.setAuth({ MAIL_PROVIDER: 'resend', MAIL_API_KEY: 'network-edge-test-key' })
     const announcementPreview = await h.cmd('announcement.preview', { ...announcement, requestId: 'restore-announcement-now' })
     const completedAnnouncement = await h.cmd('announcement.confirm', { id: announcementPreview.id })
+    assert.equal(announcementSubmissions, 1)
+    assert.equal(await h.db.prepare('SELECT COUNT(*) AS count FROM st_announcement_dispatches').first('count'), 1)
+    await h.setAuth({ MAIL_PROVIDER: 'development' })
     const local = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/New_York', dateStyle: 'short', timeStyle: 'short' })
     const sendLocal = local.format(new Date(at(120))).replace(' ', 'T')
     const scheduledPreview = await h.cmd('announcement.preview', { ...announcement, subject: 'Next studio update', requestId: 'restore-announcement-scheduled', sendLocal })
@@ -95,6 +118,8 @@ test('MSG-003 / MSG-005 / MOVE-011: native restore retains reminder identities a
     assert.equal((await h.state(member.cookie)).notices.filter(n => n.reminderId && n.bookingId === firstBooking.id).length, 1)
     const originalRecords = await records(h, h.owner)
     assert.equal(originalRecords.filter(row => row.kind === 'classReminder').length, 1)
+    const originalAnnouncements = await announcementHistory(h, h.owner)
+    assert.deepEqual(originalAnnouncements.deliveries.map(d => d.status).sort(), ['accepted','queued'])
     const identity = { auth: h.auth, owner: h.owner }, oldMemberCookie = member.cookie
     await h.close(); h = null
     await archive(source, ['export', '--output', file])
@@ -112,6 +137,8 @@ test('MSG-003 / MSG-005 / MOVE-011: native restore retains reminder identities a
     assert.equal((await h.state(memberCookie)).messagePreference.optedOut, false)
     assert.deepEqual((await h.state(owner)).announcements, [completedAnnouncement, scheduledAnnouncement])
     assert.equal(await h.db.prepare('SELECT origin FROM st_announcement_connections').first(), null, 'delivery authority stays out of the native archive')
+    assert.equal(await h.db.prepare('SELECT id FROM st_announcement_dispatches').first(), null, 'unattempted email dispatch authority stays out of the native archive')
+    assert.deepEqual(await announcementHistory(h, owner), originalAnnouncements, 'announcement records, audience, notices and email rows survive field for field')
     assert.match((await h.send('/app/leads', undefined, owner)).text, /Scheduled delivery is paused/)
     assert.deepEqual(await h.cmd('announcement.confirm', { id: completedAnnouncement.id }, owner), completedAnnouncement)
     assert.deepEqual(await records(h, owner), originalRecords, 'rules, issued reminders, tasks, templates and member choices survive exactly')
@@ -140,8 +167,15 @@ test('MSG-003 / MSG-005 / MOVE-011: native restore retains reminder identities a
     await h.cmd('sms.test.send', { ...testSend, requestId: 'synthetic-strap-fresh-restore' }, owner)
     assert.equal(smsSubmissions, 2, 'only fresh owner action submits after reconnection')
     await h.cmd('mail.connect', {}, owner)
+    assert.match((await h.send('/app/leads', undefined, owner)).text, /Scheduled delivery is paused/)
+    await h.cmd('announcement.reconnect', { confirm: true }, owner)
     assert.doesNotMatch((await h.send('/app/leads', undefined, owner)).text, /Scheduled delivery is paused/)
     assert.deepEqual((await h.state(memberCookie)).notices.filter(n => n.announcementId).map(n => n.announcementId), [completedAnnouncement.id])
+    await h.setAuth({ MAIL_PROVIDER: 'resend' })
+    await tick(h)
+    assert.equal(announcementSubmissions, 1, 'reconnection never submits the restored unattempted email')
+    assert.deepEqual(await announcementHistory(h, owner), originalAnnouncements)
+    await h.setAuth({ MAIL_PROVIDER: 'development' })
     const reconnectedClass = await publish(h, owner, coach, 'Reconnected Mat', 150)
     await h.cmd('booking.book', { classId: reconnectedClass.id }, memberCookie)
     await tick(h)

@@ -63,18 +63,24 @@ function announcementPanel(s: any) {
     const expired = a.sendAt && Date.parse(a.sendAt) <= Date.now()
     const confirm = a.recipientCount && !paused && a.origin === s.origin && !expired
       ? form('announcement.confirm',back,hidden('id',a.id),a.sendAt ? 'Schedule announcement' : 'Send announcement now')
-      : expired ? '<p>This send time has passed. Create a new preview to choose another time.</p>' : ''
+      : expired ? '<p>This send time has passed. Create a new preview to choose another time.</p>'
+        : a.origin !== s.origin ? '<p>Create a new preview to send from this installation.</p>' : ''
     const emails = rows(s,'noticeDeliveries').filter(d => d.sourceKind === 'announcement' && d.sourceId === a.id)
     const accepted = emails.filter(d => d.status === 'accepted').length
+    const queued = emails.filter(d => d.locallyQueued).length
+    const uncertain = emails.filter(d => ['sending','uncertain'].includes(d.status)).length
+    const notAccepted = a.emailCount - accepted - queued - uncertain
     const status = preview ? confirm : scheduled ? (paused ? '<p>Scheduled delivery is paused.</p>' : '')
-      : `<p>${h(a.deliveredCount)} in-app notices posted · ${h(accepted)} emails accepted by the mail provider.</p>`
-    return `<details class="more"${preview ? ' open' : ''}><summary>${h(a.subject)} · ${preview ? 'Preview' : scheduled ? 'Scheduled' : 'Processed'}</summary>`
+      : `<p>${h(a.deliveredCount)} in-app notices posted · ${h(accepted)} emails accepted by the mail provider.`
+        + (queued ? ` ${h(queued)} queued.` : '') + (uncertain ? ` ${h(uncertain)} awaiting a provider outcome or uncertain.` : '')
+        + (notAccepted ? ` ${h(notAccepted)} skipped or refused.` : '') + '</p>'
+    return `<details class="more"${preview || scheduled && paused ? ' open' : ''}><summary>${h(a.subject)} · ${preview ? 'Preview' : scheduled ? 'Scheduled' : 'Processed'}</summary>`
       +body(`<p>${h(a.location)} · ${timing}</p><p>${h(a.body).replace(/\r?\n/g,'<br>')}</p>`
         +`<p>${h(a.recipientCount)} eligible in-app recipients · ${h(a.emailCount)} eligible emails when previewed.</p>${status}`)+'</details>'
   }).join('')
   return panel('Studio announcements',body('<p>Preview active members with a pack or plan valid at the selected location at send time. Members need in-app marketing permission to receive the announcement and email marketing permission to get a copy. Eligibility and consent are checked again before delivery.</p>'
-    +(paused ? '<p>Review the scheduled announcements below before reconnecting member delivery to this installation.</p>'
-      +form('mail.connect',back,'','Reconnect announcements and member email','quiet') : '')+composer)+announcements,{id:'announcements'})
+    +(paused ? '<p>Scheduled announcements whose send time has passed can go out at the next queue run after reconnection.</p>'
+      +form('announcement.reconnect',back,'<label class="check"><input type="checkbox" name="confirm" value="yes" required>I approve sending the scheduled announcements shown below from this installation.</label>','Reconnect announcements','quiet') : '')+composer)+announcements,{id:'announcements'})
 }
 
 function recoveryPanel(s: any) {

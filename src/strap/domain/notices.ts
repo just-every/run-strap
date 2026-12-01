@@ -50,18 +50,21 @@ export function confirmBooking(tx: Transaction, booking: RecordData) {
   reserveMail(tx,tx.notices,{id:`mail:confirmation:${booking.id}`,sourceKind:'confirmation',sourceId:booking.id,personId:booking.personId,bookingIds:[booking.id],subject,body});
 }
 
-/** Reserves one email for a member about one source record (a closure or a booking). */
+/** Reserves one email for a member about one source record. */
 export function reserveMail(tx: Transaction, context: NoticeContext, mail: {id: string; sourceKind: 'closure' | 'booking' | 'booking_action' | 'confirmation' | 'reminder' | 'announcement'; sourceId: string; personId: string; bookingIds: string[]; subject: string; body: string; prepared?: boolean; category?: 'waitlist_offer' | 'required_contract'}) {
   const member = tx.state.people.find(p => p.id === mail.personId);
-  const connection = memberMail(tx.state);
-  if (!connection && context.origin) tx.put('mailConnection',{id:'member-mail',origin:context.origin,connectedAt:now(),connectedBy:'first-use'});
-  // Announcements check their distinct marketing permission before reserving email.
-  const bookingPreferenceApplies = mail.sourceKind !== 'announcement' && mail.category !== 'waitlist_offer' && mail.category !== 'required_contract';
+  const announcement = mail.sourceKind === 'announcement';
+  const connection = announcement ? null : memberMail(tx.state);
+  if (!announcement && !connection && context.origin) tx.put('mailConnection',{id:'member-mail',origin:context.origin,connectedAt:now(),connectedBy:'first-use'});
+  const bookingPreferenceApplies = !announcement && mail.category !== 'waitlist_offer' && mail.category !== 'required_contract';
   const status = bookingPreferenceApplies && messagePreference(tx.state,mail.personId).optedOut ? 'opted_out' : connection && connection.origin !== context.origin ? 'paused' : !context.mailConfigured ? 'not_configured' : member?.email && !member.erasedAt ? 'queued' : 'no_address';
   // UNIQUE(source_kind, source_id, person_id) refuses a second reservation for the same source.
   tx.sql.push(tx.statement('INSERT INTO st_notice_deliveries(id,source_kind,source_id,person_id,booking_ids,recipient,subject,body,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
     mail.id,mail.sourceKind,mail.sourceId,mail.personId,JSON.stringify(mail.bookingIds),status === 'queued' ? member!.email : null,mail.subject,(mail.prepared ? mail.body : messageBody(tx.state,mail.body,mail.bookingIds)) + (context.origin ? `\n\nOpen Strap: ${context.origin}/app` : ''),status,Date.parse(now())));
-  if (status === 'queued') (context.queued ??= []).push(mail.id);
+  if (status === 'queued') {
+    if (announcement) tx.sql.push(tx.statement('INSERT INTO st_announcement_dispatches(id,origin) VALUES(?,?)',mail.id,context.origin));
+    else (context.queued ??= []).push(mail.id);
+  }
   return {id:mail.id,personId:mail.personId,status};
 }
 

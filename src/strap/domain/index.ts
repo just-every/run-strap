@@ -72,8 +72,8 @@ import { prepareBookingChange, approveBookingChange } from './booking-drafts';
 import { deskBook } from './desk';
 import { checkin, correctAttendance, markNoShow } from './attendance';
 import { closureImpact, dismissNotice } from './closures';
-import { confirmBooking, memberMail, type NoticeContext } from './notices';
-import { announcementSnapshot, confirmAnnouncement, connectMemberDelivery, previewAnnouncement, processAnnouncements } from './announcements';
+import { confirmBooking, connectMemberMail, memberMail, type NoticeContext } from './notices';
+import { announcementSnapshot, confirmAnnouncement, previewAnnouncement, processAnnouncements, reconnectAnnouncements } from './announcements';
 import { acceptOffer, promoteAll, saveWaitlistPolicy, waitlistPolicy } from './waitlist';
 import { checkinAlerts, staffCode, inWindow, kioskCheckin, kioskLookup, memberCheckin, ownCode, rotateCode, scanCheckin, selfCheckin } from './checkin';
 import { adjustPack, approvePack, approveReminder, balance, discardReminder, preparePack, prepareReminder, recordPayment } from './money';
@@ -269,6 +269,7 @@ export const handlers = {
   'lead.winback.prepare':defineCommand(prepareWinback,['owner']),
   'announcement.preview':defineCommand(previewAnnouncement,['owner']),
   'announcement.confirm':defineCommand(confirmAnnouncement,['owner']),
+  'announcement.reconnect':defineCommand(reconnectAnnouncements,['owner']),
   'lead.winback.approve':defineCommand(approveWinback,['owner']),
   'lead.winback.purchase':defineCommand(purchaseWinback,['owner','member'],{member:{staff:'lead.winback.purchase',right:'membership-sale'},staffRight:'membership-sale'}),
   'lead.winback.reward':defineCommand(reviewReferralReward,['owner'],{staffRight:'price'}),
@@ -367,7 +368,7 @@ export const handlers = {
   'booking.spot':defineCommand(moveSpot,['owner','member','instructor'],{member:{staff:'booking.spot',right:'booking'},staffRight:'booking'}),
   'booking.offer.accept':defineCommand(acceptOffer,['owner','member','instructor'],{member:{staff:'booking.offer.accept',right:'booking'},staffRight:'booking'}),
   'waitlist.save':defineCommand(saveWaitlistPolicy,['owner']),
-  'mail.connect':defineCommand(connectMemberDelivery,['owner']),
+  'mail.connect':defineCommand(connectMemberMail,['owner']),
   'bookingRule.save':defineCommand(saveBookingRule,['owner']),
   'bookingRule.remove':defineCommand(removeBookingRule,['owner']),
   'checkin.code.staff':defineCommand(staffCode,['owner'],{staffRight:'check-in'}),

@@ -201,6 +201,7 @@ test('MEM-006 / MSG-008 / RPT-007: signed STOP suppresses queued and future SMS,
 
 test('MSG-009: the Leads composer previews a location audience, sends at its local time and honors opt-outs and replay',t=>fixedClock(t,import.meta.url,'2026-10-15T16:00:00Z',async()=>{
   const sent=[]
+  let onSubmission=async()=>{}
   await run(async h=>{
     await h.confirmSetup(h.owner)
     await h.cmd('studio.save',{location:'Brooklyn',timeZone:'America/New_York'})
@@ -288,6 +289,10 @@ test('MSG-009: the Leads composer previews a location audience, sends at its loc
     assert.match(await page('/app/leads'),/Scheduled delivery is paused/)
     await h.cmd('mail.connect',{})
     await tick()
+    assert.equal((await state()).find(a=>a.id===later.id).status,'scheduled','general email reconnection cannot authorize announcements')
+    await h.cmd('announcement.reconnect',{},h.owner,409)
+    await action('announcement.reconnect',{confirm:'yes'})
+    await tick()
     await h.cmd('announcement.confirm',{id:preview.id})
     await h.cmd('announcement.confirm',{id:later.id})
     await tick()
@@ -309,9 +314,34 @@ test('MSG-009: the Leads composer previews a location audience, sends at its loc
     await action('announcement.confirm',{id:immediate.id})
     assert.deepEqual(await noticeIds(ana),[preview.id,later.id,immediate.id],'send now posts without a cron tick')
     assert.equal(sent.length,2)
+
+    await h.setAuth({MAIL_PROVIDER:'resend'})
+    await preference(ben,2,{marketingInApp:true})
+    await preference(denied,0,{marketingInApp:true,marketingEmail:true})
+    const recovery=await h.cmd('announcement.preview',{...first,requestId:'queue-recovery',subject:'Queue recovery',sendLocal:''})
+    assert.deepEqual([recovery.recipientCount,recovery.emailCount],[3,3])
+    let optedOut
+    onSubmission=async email=>{
+      onSubmission=async()=>{}
+      optedOut=[ana,ben,denied].find(member=>member.email!==email.to[0])
+      await preference(optedOut, optedOut===denied ? 1 : 3, {marketingEmail:false})
+    }
+    await action('announcement.confirm',{id:recovery.id})
+    const recoveryDeliveries=async()=> (await rows(h)).filter(d=>d.source_id===recovery.id)
+    assert.deepEqual((await recoveryDeliveries()).map(d=>d.status).sort(),['accepted','queued','queued'])
+    await tick()
+    await tick()
+    const outcomes=await recoveryDeliveries()
+    assert.deepEqual(outcomes.map(d=>d.status).sort(),['accepted','accepted','opted_out'])
+    assert.equal(outcomes.find(d=>d.person_id===optedOut.id).attempted_at,null)
+    assert.deepEqual(sent.filter(email=>email.subject==='Queue recovery').flatMap(email=>email.to).sort(),
+      [ana,ben,denied].filter(member=>member!==optedOut).map(member=>member.email).sort())
+    for (const member of [ana,ben,denied]) assert.equal((await noticeIds(member)).filter(id=>id===recovery.id).length,1)
   },{outbound:async request=>{
     assert.equal(request.url,'https://api.resend.com/emails')
-    sent.push(await request.json())
+    const email=await request.json()
+    sent.push(email)
+    await onSubmission(email)
     return Response.json({id:'announcement-message-'+sent.length})
   }})
 }))

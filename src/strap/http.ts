@@ -53,7 +53,7 @@ import { exitExport } from './exit-export'
 import { privacyCommand,privacyCommandCatalogue } from './privacy'
 import { kioskResponse } from './kiosk/http'
 import { kioskDeviceCommand, kioskDevices } from './kiosk/devices'
-import { memberMailConfigured, noticeDeliveries, sendNotices } from './notice-mail'
+import { memberMailConfigured, noticeDeliveries, sendAnnouncementNotices, sendNotices } from './notice-mail'
 import { cleared, financeRoute, managerRoute, mfaHold, privilegedCommand, privilegedRoute, privilegedState, reportStaff, staffRightsCommand } from './security/gate'
 import { auditEvents, factorCounts, mfaCommand, mfaView } from './security/mfa'
 import { financeCommand, financeUsers } from './security/finance'
@@ -159,6 +159,7 @@ async function execute(request: Request, env: Bindings, who: Actor, name: string
   const result = await command(env.DB, who, name, input, context)
   // Emails go out only after the change and their reservations commit.
   await sendNotices(env, context.queued)
+  if (name === 'announcement.confirm' && result.status === 'completed') await sendAnnouncementNotices(env, result.id)
   return name === 'waiver.launch' ? sendWaiverLaunch(request,env,result) : result
 }
 
@@ -191,6 +192,7 @@ export async function strapScheduled(original: Bindings) {
   const env = runtimeBindings(original), context = { mailConfigured: memberMailConfigured(env), origin: env.AUTH_ORIGIN, queued: [] as string[] }
   await sweep(env.DB, context)
   await sendNotices(env, context.queued)
+  await sendAnnouncementNotices(env)
   await reconcileReminderFailures(env.DB)
 }
 
