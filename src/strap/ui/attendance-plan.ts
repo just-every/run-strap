@@ -3,6 +3,8 @@ import { when, whenLabel, zoneOf } from './format'
 
 export function attendanceChoices(s:any,offer:any,path:string,staff=false) {
   if(offer.status==='accepted') {
+    if(offer.source!=='recovery') return offer.choices.map((c:any)=>`<p>${h(c.title)} · ${when(s,c.start)} to ${when(s,c.end)}</p>`
+      +(offer.classId===c.classId?'<p>Booked from this offer.</p>':'')).join('')
     const result=offer.result
     if(!result)return '<p>Booking details unavailable.</p>'
     const label=result.status==='cancelled'?'Booking cancelled':result.moved?'Booking moved':'Booked from this offer'

@@ -3218,7 +3218,7 @@
       "executable": false
     },
     "src/strap/domain/attendance-plan.ts": {
-      "sha256": "54081d5568986b190d54d7de749190344d786909bd45932017fae6452c2214d6",
+      "sha256": "f2417d476c68d1b5a150ad66118686cea69ed7d5bec87c7cfb1d34058cf0f8da",
       "executable": false
     },
     "src/strap/domain/attendance.ts": {
@@ -3858,7 +3858,7 @@
       "executable": false
     },
     "src/strap/ui/attendance-plan.ts": {
-      "sha256": "b27241d355f83b1b062a169c02c950e6b6ab3afc56841aca45fda067a5a235fc",
+      "sha256": "3115c235e04356cd5d212ab6d7e322d4ef6600be6a3502e8e236403c091d2672",
       "executable": false
     },
     "src/strap/ui/attendance.ts": {

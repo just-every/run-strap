@@ -87,13 +87,14 @@ export function attendancePlanSnapshot(state: State, who: Actor) {
     });
     const chosen=choices.find((choice: RecordData)=>choice.classId===offer.classId);
     if(staff && (offer.status==='accepted' ? !chosen : !choices.length && offer.choices.length)) return [];
+    const visits=staff?offer.visits.filter((bookingId: string)=>{const visit=state.records.get(bookingId)?.data;return visit&&permitted(offer.personId,state.records.get(visit.classId)?.data.locationId ?? 'studio');}):offer.visits;
+    if(offer.source!=='recovery' || offer.status!=='accepted') return [{...offer,choices,visits}];
     const booking=state.records.get(offer.bookingId)?.data;
     const entry=booking && state.records.get(booking.classId)?.data;
     const result=entry && (!staff || permitted(offer.personId,entry.locationId ?? 'studio')) ? {
       status:booking.status,moved:booking.classId!==offer.classId,title:entry.title,start:entry.start,...placed(state,entry)
     } : null;
-    return [{...offer,choices,result,
-      visits:staff?offer.visits.filter((bookingId: string)=>{const visit=state.records.get(bookingId)?.data;return visit&&permitted(offer.personId,state.records.get(visit.classId)?.data.locationId ?? 'studio');}):offer.visits}];
+    return [{...offer,choices,visits,result}];
   });
   return {availability,offers};
 }
