@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { run } from './harness.mjs'
+
+export async function vagaroImport(h) {
+  const bytes = await readFile('tests/fixtures/vagaro-customer-list.xlsx')
+  const input = { format: 'vagaro', workbook: bytes.toString('base64') }
+  await h.confirmSetup(h.owner)
+  const form = async (name, body, cookie = h.owner) => {
+    const request = new Request(h.origin + '/app/action?name=' + name + '&returnTo=%2Fapp%2Fimport',
+      { method: 'POST', headers: { origin: h.origin, cookie }, body, redirect: 'manual' })
+    return h.mf.dispatchFetch(request.url, { method: request.method, headers: request.headers,
+      body: await request.arrayBuffer(), redirect: request.redirect })
+  }
+  const upload = new FormData()
+  upload.set('workbook', new Blob([bytes]), 'Customer List.xlsx')
+  const page = await h.send('/app/import', undefined, h.owner)
+  assert.match(page.text, /enctype="multipart\/form-data"[^>]*>.*name="workbook"/)
+  const reviewPage = await form('import.preview', upload)
+  assert.equal(reviewPage.status, 200)
+  const html = await reviewPage.text()
+  const fingerprint = html.match(/name="fingerprint" value="([^"]+)"/)?.[1]
+  assert.ok(fingerprint, html.match(/role="alert"[^>]*>([^<]*)/)?.[1])
+  assert.ok(html.includes('Davenport, Riley &quot;RJ&quot;'))
+  assert.ok(html.includes('Row 17 skipped: duplicate email'))
+  assert.equal((await h.state()).people.length, 0)
+
+  const preview = await h.cmd('import.preview', input)
+  assert.equal(preview.fingerprint, fingerprint)
+  assert.equal(preview.members.length, 12)
+  assert.deepEqual(preview.members.slice(0, 4).map(({ name, email }) => [name, email]), [
+    ['Zoë García', 'zoe@example.test'],
+    ['Davenport, Riley "RJ"', 'riley@example.test'],
+    ['Chloé King', 'chloe@example.test'],
+    ['李 明', 'li.ming@example.test'],
+  ])
+  assert.deepEqual(preview.diagnostics.map(d => [d.location.row, d.message]), [
+    [17, 'Row 17 skipped: duplicate email, using the first valid row.'],
+    [18, 'Row 18 skipped: missing or invalid email.'],
+    [19, 'Row 19 skipped: missing or invalid name.'],
+    [20, 'Row 20 skipped: missing or invalid email.'],
+  ])
+  await h.cmd('import.preview', { ...input, workbook: Buffer.from('not an Excel workbook').toString('base64') }, h.owner, 422)
+  await h.cmd('import.apply', { ...input, fingerprint: 'different' }, h.owner, 409)
+  const applied = await form('import.apply', new URLSearchParams({
+    ...input, workbook: html.match(/name="workbook" value="([^"]+)"/)?.[1], fingerprint,
+  }))
+  assert.equal(applied.status, 303)
+  let [job] = (await h.state()).importJobs
+  assert.equal(job.checkpoint, 10)
+  job = (await h.cmd('import.resume', { jobId: job.id })).job
+  assert.equal(job.state, 'completed')
+  const state = await h.state()
+  const people = state.people.map(({ id, email, name, active, role }) => ({ id, email, name, active, role }))
+  assert.deepEqual(people.sort((a, b) => a.id.localeCompare(b.id)), preview.members
+    .map(({ id, email, name, role }) => ({ id, email, name, role, active: false })).sort((a, b) => a.id.localeCompare(b.id)))
+  assert.deepEqual(state.balances.filter(b => b.balanceCents !== 0), [])
+
+  const replay = await h.cmd('import.apply', { ...input, fingerprint })
+  assert.equal(replay.job.id, job.id)
+  assert.equal((await h.state()).people.length, 12)
+  const journal = await h.cmd('import.journal', { jobId: job.id })
+  assert.equal(journal.originals[0].original.base64, input.workbook)
+  const journalPage = await form('import.journal', new URLSearchParams({ jobId: job.id }))
+  assert.match(await journalPage.text(), /download="vagaro-customer-list\.xlsx"/)
+
+  const member = await h.person('WorkbookReader')
+  await h.cmd('import.preview', input, member.cookie, 403)
+  await h.cmd('import.journal', { jobId: job.id }, member.cookie, 403)
+  await run(async other => {
+    assert.deepEqual((await other.state()).people, [])
+    assert.deepEqual((await other.state()).importJobs, [])
+    await other.cmd('import.journal', { jobId: job.id }, other.owner, 404)
+    const otherPreview = await other.cmd('import.preview', input)
+    assert.deepEqual(otherPreview.conflicts, [])
+    await other.cmd('import.apply', { ...input, fingerprint }, other.owner, 409)
+    assert.deepEqual((await other.state()).people, [])
+  }, { auth: { OWNER_EMAIL: 'owner@other-studio.example' } })
+
+  let reversed = (await h.cmd('import.undo', { jobId: job.id })).job
+  while (reversed.state === 'undoing') reversed = (await h.cmd('import.resume', { jobId: job.id })).job
+  assert.equal(reversed.state, 'undone')
+  assert.deepEqual((await h.state()).people.map(p => p.id), [member.id])
+}
