@@ -5,6 +5,108 @@ import { run } from './harness.mjs'
 const weekOf = at => {const d=new Date(at);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
 const second = ms => new Date(Math.ceil((Date.now()+ms)/1000)*1000).toISOString()
 const until = at => new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(at)-Date.now()+100)))
+
+test('BILL-009: renewal-day collections reconcile invoice receipts and block stale reminder approval', {timeout:120_000}, () => run(async h => {
+  const timeZone = 'America/Los_Angeles'
+  await h.confirmSetup(h.owner)
+  await h.cmd('studio.save',{location:'West studio',timeZone})
+  const member = await h.person('RenewalMember'), other = await h.person('OtherRenewal')
+  const renew = async (person, amountCents) => {
+    const draft = await h.cmd('pack.prepare',{personId:person.id,credits:5,amountCents,expiresAt:second(7*86400_000)})
+    const pack = await h.cmd('pack.approve',{id:draft.id})
+    const proposal = await h.cmd('plan.recurring.prepare',{packId:pack.id,intervalMonths:1,requestId:crypto.randomUUID()})
+    return h.cmd('plan.recurring.accept',{id:proposal.id,key:proposal.key},person.cookie)
+  }
+  const terms = [await renew(member,10000),await renew(member,8000),await renew(other,6000)]
+  const dueAt = new Date(Date.now()-1000).toISOString()
+  const day = new Intl.DateTimeFormat('sv-SE',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(dueAt))
+  const before = await h.state()
+  // Move only the accepted terms and pack clock facts across the real cron boundary.
+  for (const agreement of terms) {
+    const pack = before.packs.find(p => p.id === agreement.packId)
+    delete pack.summary
+    for (const row of [{...agreement,nextRenewalAt:dueAt},{...pack,expiresAt:dueAt}]) {
+      await h.db.prepare('UPDATE st_records SET data=? WHERE id=?').bind(JSON.stringify(row),row.id).run()
+    }
+  }
+  const worker = await h.mf.getWorker()
+  for (let i=0;i<2;i++) await worker.scheduled({cron:'* * * * *'})
+  const issued = await h.state()
+  const [first, secondInvoice, otherInvoice] = terms.map(t => issued.recurring.invoices.find(i => i.recurringTermsId === t.id))
+  const drafts = issued.drafts.filter(d => d.recurringInvoiceId)
+  assert.deepEqual(drafts.map(d=>d.recurringInvoiceId).sort(),[first.id,secondInvoice.id,otherInvoice.id].sort())
+  assert.equal(issued.recurring.invoices.length,3)
+  assert.equal(issued.charges.filter(c => c.kind === 'recurring-invoice').length,3)
+  assert.equal(issued.approvals.some(a => drafts.some(d => d.id === a.draftId)),false)
+  assert.equal((await h.state(member.cookie)).notices.filter(n => n.subject === 'Renewal invoice issued').length,2)
+  const totals = (state,unpaidCents,partPaidCents,paidCents) => assert.deepEqual(state.recurring.collectionDays,[
+    {day,invoiceCount:3,invoicedCents:24000,unpaidCents,partPaidCents,paidCents,voidedCents:0}
+  ])
+  totals(issued,24000,0,0)
+
+  const receiptInput = {personId:member.id,recurringInvoiceId:first.id,amountCents:3000,reference:'renewal-partial'}
+  const refusal = async (name,input,cookie,status,error) => {
+    const version = (await h.state()).version
+    const result = await h.cmd(name,input,cookie,status)
+    assert.equal(result.error,error)
+    assert.equal((await h.state()).version,version)
+  }
+  await refusal('payment.record',{...receiptInput,personId:other.id},h.owner,404,'recurringInvoice_not_found')
+  assert.equal((await h.send('/api/strap/command',{name:'payment.record',input:receiptInput},member.cookie)).status,403)
+  await refusal('payment.record',{...receiptInput,amountCents:10001},h.owner,409,'payment_exceeds_invoice_balance')
+  const partial = await h.cmd('payment.record',receiptInput)
+  await refusal('payment.record',receiptInput,h.owner,409,'payment_reference_used')
+  const updated = await h.state()
+  totals(updated,14000,7000,3000)
+  const partPaid = updated.recurring.invoices.find(i => i.id === first.id)
+  assert.deepEqual([partPaid.collectionStatus,partPaid.paidCents,partPaid.outstandingCents],['part-paid',3000,7000])
+  assert.deepEqual(partPaid.receipts,[{id:partial.id,reference:partial.reference,amountCents:3000,createdAt:partial.createdAt}])
+  assert.deepEqual(updated.recurring.invoices.find(i => i.id === secondInvoice.id).receipts,[])
+  const stale = drafts.find(d=>d.recurringInvoiceId===first.id), approvable = drafts.find(d=>d.recurringInvoiceId===secondInvoice.id)
+  await refusal('reminder.approve',{id:stale.id},h.owner,409,'balances_changed')
+  assert.equal((await h.send('/api/strap/command',{name:'reminder.approve',input:{id:approvable.id}},member.cookie)).status,403)
+  const approved = await h.cmd('reminder.approve',{id:approvable.id})
+  assert.match(approved.text,/\$80\.00/)
+  assert.match((await h.send('/api/strap/reminders/'+approvable.id+'.txt',undefined,h.owner)).text,/Your renewal invoice due/)
+  assert.equal((await h.send('/api/strap/reminders/'+approvable.id+'.txt',undefined,member.cookie)).status,403)
+
+  const ownerPage = await h.send('/app/packs',undefined,h.owner)
+  assert.equal(ownerPage.status,200)
+  assert.match(ownerPage.text,/Renewal collections/)
+  assert.ok(ownerPage.text.includes('data-renewal-day="'+day+'" open'))
+  assert.match(ownerPage.text,/<dt>Part-paid balance<\/dt><dd>\$70\.00/)
+  assert.match(ownerPage.text,/name="recurringInvoiceId"/)
+  const final = await h.mf.dispatchFetch(h.origin+'/app/action?name=payment.record&returnTo=%2Fapp%2Fpacks%23freezes',{
+    method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},redirect:'manual',
+    body:new URLSearchParams({personId:member.id,recurringInvoiceId:first.id,amount:'70.00',reference:'renewal-final'})
+  })
+  assert.equal(final.status,303)
+  await refusal('reminder.approve',{id:stale.id},h.owner,409,'balances_changed')
+  await refusal('payment.record',{...receiptInput,reference:'renewal-overpaid'},h.owner,409,'invoice_nothing_owed')
+  const settled = await h.state()
+  totals(settled,14000,0,10000)
+  assert.deepEqual(settled.drafts.filter(d=>d.recurringInvoiceId).map(d=>d.id),drafts.map(d=>d.id))
+  assert.equal(settled.drafts.find(d=>d.id===stale.id).stale,true)
+  const memberView = await h.state(member.cookie), otherView = await h.state(other.cookie)
+  assert.deepEqual(memberView.recurring.collectionDays,[])
+  assert.deepEqual(memberView.drafts,[])
+  const ownInvoice = memberView.recurring.invoices.find(i=>i.id===first.id)
+  assert.deepEqual([ownInvoice.collectionStatus,ownInvoice.outstandingCents],['paid',0])
+  assert.deepEqual(ownInvoice.receipts.map(r=>[r.reference,r.amountCents]),[['renewal-partial',3000],['renewal-final',7000]])
+  assert.deepEqual(otherView.recurring.invoices.map(i=>i.id),[otherInvoice.id])
+  const memberPage = await h.send('/app/packs',undefined,member.cookie)
+  assert.match(memberPage.text,/Receipts for this invoice/)
+  assert.match(memberPage.text,/renewal-final/)
+  assert.doesNotMatch(memberPage.text,/Renewal collections|Record a payment for this invoice|OtherRenewal/)
+
+  const exit = (await h.send('/api/strap/exit.json',undefined,h.owner)).value
+  const exported = exit.tables.st_records.map(row=>({kind:row.kind,data:JSON.parse(row.data)}))
+  assert.equal(exported.filter(r=>r.kind==='draft'&&r.data.recurringInvoiceId===first.id).length,1)
+  const payments = exported.filter(r=>r.kind==='payment'&&r.data.recurringInvoiceId===first.id).map(r=>r.data.id)
+  assert.equal(payments.length,2)
+  assert.equal(exported.filter(r=>r.kind==='contractPrepayment'&&r.data.chargeId===first.chargeId&&payments.includes(r.data.paymentId)).length,2)
+}))
+
 // Independent check of the published rule: elapsed UTC seconds, half-up cents.
 const prorate = (difference,start,end,effective) => {
   const s=at=>BigInt(Math.floor(Date.parse(at)/1000)),total=s(end)-s(start),left=s(end)-s(effective),n=BigInt(difference)*left

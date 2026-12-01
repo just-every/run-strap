@@ -18,7 +18,7 @@ const kinds: Record<string, { glyph: string; title: string; page: string; approv
 }
 export const draftPage = (d: any) => kinds[d.type]?.page ?? '/app'
 export const draftGlyph = (d: any) => kinds[d.type]?.glyph ?? 'report'
-export const draftTitle = (d: any) => kinds[d.type]?.title ?? 'Draft'
+export const draftTitle = (d: any) => d.type === 'reminder' && d.recurringInvoiceId ? 'Renewal invoice reminder' : kinds[d.type]?.title ?? 'Draft'
 
 /** One line about what the draft would do: "Jordan Park · 10 credits · $189.00". */
 export function draftLine(s: any, d: any) {
@@ -28,7 +28,7 @@ export function draftLine(s: any, d: any) {
   if (d.type === 'classes') return `Week of ${dayShort(s, d.week)} · ${d.classes.length} ${d.classes.length === 1 ? 'class' : 'classes'}`
   return d.type
 }
-export const preparedBy = (s: any, d: any) => `${d.createdByRole === 'agent' ? 'Prepared by your agent' : 'Prepared by you'} · ${when(s, d.createdAt)}`
+export const preparedBy = (s: any, d: any) => `${d.createdByRole === 'agent' ? 'Prepared by your agent' : d.createdByRole === 'system' ? 'Prepared at renewal' : 'Prepared by you'} · ${when(s, d.createdAt)}`
 
 function contents(s: any, d: any) {
   if (d.type === 'booking-change') {
@@ -50,8 +50,11 @@ export function draftRecords(s: any, path: string, types: string[]) {
     const kind = kinds[d.type]
     const conflicts = d.type === 'classes' ? draftConflicts(s, d) : []
     const approve = owner(s) && !conflicts.length && !d.stale ? `<div class="actions">${form(d.recommendation ? 'recommendation.approve' : kind.command, path, hidden('id', d.id) + recommendationControls(d), d.recommendation ? 'Approve this exact recommendation' : kind.approve)}</div>` : ''
-    const discard = owner(s) && d.type === 'reminder' ? `<p class="meta">If this reminder is no longer needed or its balance changed, discard it and prepare a new reminder for the current balance.</p>${form('reminder.discard', path, hidden('id', d.id), 'Discard reminder', 'quiet')}` : ''
-    return `<article class="record" id="draft-${h(d.id)}"><span class="approval-mark">${icon(kind.glyph)}</span><div><h3>${h(kind.title)}</h3><p>${h(draftLine(s, d))}</p><p class="meta">${preparedBy(s, d)}</p></div>${statusPill(conflicts.length || d.stale ? 'Blocked' : 'Needs approval')}<div class="record-body">${recommendationEvidence(s, d)}${contents(s, d)}${conflictDetails(s, conflicts)}${approve}${discard}</div></article>`
+    const discard = owner(s) && d.type === 'reminder' ? `${d.recurringInvoiceId
+      ? (d.stale ? '<p class="meta">The invoice or recipient changed after this reminder was drafted.</p>' : '')
+      : '<p class="meta">If this reminder is no longer needed or its balance changed, discard it and prepare a new reminder for the current balance.</p>'}
+      ${form('reminder.discard', path, hidden('id', d.id), 'Discard reminder', 'quiet')}` : ''
+    return `<article class="record" id="draft-${h(d.id)}"><span class="approval-mark">${icon(kind.glyph)}</span><div><h3>${h(draftTitle(d))}</h3><p>${h(draftLine(s, d))}</p><p class="meta">${preparedBy(s, d)}</p></div>${statusPill(conflicts.length || d.stale ? 'Blocked' : 'Needs approval')}<div class="record-body">${recommendationEvidence(s, d)}${contents(s, d)}${conflictDetails(s, conflicts)}${approve}${discard}</div></article>`
   }).join('')
   return { waiting: items.length, html: list ? `<div class="records">${list}</div>` : emptyLine('Nothing is waiting. A prepared draft shows its exact contents here before anyone approves it.') }
 }
@@ -64,7 +67,7 @@ export function approvalHistory(s: any, types: string[]) {
   const line = (a: any) => {
     const d = drafts.get(a.draftId)
     const file = d?.type === 'reminder' && owner(s) ? ` <a href="/api/strap/reminders/${h(d.id)}.txt">Download</a>` : ''
-    return `<tr>${cell('Approved', when(s, a.approvedAt))}${cell('What', h(draftTitle(a)))}${cell('Details', (d ? h(draftLine(s, d)) : '—') + file)}</tr>`
+    return `<tr>${cell('Approved', when(s, a.approvedAt))}${cell('What', h(draftTitle(d ?? a)))}${cell('Details', (d ? h(draftLine(s, d)) : '—') + file)}</tr>`
   }
   const heads = ['Approved', 'What', 'Details']
   return `<div class="table-wrap">${table(heads, list.slice(0, 10).map(line).join(''))}</div>${list.length > 10 ? `<details class="more"><summary>Show ${list.length - 10} earlier approvals</summary><div class="table-wrap">${table(heads, list.slice(10).map(line).join(''))}</div></details>` : ''}`

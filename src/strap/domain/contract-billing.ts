@@ -9,6 +9,7 @@ import { localDate, offsetMinutes } from '../zone';
 import { studioSettings } from './studio';
 import { staffChannel } from './staff-actions';
 import { acceptedSaleContext, previewSaleContext, proposalSaleContext, saleContextCurrent } from './contract-sale-context';
+import { prepareRenewalReminder, renewalSettlement } from './money';
 
 /** Native invoice agreement: consent to studio debt, never authority to debit a payment method. */
 export const recurringForPack = (state: State, packId: string) => list(state,'recurringTerms').find(r => r.status === 'active' && r.currentPackId === packId) ?? null;
@@ -149,8 +150,10 @@ export async function applyDueRecurringInvoices(tx: Transaction) {
     tx.put('pack',next); appendPackEvent(tx,next,{type:'grant',credits:terms.credits});
     const chargeId = `charge:${invoiceId}`;
     tx.put('charge',{id:chargeId,personId:pack.personId,packId:next.id,invoiceId,recurringTermsId:terms.id,kind:'recurring-invoice',amountCents:invoiceAmountCents,priceDisclosureId:amendment?.id ?? null,createdAt:at});
-    tx.put('recurringInvoice',{id:invoiceId,personId:pack.personId,packId:next.id,previousPackId:pack.id,recurringTermsId:terms.id,dueAt:due,termEndAt:expiresAt,
-      amountCents:invoiceAmountCents,priceDisclosureId:amendment?.id ?? null,chargeId,status:'open',collection:'studio-balance-only',createdAt:at});
+    const invoice = {id:invoiceId,personId:pack.personId,packId:next.id,previousPackId:pack.id,recurringTermsId:terms.id,dueAt:due,termEndAt:expiresAt,
+      amountCents:invoiceAmountCents,priceDisclosureId:amendment?.id ?? null,chargeId,status:'open',collection:'studio-balance-only',createdAt:at};
+    tx.put('recurringInvoice',invoice);
+    prepareRenewalReminder(tx,invoice);
     contractNotice(tx,invoiceId,pack.personId,'Renewal invoice issued',`Invoice for ${due} to ${expiresAt}: $${(invoiceAmountCents/100).toFixed(2)} added to your studio balance. No payment has been collected.`);
     if(amendment)tx.put('renewalDisclosure',{...amendment,appliedAtPrice:at,invoiceId});
     tx.put('recurringTerms',{...terms,amountCents:invoiceAmountCents,currentPriceDisclosureId:amendment?.id ?? terms.currentPriceDisclosureId ?? null,currentPackId:next.id,nextRenewalAt:expiresAt,lastInvoiceId:invoiceId});
@@ -181,7 +184,24 @@ export function recurringSnapshot(state: State, who: Actor, connection?: Billing
   const terms = list(state,'recurringTerms').filter(visible).map(r => ({...r,...previewSaleContext(state,r),stopPath:r.stopPath ?? stopPathFor(r.id),
     requiresFreshAcceptance:r.requiresFreshAcceptance === true || connection !== undefined && (!connection || connection.connection_id !== r.connectionId),
     stale:r.status === 'preview' && (!saleContextCurrent(state,r) || connection !== undefined && (!connection || connection.connection_id !== r.connectionId) || r.nextRenewalAt <= now() || currentOrigin !== undefined && r.proposalOrigin !== currentOrigin || !state.records.has(r.packId) || r.basis !== proposalBasis(state,record(state,r.packId,'pack')))}));
-  return {terms,invoices:list(state,'recurringInvoice').filter(visible),reminders:list(state,'recurringReminder').filter(visible),
+  const allocations = list(state,'contractPrepayment');
+  const invoices = list(state,'recurringInvoice').filter(visible).map(invoice => {
+    const timeZone = state.records.get(invoice.recurringTermsId)?.data.timeZone ?? zone(state);
+    return {...invoice,amountCents:invoice.amountCents as number,...renewalSettlement(state,invoice,allocations),timeZone,renewalDay:localDate(invoice.dueAt,timeZone)};
+  });
+  const days = new Map<string,{day:string;invoiceCount:number;invoicedCents:number;unpaidCents:number;partPaidCents:number;paidCents:number;voidedCents:number}>();
+  if (who.role === 'owner') for (const invoice of invoices) {
+    const day = invoice.renewalDay;
+    const totals = days.get(day) ?? {day,invoiceCount:0,invoicedCents:0,unpaidCents:0,partPaidCents:0,paidCents:0,voidedCents:0};
+    totals.invoiceCount++;
+    totals.invoicedCents += invoice.amountCents;
+    totals.paidCents += invoice.paidCents;
+    totals.voidedCents += invoice.voidedCents;
+    if (invoice.collectionStatus === 'unpaid') totals.unpaidCents += invoice.outstandingCents;
+    if (invoice.collectionStatus === 'part-paid') totals.partPaidCents += invoice.outstandingCents;
+    days.set(day,totals);
+  }
+  return {terms,invoices,collectionDays:[...days.values()].sort((a,b)=>b.day.localeCompare(a.day)),reminders:list(state,'recurringReminder').filter(visible),
     connection:who.role === 'owner' && connection !== undefined ? {connectionId:connection?.connection_id ?? null,origin:connection?.origin ?? null,currentOrigin:currentOrigin ?? null,
       canReconnect:!!connection && !!currentOrigin && connection.origin !== currentOrigin,requiresFreshAcceptance:!connection} : null};
 }
