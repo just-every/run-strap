@@ -15,7 +15,7 @@ export async function principal(request: Request, env: Bindings, agent = false):
     const key = await env.DB.prepare(`SELECT k.*,o.email FROM st_agent_keys k JOIN oa_operators o ON o.id=k.owner_id
       WHERE k.token_hash=? AND k.revoked_at IS NULL AND k.expires_at>? AND o.role='owner' AND o.status='active' AND o.version=k.owner_version`).bind(await hash(token!), Date.now()).first<any>()
     if (!key) fail('Agent credential expired or revoked', 401)
-    return { id: key.owner_id, email: key.email, role: 'agent', isOwner: true }
+    return { id: key.owner_id, email: key.email, role: 'agent', isOwner: true, agentKeyId: key.id, agentScope: key.scope }
   }
   const session = await operatorAuth(env).getSession(request)
   if (!session) fail('Sign in to continue', 401)
@@ -24,7 +24,7 @@ export async function principal(request: Request, env: Bindings, agent = false):
 
 export async function agentKeys(env: Bindings, who: Actor) {
   if (who.role !== 'owner') return []
-  return (await env.DB.prepare('SELECT id,label,created_at AS createdAt,expires_at AS expiresAt,revoked_at AS revokedAt FROM st_agent_keys WHERE owner_id=? ORDER BY created_at DESC').bind(who.id).all()).results
+  return (await env.DB.prepare('SELECT id,label,scope,created_at AS createdAt,expires_at AS expiresAt,revoked_at AS revokedAt FROM st_agent_keys WHERE owner_id=? ORDER BY created_at DESC').bind(who.id).all()).results
 }
 
 export async function credentialCommand(request: Request, env: Bindings, who: Actor, name: string, input: Record<string, unknown>) {
@@ -33,9 +33,11 @@ export async function credentialCommand(request: Request, env: Bindings, who: Ac
   if (name === 'agent.create') {
     const label = String(input.label ?? '').trim()
     if (!label || label.length > 80) fail('Enter a label of at most 80 characters')
+    const scope = input.scope ?? 'studio'
+    if (scope !== 'studio' && scope !== 'member-replies') fail('invalid_agent_scope')
     const id = crypto.randomUUID(), token = 'strap_' + crypto.randomUUID() + crypto.randomUUID(), at = Date.now()
-    const result = await env.DB.prepare(`INSERT INTO st_agent_keys(id,owner_id,owner_version,label,token_hash,created_at,expires_at)
-      SELECT ?,id,version,?,?,?,? FROM oa_operators WHERE id=? AND role='owner' AND status='active'`).bind(id, label, await hash(token), at, at + 30 * 86400_000, who.id).run()
+    const result = await env.DB.prepare(`INSERT INTO st_agent_keys(id,owner_id,owner_version,label,token_hash,created_at,expires_at,scope)
+      SELECT ?,id,version,?,?,?,?,? FROM oa_operators WHERE id=? AND role='owner' AND status='active'`).bind(id, label, await hash(token), at, at + 30 * 86400_000, scope, who.id).run()
     if (result.meta.changes !== 1) fail('Owner access changed', 403)
     return { id, token, expiresAt: at + 30 * 86400_000 }
   }

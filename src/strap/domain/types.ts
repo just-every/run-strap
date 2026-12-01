@@ -1,5 +1,6 @@
 export interface Actor {
   id: string; email: string; role: 'owner' | 'instructor' | 'member' | 'finance' | 'manager' | 'front-desk' | 'agent' | 'kiosk' | 'system';
+  agentKeyId?: string; agentScope?: 'studio' | 'member-replies';
   personId?: string; locationIds?: string[]; staffAccess?: boolean; isOwner: boolean; kioskId?: string; sessionId?: string;
 }
 export interface Person {

@@ -638,7 +638,9 @@ async function recoveryOfferCases(h,{ana,coach,staff,other,queued,remainingPropo
   const review=await page('/app/leads#attendance-review')
   assert.match(review,/Review in-app recovery offer/)
   assert.match(review,/Recovery last seat/)
-  assert.doesNotMatch(await page('/app/profile',ana),/Recovery last seat/)
+  const beforeSend = await page('/app/profile',ana)
+  assert.doesNotMatch(beforeSend,/name=attendance\.plan\.accept/)
+  assert.doesNotMatch(beforeSend,/Book Recovery last seat/)
   const approval={...taskInput,key:preview.reviewKey}
   await noWrite(send,approval,ana.cookie,403)
   assert.equal((await h.send('/api/strap/agent/command',{name:send,input:approval},'',headers)).status,403)

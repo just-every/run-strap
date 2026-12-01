@@ -464,8 +464,8 @@ Judged from the code and tests at commit `8245508b82129e433902f4ee84f9c6e7903cbc
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 14 | 0 | 0 | 14 |
-| Target and push further | 49 | 49 | 39 | 137 |
-| All | 63 | 49 | 39 | 151 |
+| Target and push further | 49 | 50 | 38 | 137 |
+| All | 63 | 50 | 38 | 151 |
 
 | Clause | Title | Kind | Status | Evidence | Gap |
 | --- | --- | --- | --- | --- | --- |
@@ -619,6 +619,6 @@ Judged from the code and tests at commit `8245508b82129e433902f4ee84f9c6e7903cbc
 | `SUCCESS-005` | Recover billing without breaking access | push-further | missing |  | No implemented recover billing without breaking access workflow or public-door acceptance coverage. |
 | `SUCCESS-006` | Balance demand and instructor coverage | push-further | done | `src/strap/domain/demand.ts`; `src/strap/ui/drafts.ts`; `src/strap/ui/demand.ts`; `tests/demand.test.mjs`; `tests/demand-browser.mjs` | Cited demand/attendance/availability/substitution evidence; exact agent proposals for additions, retiming and coverage; native owner approval with booking, availability, qualification and notification fences; once-only publication and notices. The public demand journey proves an owner preview and in-app delivery for a deduplicated eligible audience on two source waitlists, approval replay, the new class booking link, and retained waitlist positions. |
 | `SUCCESS-007` | Make cutover reconcile | push-further | partial | `src/strap/movein/csv.ts`; `src/strap/movein/index.ts`; `src/strap/ui/import.ts`; `tests/strap.test.mjs` | Reviewed member mappings and import journals exist; cross-record reconciliation, agent matching and cutover/processor analysis are absent. |
-| `SUCCESS-008` | Resolve routine member inquiries | push-further | missing |  | No implemented resolve routine member inquiries workflow or public-door acceptance coverage. |
+| `SUCCESS-008` | Resolve routine member inquiries | push-further | partial | `tests/strap.test.mjs` exercises the scoped agent and native review routes for cited credits and class times, changed sources, inquiry replay after cancellation, member isolation and refund handoff without billing side effects. People → Member replies and My profile → Studio conversation expose the in-app workflow. `tests/staff-actions-archive.test.mjs` checks native restore of inquiries, drafts, sent replies and citations with agent credentials excluded. | SMS inquiries, policy and conversation-history grounding, proposed booking actions and the full cross-channel acceptance journey remain open. |
 
 Current raw clause inventory: 61 done, 36 partial, 54 missing; 151 total. This inventory is not a new judgment or landing receipt. STAFF-001 remains PARTIAL under the 27 October 2026 CT ruling.

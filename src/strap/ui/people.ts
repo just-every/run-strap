@@ -1,3 +1,4 @@
+import { memberReplyQueue } from './member-replies'
 import { quantity } from '../readable'
 import { clientAppointmentsPanel } from './client-appointments'
 import { privacyPanel } from './privacy'
@@ -65,6 +66,7 @@ export function peoplePage(s: any, query: URLSearchParams) {
   const add = panel('Add a person', body((!s.mfa?.verified ? '<p class="notice">Before adding an instructor, changing access or inviting someone, <a href="/app/security?returnTo=%2Fapp%2Fpeople">set up or confirm your second factor in Security</a>.</p>' : '') + form('person.save', '/app/people', personFields(), 'Add person')), { id: 'add-person', icon: 'addperson' })
   return `<div class="page people-page"><div class="page-main"><div class="page-title"><h1>People</h1><p>${quantity(members, 'active member')} · ${quantity(instructors, 'instructor')}</p></div>`
     + panel(q ? `Matching “${query.get('q')}”` : 'Members and instructors', `<div class="panel-body">${search}</div>${table_}`, { icon: 'users' })
+    + memberReplyQueue(s)
     + (chosen?.role === 'member' ? appointmentsPanel(s,chosen.id,back) : '')
     + panel('Booking changes awaiting approval', draftRecords(s, '/app/people', ['booking-change']).html, {icon:'calendar'})
     + cancellationsPanel(s, query)
