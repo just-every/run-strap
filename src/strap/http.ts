@@ -412,7 +412,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         const name = url.searchParams.get('name') ?? ''
         await guard(env, who, path, name)
         const current = await state(env, who)
-        const csvUpload = name === 'import.preview' && request.headers.get('content-type')?.startsWith('multipart/form-data;')
+        const csvUpload = name === 'import.preview' && /^multipart\/form-data\b/i.test(request.headers.get('content-type') ?? '')
         if (csvUpload && who.role !== 'owner') fail('owner_required', 403)
         const raw = csvUpload ? await wellnessLivingUpload(request) : await inputBody(request)
         const input = formInput(name, raw, current.studio?.timeZone, current.locations)

@@ -24,7 +24,9 @@ export async function listMemberImports(db: D1Database, actor: ImportActor) {
     FROM ik_jobs WHERE destination=? AND principal_id=? AND (${registered}) ORDER BY rowid DESC LIMIT 30`)
     .bind(destination, actor.id, ...importers.flatMap(importer => [importer.namespace, importer.mappingVersion]))
     .all<{ id: string; namespace: string; mapping_version: string }>()
-  return results.map(row => ({ ...row, format: matchingImporter(row)?.name }))
+  return results.map(({ namespace, mapping_version, ...row }) => ({
+    ...row, format: matchingImporter({ namespace, mapping_version })?.name,
+  }))
 }
 
 export function importContext(db: D1Database, actor: ImportActor, importer: Importer = mindbody): D1ImportContext {

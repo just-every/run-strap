@@ -18,21 +18,38 @@ export const wellnessLiving = {
 
 export async function wellnessLivingUpload(request: Request) {
   // Multipart framing and the browser's file name add a small amount to the file.
-  const body = await request.arrayBuffer()
-  if (body.byteLength > maxBytes + 16_384) throw oversizedCsv()
+  const limit = maxBytes + 16_384
+  if (Number(request.headers.get('content-length')) > limit) throw oversizedCsv()
+  const contentType = request.headers.get('content-type')
+  const reader = request.body?.getReader()
+  if (!contentType || !reader) throw invalidUpload()
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > limit) {
+      await reader.cancel()
+      throw oversizedCsv()
+    }
+    chunks.push(value)
+  }
   let fields: FormData
   try {
-    fields = await new Response(body, { headers: request.headers }).formData()
+    fields = await new Response(Buffer.concat(chunks, size), { headers: { 'content-type': contentType } }).formData()
   } catch {
-    throw new ImportError('invalid_csv', 422, 'Choose a WellnessLiving All Clients CSV file')
+    throw invalidUpload()
   }
   const files = fields.getAll('wellnessLivingFile')
   const file = files[0]
-  if (files.length !== 1 || !file || typeof file === 'string' || !file.size) {
-    throw new ImportError('invalid_csv', 422, 'Choose a WellnessLiving All Clients CSV file')
-  }
+  if (files.length !== 1 || !file || typeof file === 'string' || !file.size) throw invalidUpload()
   if (file.size > maxBytes) throw oversizedCsv()
   return { format: wellnessLiving.key, csvBase64: Buffer.from(await file.arrayBuffer()).toString('base64') }
+}
+
+function invalidUpload() {
+  return new ImportError('invalid_csv', 422, 'Choose a WellnessLiving All Clients CSV file')
 }
 
 function oversizedCsv() {
@@ -73,7 +90,7 @@ function wellnessLivingSource(input: Record<string, unknown>): SourceBundle {
   const lastName = column('last name')
   const fullName = column('client', 'client name', 'name')
   if (clientId < 0 || emailAddress < 0 || (fullName < 0 && (firstName < 0 || lastName < 0))) {
-    throw new ImportError('invalid_csv_headers', 422, 'The All Clients CSV needs Client ID, Email, and First Name and Last Name or Client Name')
+    throw new ImportError('invalid_csv_headers', 422, 'Include Client ID and Email, plus Client Name or both First Name and Last Name')
   }
   if (!rows.length || rows.length > 1000) throw new ImportError('invalid_member_count', 422, 'Import between 1 and 1000 client rows')
 

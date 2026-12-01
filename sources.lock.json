@@ -3630,7 +3630,7 @@
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "a785dbdaad7c5bf8ec64e871b1a3a10e0e32abe7ef1561665d2b87e3107fda04",
+      "sha256": "d4680ef3b1a72ff9afd754e1a34c569ef63389e2cb08dfa86c2026413feb0f98",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -3678,7 +3678,7 @@
       "executable": false
     },
     "src/strap/movein/index.ts": {
-      "sha256": "89ff3e84b5d09c088a81d2283e486491c8112df16108ad553d00a55276c0bffe",
+      "sha256": "8d6073bcdffb7b56d1ea83b20fcbee8af377c232e0f87631e13eb02e5052c9c2",
       "executable": false
     },
     "src/strap/movein/snapshots.ts": {
@@ -3690,7 +3690,7 @@
       "executable": false
     },
     "src/strap/movein/wellnessliving.ts": {
-      "sha256": "171916f179bf8f68aa3f61efd207b2f6803f530ead81184755c306b09da3b292",
+      "sha256": "9fcf39381f2552e4184bbb56ace5e024bd0826d7e46740b0f77df7958b410142",
       "executable": false
     },
     "src/strap/notice-mail.ts": {
@@ -4882,7 +4882,7 @@
       "executable": false
     },
     "tests/wellnessliving-import.test.mjs": {
-      "sha256": "6ac740db9b6f6cb70d5a8f495206de20be8ed6216cbb81a3b608414ef30a4301",
+      "sha256": "ea042206522c260df96d9c01ce43e5afcdd015982684f9219539dbab251dedb6",
       "executable": false
     },
     "tests/worker.ts": {
