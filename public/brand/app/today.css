@@ -38,9 +38,9 @@
 .state .mark .icon { width: 14px; height: 14px; stroke-width: 2.6; }
 .state strong { display: block; font-weight: 500; line-height: 1.3; }
 .state span { display: block; color: var(--strap-quiet); font-size: 13px; line-height: 1.35; }
-.state.done .mark { background: var(--strap-green); color: var(--rer-accent-text); }
+.state.done .mark { background: var(--strap-green); color: #fff; }
 .state.done strong { color: var(--strap-green); }
-.state.pending .mark { background: var(--strap-pending); color: var(--rer-accent-text); }
+.state.pending .mark { background: var(--strap-pending); color: #fff; }
 .state.pending strong { color: var(--strap-amber-ink); }
 .note { color: var(--strap-quiet); line-height: 1.4; white-space: nowrap; }
 .note.owes { color: var(--strap-amber-ink); }
@@ -68,7 +68,7 @@
 .tabs a { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 4px; color: var(--strap-tab-ink); font-size: 15px; text-decoration: none; }
 .tabs a[aria-current] { color: var(--strap-plum-button); font-weight: 600; }
 .tabs a[aria-current]::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; border-radius: var(--strap-radius-xs); background: var(--strap-plum-button); }
-.tabs .badge { min-width: 24px; height: 24px; background: var(--strap-plum-button); color: var(--rer-accent-text); }
+.tabs .badge { min-width: 24px; height: 24px; background: var(--rer-accent); color: var(--rer-accent-text); }
 .followups { display: grid; gap: 0; padding: 14px; }
 .followup { padding: 14px 4px; border-bottom: 1px solid var(--strap-line-soft); }
 .followup:first-child { padding-top: 2px; }

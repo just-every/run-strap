@@ -6,6 +6,7 @@
 import type { EditionIdentity } from './base/identity'
 import branding from './branding.json'
 import site from '../deploy-site.json'
+import { installedTheme } from './installation-theme'
 
 export const identity: EditionIdentity = {
   product: branding.name,
@@ -23,3 +24,5 @@ export const identity: EditionIdentity = {
   band: '/site/run-floor.webp',
   accentColor: branding.primaryColor,
 }
+
+export const installedIdentity = { ...identity, theme: installedTheme }

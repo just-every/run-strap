@@ -73,6 +73,10 @@ async function access(env: Bindings) {
   return { operators: operators.map(o => ({ ...o, factors: counts[o.id] ?? 0 })), finance: await financeUsers(env), managers: await managers(env) }
 }
 
+async function activeLeadOwners(db: D1Database) {
+  return (await db.prepare("SELECT id,display_name AS name FROM oa_operators WHERE role='owner' AND status='active'").all<{id: string; name: string}>()).results
+}
+
 async function state(env: Bindings, who: Actor, report = false): Promise<Record<string, any>> {
   const human = ['owner', 'finance', 'manager', 'front-desk', 'member', 'instructor'].includes(who.role)
   const mfa = human ? await mfaView(env, who) : null
@@ -92,7 +96,7 @@ async function state(env: Bindings, who: Actor, report = false): Promise<Record<
   const actorNames = who.role === 'owner' ? (await env.DB.prepare('SELECT id,display_name AS name FROM oa_operators').all()).results as {id:string;name:string}[] : []
   const bookingActions = current.bookingActions.map(action => { const mail = deliveries.find((d: any) => d.sourceId === (action.mailSourceId ?? action.id)); return {...action,actorName:actorNames.find(a => a.id === action.actorId)?.name ?? (action.actorRole === 'system' ? 'Studio automation' : 'Former studio user'),...(mail ? {notice:{...action.notice,mailStatus:mail.status}} : {})} })
   const launches = who.role === 'owner' ? await waiverLaunchStatuses(env) : []
-  const leadOwners = who.role === 'owner' ? (await env.DB.prepare("SELECT id,display_name AS name FROM oa_operators WHERE role='owner' AND status='active'").all()).results : []
+  const leadOwners = who.role === 'owner' ? await activeLeadOwners(env.DB) : []
   const hidden = who.role === 'owner' && !await cleared(env, who) ? Object.fromEntries([...privilegedState,'retail','drawers','gifts','timeClock'].map(key => [key, key === 'teachingPay' || key === 'memberMail' || key === 'smsTest' ? null : []])) : {}
   return { ...current, smsTest: await smsTestState(env,who), mfa, ...(who.role === 'owner' ? { access: await access(env), widget: await widgetSettingsView(env.DB,(await load(env.DB,who)).state,who) } : {}), leadOwners, waiverLaunches:current.waiverLaunches.map(launch => ({...launch,status:launches.find((row: any) => row.id === launch.id)?.status ?? launch.status})), bookingActions, agentKeys: await agentKeys(env, who), integrations: await integrationKeys(env, who), kiosks: await kioskDevices(env, who), noticeDeliveries: deliveries, origin: who.role === 'owner' ? env.AUTH_ORIGIN : null, importJobs, displayName: operator?.name ?? '', ...hidden }
 }
@@ -347,9 +351,9 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         return json(leadReport(loaded.state,loaded.who,url.searchParams))
       }
       if (path === '/api/strap/inquiries.xlsx') {
-        if (who.role !== 'owner') fail('owner_required',403)
+        if (who.role !== 'owner' || !who.isOwner) fail('owner_required',403)
         const loaded = await load(env.DB,who)
-        return inquiryDownload(loaded.state,loaded.who,url.searchParams)
+        return inquiryDownload(loaded.state,loaded.who,url.searchParams,await activeLeadOwners(env.DB))
       }
       if (path === '/api/strap/reports/retention') {
         if (who.role !== 'owner') fail('owner_required',403)

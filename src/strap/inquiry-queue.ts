@@ -10,9 +10,10 @@ export function inquiryCategoryLabel(id?: string) {
 export function filterInquiries<T extends RecordData>(leads: T[], query: URLSearchParams) {
   const stage = query.get('stage')
   const overdue = query.get('overdue') === 'true'
-  const category = inquiryCategory && query.get('category')
+  const category = query.get('category')
   return leads.filter(lead =>
     (!stage || lead.stage === stage) &&
     (!overdue || lead.overdue) &&
     (!category || lead.category === category))
+    .sort((a, b) => (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999') || a.id.localeCompare(b.id))
 }

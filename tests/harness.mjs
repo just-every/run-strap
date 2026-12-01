@@ -13,11 +13,14 @@ const bundles = new Map()
 export async function harness(options = {}) {
   const entry = options.entry ?? 'tests/worker.ts'
   const plugins = options.entry ? [] : [{ name: 'test-mail-edge', setup(b) { b.onResolve({ filter: /mail\.server\.mjs$/ }, () => ({ path: join(process.cwd(), 'tests/mail-edge.mjs') })) } }]
-  if (options.customization) plugins.push({
-    name: 'strap-customization',
-    setup(b) { b.onResolve({ filter: /^\.\/customization\.json$/ }, () => ({ path: options.customization })) },
+  if (options.customization || options.branding) plugins.push({
+    name: 'strap-installation-settings',
+    setup(b) {
+      if (options.customization) b.onResolve({ filter: /^\.\/customization\.json$/ }, () => ({ path: options.customization }))
+      if (options.branding) b.onResolve({ filter: /(?:^|\/)branding\.json$/ }, () => ({ path: options.branding }))
+    },
   })
-  const bundleKey = JSON.stringify([entry, options.customization])
+  const bundleKey = JSON.stringify([entry, options.customization, options.branding])
   if (!bundles.has(bundleKey)) bundles.set(bundleKey, await build({ entryPoints: [entry], bundle: true, write: false, format: 'esm', platform: 'neutral', conditions: ['workerd', 'worker', 'browser'], external: ['node:*', 'cloudflare:*'], target: 'es2023', plugins }))
   const bundle = bundles.get(bundleKey)
   const socket = createServer(); await new Promise(r => socket.listen(options.port ?? 0, '127.0.0.1', r)); const port = socket.address().port; await new Promise(r => socket.close(r))

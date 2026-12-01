@@ -9,7 +9,8 @@ import { deploymentHealth } from './base/deployment-health'
 import { lobbyResponse } from './base/lobby'
 import { setupStateResponse } from './base/setup-state'
 import { authResponse, runtimeBindings, type Bindings } from './auth.server'
-import { identity } from './identity'
+import { installedIdentity } from './identity'
+import { installationThemeResponse } from './installation-theme'
 import { strapResponse, strapScheduled } from './strap/http'
 
 const api = new Hono<{ Bindings: Bindings }>()
@@ -26,6 +27,8 @@ function noTransform(response: Response): Response {
 
 export default withDemo<Bindings, ExportedHandler<Bindings>>({
   async fetch(request, env, execution) {
+    const theme = installationThemeResponse(request)
+    if (theme) return theme
     const asset = await staticAssetResponse(request, env)
     if (asset) return asset
     const auth = await authResponse(request, env)
@@ -36,7 +39,7 @@ export default withDemo<Bindings, ExportedHandler<Bindings>>({
     // Local dev serves the saved origin's data at its own port (RER_DEV_ORIGIN).
     const state = await setupStateResponse(request, runtimeBindings(env))
     if (state) return state
-    const lobby = await lobbyResponse(request, runtimeBindings(env), identity)
+    const lobby = await lobbyResponse(request, runtimeBindings(env), installedIdentity)
     if (lobby) return lobby
     return rejectedResponse(request, await dispatch(request, () => api.fetch(request, env, execution), async () => noTransform(await start.fetch(request))))
   },

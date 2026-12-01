@@ -41,14 +41,15 @@ function downloadResponse(name: string, format: string, sheets: Sheet[], csvCont
     : new Response(workbook(literalSheets) as BodyInit,{headers:{...headers,'content-type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}})
 }
 
-export function inquiryDownload(state: State, who: Actor, query: URLSearchParams): Response {
+export function inquiryDownload(state: State, who: Actor, query: URLSearchParams, owners: {id: string; name: string}[]): Response {
   const snapshot = leadSnapshot(state, who)
   const people = new Map(state.people.map(person => [person.id, person.name]))
+  const assigned = new Map(owners.map(owner => [owner.id, owner.name]))
   const rows: Cell[][] = [
-    ['Inquiry ID', 'Person', 'Stage', inquiryCategory?.label ?? 'Category', 'Category ID', 'Next action', 'Due at (UTC)'],
+    ['Inquiry ID', 'Person', 'Stage', inquiryCategory?.label ?? 'Category', 'Category ID', 'Assigned owner', 'Next action', 'Due at (UTC)', 'Overdue'],
     ...filterInquiries(snapshot.leads, query).map(lead => [
       lead.id, people.get(lead.personId), lead.stage, inquiryCategoryLabel(lead.category),
-      lead.category, lead.nextAction, lead.dueAt,
+      lead.category, assigned.get(lead.ownerId) ?? 'Inactive owner', lead.nextAction, lead.dueAt, lead.overdue,
     ]),
   ]
   return downloadResponse('inquiries', 'xlsx', [{ name: 'Inquiries', rows }])

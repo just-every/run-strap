@@ -102,6 +102,10 @@ Native recovery remains the separate guarded `rer export` / `rer import` workflo
 
 Repeating timetables retain `series` records and each occurrence’s `seriesId`; series `classIds` identify its classes. Approved change drafts retain before/after classes and bookings, with `seriesChangeId` on their booking actions and notices. Scoped cancellations retain `seriesCancellation` and its `closureId`/`closureIds`; the shared closure lists its selected `classIds`. These relationships are listed in the manifest alongside the existing booking, credit, actor and delivery provenance.
 
+## Inquiry routing
+
+An optional `category` in each `lead` record holds the configured option ID. The `leadEvent` records retain it in their before and after snapshots when assigned. Keep the ID and event snapshots when reconstructing an inquiry. Display labels and the first-task default come from the installation’s source settings. Keep those settings with the business checkout to resolve the same labels after restore. An unrecognized ID remains visible and filterable by its stored value.
+
 ## Typed-affirmation files and tax records
 
 The `files` mapping contains UTF-8 JSON evidence packages and self-contained HTML copies under `./documents/waivers/`, keyed by stable receipt ID and extension. `manifest.documents.typedAffirmationFiles` lists each file, receipt, document, participant and signer identity, byte count and SHA-256 of its exact UTF-8 content. These are portable typed-affirmation evidence; the separate full legally executed waiver status remains unproved. The files preserve exact document text, declaration, original authority and completion provenance.

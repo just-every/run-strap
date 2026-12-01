@@ -25,6 +25,6 @@ export function sitePages({ styles, contract }: SiteContext): SiteBuild {
       ...docPages.map(page => ({ path: `/docs/${page.slug}`, html: sitePage(docsTitle(page), docsDescription(page), styles, docsArticle(page), copyScript) })),
       { path: '/404', html: siteNotFoundHtml(site, data, contract) },
     ],
-    assets: ['rer-theme.css', 'fonts', 'brand', 'instance/brand.css', 'site', 'favicon.ico', 'apple-touch-icon.png'],
+    assets: ['rer-theme.css', 'fonts', 'brand', 'site', 'favicon.ico', 'apple-touch-icon.png'],
   }
 }
