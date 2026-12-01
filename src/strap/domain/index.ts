@@ -53,7 +53,7 @@ import { demandEvidence, demandAvailability, prepareRecommendation, approveRecom
 import { collectFee, waiveFee, fees } from './fees';
 import { saveQualification, requestSubstitution, prepareSubstitution, approveSubstitution, substitutionSnapshot } from './substitutions';
 import { requestPlanChange, preparePlanChange, acceptPlanChange, applyDuePlanChanges, planChangeSnapshot } from './plan-changes';
-import { createLead, updateLead, appendLeadNote, leadSnapshot, saveSuccessRule, prepareSuccess, confirmSuccess, saveRecoveryRule, processRecovery, completeRecovery, prepareEmptyPlaces, approveEmptyPlaces, acceptEmptyPlace, settleEmptyPlace, emptyPlaceSnapshot, saveNurtureSequence, pauseNurtureSequence, reviewNurture, purchaseNurture, suppressNurture, nurtureSnapshot, recordReferral, prepareWinback, approveWinback, purchaseWinback, reviewReferralReward, suppressWinback, winbackSnapshot } from './leads';
+import { createLead, updateLead, appendLeadNote, leadSnapshot, saveSuccessRule, prepareSuccess, confirmSuccess, prepareRecoveryOffer, sendRecoveryOffer, saveRecoveryRule, processRecovery, completeRecovery, prepareEmptyPlaces, approveEmptyPlaces, acceptEmptyPlace, settleEmptyPlace, emptyPlaceSnapshot, saveNurtureSequence, pauseNurtureSequence, reviewNurture, purchaseNurture, suppressNurture, nurtureSnapshot, recordReferral, prepareWinback, approveWinback, purchaseWinback, reviewReferralReward, suppressWinback, winbackSnapshot } from './leads';
 import { saveMilestone, saveRecognitionPreference, processRecognition, completeRecognition, recognitionSnapshot } from './recognition';
 import { launchRecognition } from './recognition-launch';
 import { savePayRule, adjustTeachingPay, teachingPay } from './teaching-pay';
@@ -253,6 +253,8 @@ export const handlers = {
   'lead.success.rule.save':defineCommand(saveSuccessRule,['owner']),
   'lead.success.prepare':defineCommand(prepareSuccess,['owner','agent']),
   'lead.success.confirm':defineCommand(confirmSuccess,['owner']),
+  'lead.success.offer.prepare':defineCommand(prepareRecoveryOffer,['owner']),
+  'lead.success.offer.send':defineCommand(sendRecoveryOffer,['owner']),
   'lead.recovery.rule.save':defineCommand(saveRecoveryRule,['owner']),
   'lead.recovery.process':defineCommand(processRecovery,['owner']),
   'lead.recovery.complete':defineCommand(completeRecovery,['owner']),

@@ -125,10 +125,19 @@ function successDetails(s:any,row:any) {
     +'<p>Excluded opportunities:</p><ul>'+(row.excluded.map((e:any)=>`<li>${when(s,e.at)} · ${h(e.reason)}</li>`).join('') || '<li>No excluded elapsed opportunity.</li>')+'</ul>'
     +'<p>Membership sources:</p><ul>'+row.memberships.map((m:any)=>`<li>Plan ${h(m.packId)} · ${when(s,m.startsAt)} to ${when(s,m.expiresAt)} · ${h(m.remaining)} recorded credits · Freezes ${h(m.freezeIds.join(', ') || 'none')} · Cancellations ${h(m.cancellationIds.join(', ') || 'none')}</li>`).join('')+'</ul>';
 }
+function recoveryOfferReview(s:any,task:any) {
+  const offer=task.offer,back=path+'#attendance-review';
+  if(offer?.sentAt) return `<p>In-app recovery offer sent · ${when(s,offer.sentAt)}${offer.status==='accepted'?' · Class booked':''}</p>`;
+  if(task.permission.channel!=='inApp') return '';
+  const preview=form('lead.success.offer.prepare',back,hidden('id',task.id),offer?'Refresh offer preview':'Preview in-app recovery offer','quiet');
+  if(!offer) return preview;
+  return `<section><h4>Review in-app recovery offer</h4><p>${h(offer.messageText)}</p><ul>${offer.choices.map((choice:any)=>`<li>${h(choice.title)} · ${when(s,choice.start)} to ${when(s,choice.end)} · ${h(s.locations.find((l:any)=>l.id===choice.locationId)?.name ?? 'Studio')}</li>`).join('')}</ul>
+    ${form('lead.success.offer.send',back,hidden('id',task.id)+hidden('key',offer.reviewKey),'Send recovery offer')}${preview}</section>`;
+}
 function successPanel(s:any) {
   const r=s.pipeline;
   const proposals=r.successProposals.map((p:any)=>`<article data-success-proposal="${h(p.id)}"><h3>${h(person(s,p.personId))} · ${h(p.status)}</h3><p>Prepared by ${h(p.createdByRole)}. Limit: ${h(p.cap.maxPer30Days)} private tasks per 30 days.</p><details><summary>Dated routine explanation</summary>${successDetails(s,p)}</details>${p.status==='proposed' ? form('lead.success.confirm',path+'#attendance-review',hidden('id',p.id)+hidden('key',p.key)+request()+textarea('note','Owner review note','','required maxlength="2000"'),'Confirm private review task','quiet') : ''}</article>`).join('');
-  const tasks=r.successTasks.map((t:any)=>`<article data-success-task="${h(t.id)}"><h3>${h(person(s,t.personId))} · Private review queued</h3><p>${h(t.nextAction)}</p><p>${h(t.note)} · ${when(s,t.createdAt)}</p><details><summary>Confirmed routine evidence</summary>${successDetails(s,t)}</details></article>`).join('');
+  const tasks=r.successTasks.map((t:any)=>`<article data-success-task="${h(t.id)}"><h3>${h(person(s,t.personId))} · Private review queued</h3><p>${h(t.nextAction)}</p><p>${h(t.note)} · ${when(s,t.createdAt)}</p><details><summary>Confirmed routine evidence</summary>${successDetails(s,t)}</details>${recoveryOfferReview(s,t)}</article>`).join('');
   return panel('Attendance success review',body('<p>Prepare a dated explanation of a member’s own routine. Frozen and unavailable opportunities are excluded. Confirmation rechecks current sources, channel permission and the owner’s cap; it queues private work and sends nothing.</p><p><a href="/app/studio#success-review">Attendance review settings</a></p>'
     +(r.successRule?.enabled ? form('lead.success.prepare',path+'#attendance-review',select('personId','Member to review',s.people.filter((p:any)=>p.role==='member'&&p.active).map((p:any)=>[p.id,p.name]))
       +select('channel','Proposed contact channel',[['inApp','In-app'],['email','Email'],['sms','SMS']]),'Prepare attendance explanation','quiet') : '<p>Attendance review is paused in Studio settings.</p>')

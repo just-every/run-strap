@@ -3218,7 +3218,7 @@
       "executable": false
     },
     "src/strap/domain/attendance-plan.ts": {
-      "sha256": "615fd5a5edefb3284497e37a2dcdc2812e92527dd20a900b6e6499b2ec62f08c",
+      "sha256": "415647a0511999708590802aeea771147347340bb0f07c60010ebaa62d9481c6",
       "executable": false
     },
     "src/strap/domain/attendance.ts": {
@@ -3402,7 +3402,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "9097fc27edddec23f25dfd2d93f3ad3f594526883ee22826628536c99501d49e",
+      "sha256": "fc6875434fb4171b6e48a67023e90eaece75a2583e88daa37dcf1cdd43d9515a",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3418,7 +3418,7 @@
       "executable": false
     },
     "src/strap/domain/leads.ts": {
-      "sha256": "84daf15238d16b26bab4dae2e36e092fab18aa3a10d2a92fa734c8f27c5bcba7",
+      "sha256": "cb87d37996a2b069d4a2bb7ef73dd3ea47afb062da0e5a05d95f8b7c0da274e4",
       "executable": false
     },
     "src/strap/domain/locations.ts": {
@@ -3858,7 +3858,7 @@
       "executable": false
     },
     "src/strap/ui/attendance-plan.ts": {
-      "sha256": "1800c10217f48919ef52d3b9dfbebe83b297cd870a8413943e6ffb524cd74740",
+      "sha256": "59fc9ab1ff7e92fd9f5da03a69611aefcb91116639caeb1975f8c1af1f3c91e0",
       "executable": false
     },
     "src/strap/ui/attendance.ts": {
@@ -3934,7 +3934,7 @@
       "executable": false
     },
     "src/strap/ui/errors.ts": {
-      "sha256": "e515b06a4ef56a15f2a9e8a31179a8b67270373e2e941cac92266ef82f251d54",
+      "sha256": "811793a976f78edfddaf7068cf9c4f532d04483e56753c67388d22e034332937",
       "executable": false
     },
     "src/strap/ui/facts.ts": {
@@ -4002,7 +4002,7 @@
       "executable": false
     },
     "src/strap/ui/leads.ts": {
-      "sha256": "7abaa464267886d5e6467e875d6e499f601402089a469544b92cce42b463886c",
+      "sha256": "fd545b08d666ed142cadb84bb872c5b5b5252fcabedfea67ceb7eb8eb82c349b",
       "executable": false
     },
     "src/strap/ui/locations.ts": {
@@ -4066,7 +4066,7 @@
       "executable": false
     },
     "src/strap/ui/profile.ts": {
-      "sha256": "f22f9f3decc92162970739911769f824b1b41babce876b77027b95e826cd15d3",
+      "sha256": "f96798541b2f6299e40eebbaeaedf3186240f4bdad40e4fc429490ea598cce27",
       "executable": false
     },
     "src/strap/ui/qr.ts": {
