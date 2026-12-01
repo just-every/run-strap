@@ -48,7 +48,7 @@ export function packPlacesFields(s: any) {
 /** The owner's door to change where an existing plan is valid; its credits, term and ledger stay as they are. */
 export function packPlacesForm(s: any, p: any) {
   const places = rows(s, 'locations'), now = p.eligibleLocations ?? ['studio']
-  if (places.length < 2) return ''
+  if (places.length < 2 || p.trialEndsAt) return ''
   return `<details class="more"><summary>Change where it is valid</summary><div class="panel-body">${form('pack.locations.set', '/app/packs', hidden('id', p.id) + `<fieldset class="days"><legend>Valid at</legend><label class="check"><input type="checkbox" name="allLocations" value="true"${now === 'all' ? ' checked' : ''}> Every location</label>${places.map((l: any) => `<label class="check"><input type="checkbox" name="lc_${h(l.id)}" value="true"${now !== 'all' && now.includes(l.id) ? ' checked' : ''}> ${h(l.name)}</label>`).join('')}</fieldset>` + field('reason', 'Reason', '', 'text', 'required maxlength="300"'), 'Save locations')}<p class="meta">The same plan keeps its credits, term and history: nothing is granted or copied.</p></div></details>`
 }
 

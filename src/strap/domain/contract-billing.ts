@@ -6,6 +6,7 @@ import type { Transaction } from './store';
 import { appendPackEvent } from './pack-credits';
 import { putNotice, reserveMail } from './notices';
 import { localDate, localInstant, offsetMinutes } from '../zone';
+import { ORIGINAL_LOCATION } from './locations';
 import { studioSettings } from './studio';
 import { staffChannel } from './staff-actions';
 import { acceptedSaleContext, previewSaleContext, proposalSaleContext, saleContextCurrent } from './contract-sale-context';
@@ -77,19 +78,62 @@ export async function offerRecurringTrial(tx: Transaction, input: Record<string,
   const at = now(), expiresAt = instant(localInstant(endDate,'00:00',zone(tx.state)),'endDate');
   insist(expiresAt > at,'trial_end_must_be_future',409);
   tx.future(expiresAt);
-  const pack = {id:id(),personId:member.id,locationId:'studio',eligibleLocations:['studio'],eligibleServices:[],priorityBooking:false,
+  const pack = {id:id(),personId:member.id,locationId:ORIGINAL_LOCATION,eligibleLocations:[ORIGINAL_LOCATION],eligibleServices:[],priorityBooking:false,
     trialEndsAt:expiresAt,credits,amountCents:0,creditLedgerVersion:1,creditRevision:0,remaining:0,termStartAt:at,expiresAt,createdAt:at};
   tx.put('pack',pack);
   appendPackEvent(tx,pack,{type:'grant',credits});
   const trial = await proposeRecurringTerms(tx,{intervalMonths},record(tx.state,pack.id,'pack'),
     {trialEndsAt:expiresAt,trialRequestId:requestId,trialRequestBasis:requestBasis,amountCents});
-  contractNotice(tx,`recurring-trial:${trial.id}`,member.id,'Free trial and optional paid membership',trial.consent);
+  notifyTrialOffer(tx,trial);
+  return trial;
+}
+
+const previewStale = (state: State, terms: RecordData, connection?: BillingConnection | null, origin?: string) =>
+  !saleContextCurrent(state,terms) || connection !== undefined && connection?.connection_id !== terms.connectionId
+  || terms.nextRenewalAt <= now() || origin !== undefined && terms.proposalOrigin !== origin
+  || !state.records.has(terms.packId) || terms.basis !== proposalBasis(state,record(state,terms.packId,'pack'));
+
+function canReofferTrial(state: State, terms: RecordData, connection?: BillingConnection | null, origin?: string) {
+  if (!terms.trialEndsAt || terms.trialEndsAt <= now() || terms.lastInvoiceId || terms.supersededByTermsId) return false;
+  const pack = state.records.get(terms.packId)?.data;
+  if (!pack || pack.personId !== terms.personId || pack.expiresAt !== terms.trialEndsAt || pack.trialEndsAt !== terms.trialEndsAt) return false;
+  if (!state.people.some(p => p.id === terms.personId && p.active && !p.erasedAt)) return false;
+  if (connection && connection.origin !== origin) return false;
+  if (terms.status === 'preview') return previewStale(state,terms,connection,origin);
+  if (terms.status === 'stopped') return terms.requiresFreshAcceptance === true;
+  return ['active','needs_review','needs_reconnection'].includes(terms.status)
+    && connection !== undefined && connection?.connection_id !== terms.connectionId;
+}
+
+function notifyTrialOffer(tx: Transaction, terms: RecordData) {
+  contractNotice(tx,`recurring-trial:${terms.id}`,terms.personId,'Free trial and optional paid membership',terms.consent);
+}
+
+/** Reissue the paid offer on the original trial without granting another trial. */
+export async function reofferRecurringTrial(tx: Transaction, input: Record<string,unknown>) {
+  humanOwner(tx.who);
+  const previous = record(tx.state,input.id,'recurringTerms');
+  const requestId = text(input.requestId,'requestId',100);
+  if (previous.supersededByTermsId && previous.reofferRequestId === requestId && previous.reofferedBy === tx.who.id)
+    return record(tx.state,previous.supersededByTermsId,'recurringTerms');
+  const connection = await tx.db.prepare(connectionSQL).first<BillingConnection>();
+  insist(canReofferTrial(tx.state,previous,connection,tx.notices.origin),'trial_cannot_be_reoffered',409);
+  tx.future(previous.trialEndsAt);
+  const pack = record(tx.state,previous.packId,'pack');
+  const supersededAt = now();
+  const superseded = {...previous,status:'superseded',supersededAt,reofferRequestId:requestId,reofferedBy:tx.who.id,
+    ...(previous.acceptedAt && !previous.stoppedAt ? {retention:consentRetention(previous.acceptedAt,supersededAt)} : {})};
+  tx.put('recurringTerms',superseded);
+  const trial = await proposeRecurringTerms(tx,{intervalMonths:previous.intervalMonths,noticeLeadDays:previous.noticeLeadDays},pack,
+    {trialEndsAt:previous.trialEndsAt,amountCents:previous.amountCents,timeZone:previous.timeZone,replacesTermsId:previous.id});
+  tx.put('recurringTerms',{...superseded,supersededByTermsId:trial.id});
+  notifyTrialOffer(tx,trial);
   return trial;
 }
 
 async function proposeRecurringTerms(tx: Transaction, input: Record<string,unknown>, pack: RecordData,
-  trial?: {trialEndsAt:string;trialRequestId:string;trialRequestBasis:string;amountCents:number}) {
-  const intervalMonths = integer(input.intervalMonths,'intervalMonths',1,120), timeZone = zone(tx.state);
+  trial?: {trialEndsAt:string;amountCents:number;trialRequestId?:string;trialRequestBasis?:string;timeZone?:string;replacesTermsId?:string}) {
+  const intervalMonths = integer(input.intervalMonths,'intervalMonths',1,120), timeZone = trial?.timeZone ?? zone(tx.state);
   const noticeLeadDays = integer(input.noticeLeadDays ?? 30,'noticeLeadDays',15,365);
   const saleContext = proposalSaleContext(tx.state,input);
   const origin = text(tx.notices.origin,'billing_origin',2000);
@@ -178,7 +222,7 @@ export async function applyDueRecurringInvoices(tx: Transaction) {
     const trialConversion = !!terms.trialEndsAt && pack.id === terms.packId;
     const sourceAmountCents = trialConversion ? 0 : terms.amountCents;
     const trialChanged = trialConversion && (pack.trialEndsAt !== due || terms.firstDueAt !== due
-      || pack.locationId !== 'studio' || JSON.stringify(pack.eligibleLocations) !== '["studio"]');
+      || pack.locationId !== ORIGINAL_LOCATION || pack.eligibleLocations?.length !== 1 || pack.eligibleLocations[0] !== ORIGINAL_LOCATION);
     const expectedPackTerms = {credits:terms.credits,amountCents:sourceAmountCents,entitlement:terms.entitlement,
       eligibleServices:terms.eligibleServices,priorityBooking:terms.priorityBooking,guestTerms:terms.guestTerms};
     if (!member?.active || member.erasedAt || pack.expiresAt !== due || trialChanged || JSON.stringify(packTerms(pack)) !== JSON.stringify(expectedPackTerms)) {
@@ -192,7 +236,7 @@ export async function applyDueRecurringInvoices(tx: Transaction) {
     const invoiceId = `invoice:${terms.id}:${due}`;
     insist(!tx.state.records.has(invoiceId),'recurring_invoice_already_exists',409);
     tx.reached(due); tx.future(expiresAt);
-    const next = {id:id(),personId:pack.personId,...packTerms(pack),...(trialConversion ? {locationId:pack.locationId,eligibleLocations:pack.eligibleLocations} : {}),amountCents:invoiceAmountCents,creditLedgerVersion:1,creditRevision:0,remaining:0,
+    const next = {id:id(),personId:pack.personId,...packTerms(pack),...(terms.trialEndsAt ? {locationId:pack.locationId,eligibleLocations:pack.eligibleLocations} : {}),amountCents:invoiceAmountCents,creditLedgerVersion:1,creditRevision:0,remaining:0,
       termStartAt:due,expiresAt,recurringTermsId:terms.id,renewedFromPackId:pack.id,invoiceId,createdAt:at};
     tx.put('pack',next); appendPackEvent(tx,next,{type:'grant',credits:terms.credits});
     const chargeId = `charge:${invoiceId}`;
@@ -228,7 +272,8 @@ export function recurringSnapshot(state: State, who: Actor, connection?: Billing
   const visible = (r: RecordData) => who.role === 'owner' || (who.role === 'member' && r.personId === who.personId);
   const terms = list(state,'recurringTerms').filter(visible).map(r => ({...r,...previewSaleContext(state,r),stopPath:r.stopPath ?? stopPathFor(r.id),
     requiresFreshAcceptance:r.requiresFreshAcceptance === true || connection !== undefined && (!connection || connection.connection_id !== r.connectionId),
-    stale:r.status === 'preview' && (!saleContextCurrent(state,r) || connection !== undefined && (!connection || connection.connection_id !== r.connectionId) || r.nextRenewalAt <= now() || currentOrigin !== undefined && r.proposalOrigin !== currentOrigin || !state.records.has(r.packId) || r.basis !== proposalBasis(state,record(state,r.packId,'pack')))}));
+    stale:r.status === 'preview' && previewStale(state,r,connection,currentOrigin),
+    canReofferTrial:who.role === 'owner' && canReofferTrial(state,r,connection,currentOrigin)}));
   return {terms,invoices:list(state,'recurringInvoice').filter(visible),reminders:list(state,'recurringReminder').filter(visible),
     connection:who.role === 'owner' && connection !== undefined ? {connectionId:connection?.connection_id ?? null,origin:connection?.origin ?? null,currentOrigin:currentOrigin ?? null,
       canReconnect:!!connection && !!currentOrigin && connection.origin !== currentOrigin,requiresFreshAcceptance:!connection} : null};
@@ -242,7 +287,9 @@ export function stopRecurringTerms(tx: Transaction, input: Record<string,unknown
   const reason = member ? null : text(input.reason,'reason',500), requestId = text(input.requestId,'requestId',100);
   if (terms.status === 'stopped') { if (member) return terms; insist(terms.stoppedBy === tx.who.id && terms.stopRequestId === requestId && terms.stopReason === reason,'recurring_terms_stopped',409); return terms; }
   insist(['active','needs_review','needs_reconnection','preview'].includes(terms.status),'recurring_terms_closed',409);
+  if (terms.status === 'preview' && terms.trialEndsAt) tx.future(terms.trialEndsAt);
   const stoppedAt = now(), stopChannel = member ? 'member-self-service' : staffChannel(input);
+  insist(!terms.trialEndsAt || terms.status !== 'preview' || stoppedAt < terms.trialEndsAt,'preview_expired',409);
   const stopped = {...terms,status:'stopped',stoppedAt,stoppedBy:tx.who.id,stopRequestId:requestId,stopReason:reason,stopChannel,
     stop:{actorId:tx.who.id,personId:terms.personId,at:stoppedAt,channel:stopChannel,reason,effectiveAt:stoppedAt,accessEndsAt:tx.state.records.get(terms.currentPackId ?? terms.packId)?.data.expiresAt ?? null},
     ...(terms.acceptedAt ? {retention:consentRetention(terms.acceptedAt,stoppedAt)} : {})};

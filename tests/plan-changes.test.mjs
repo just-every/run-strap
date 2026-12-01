@@ -34,6 +34,8 @@ test('BILL-005: accepted free trial converts once at the exact cutoff and other 
     await h.cmd('plan.recurring.trial.offer',{...input,personId:convert.id,requestId:'member-cannot-offer'},convert.cookie,403)
     assert.equal((await h.state()).packs.length,4,'replaying the owner form grants one trial')
     assert.equal((await h.state()).charges.length,0)
+    const locationChange = await h.cmd('pack.locations.set',{id:convertedOffer.packId,eligibleLocations:'all',reason:'Expand access'},h.owner,409)
+    assert.equal(locationChange.error,'free_trial_terms_are_fixed')
     assert.equal((await h.state(decline.cookie)).recurring.terms.length,1)
     assert.ok(!(await page(decline.cookie)).includes(convertedOffer.id))
     assert.match(await page(decline.cookie),/Decline paid membership/)
@@ -63,7 +65,12 @@ test('BILL-005: accepted free trial converts once at the exact cutoff and other 
     const clockFile = process.env.STRAP_RECOVERY_CLOCK
     const offset = Number(await readFile(clockFile,'utf8'))
     const realNow = Date.now()-offset*1000
-    await writeFile(clockFile+'.new',String(Math.ceil((Date.parse(due)-realNow)/1000)))
+    const cutoffOffset = Math.ceil((Date.parse(due)-realNow)/1000)
+    await writeFile(clockFile+'.new',String(cutoffOffset-10))
+    await rename(clockFile+'.new',clockFile)
+    await sweep()
+    assert.equal((await h.state()).recurring.invoices.length,0,'no invoice in the last seconds of the trial')
+    await writeFile(clockFile+'.new',String(cutoffOffset))
     await rename(clockFile+'.new',clockFile)
     await sweep()
     await h.setAuth({})
@@ -75,6 +82,7 @@ test('BILL-005: accepted free trial converts once at the exact cutoff and other 
     const final = await h.state(owner)
     assert.equal(final.recurring.invoices.length,1)
     const [invoice] = final.recurring.invoices
+    assert.equal(invoice.trialConversion,true)
     assert.equal(invoice.previousPackId,convertedOffer.packId)
     assert.equal(invoice.dueAt,due)
     assert.equal(invoice.amountCents,7950)

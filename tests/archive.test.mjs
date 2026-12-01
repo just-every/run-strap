@@ -454,6 +454,8 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     const pack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:5,amountCents:12000,expiresAt:dueAt})).id})
     const proposal=await h.cmd('plan.recurring.prepare',{packId:pack.id,intervalMonths:1,requestId:'synthetic-strap-3'})
     const agreed=await h.cmd('plan.recurring.accept',{id:proposal.id,key:proposal.key},member.cookie)
+    const trial=await h.cmd('plan.recurring.trial.offer',{personId:member.id,endDate:'2099-10-10',credits:3,amountCents:5100,intervalMonths:2,requestId:'archive-trial'})
+    const acceptedTrial=await h.cmd('plan.recurring.accept',{id:trial.id,key:trial.key},member.cookie)
     const {membership,methodInput,methodResult,membershipBefore,methodHistory}=await archiveMembership(h,member,agreed,providerEdge);
     const expiryPack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:2,amountCents:3000,expiresAt:new Date(Date.now()+60*86400000).toISOString()})).id});
     const expiryDisclosure=await h.cmd('plan.disclosure.schedule',{packId:expiryPack.id,leadDays:7,requestId:'synthetic-strap-expiry-archive'});
@@ -612,6 +614,13 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
 
     await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.sendAt',?) WHERE id=?").bind(new Date(Date.now()-1000).toISOString(),expiryDisclosure.id).run();
     const retained=(await state()).recurring.terms.find(t=>t.id===agreed.id)
+    const {canReofferTrial,requiresFreshAcceptance,stale,...retainedTrial}=(await state()).recurring.terms.find(t=>t.id===trial.id)
+    assert.deepEqual(retainedTrial,acceptedTrial,'restore retains the full trial agreement and acceptance evidence')
+    assert.equal(canReofferTrial,true)
+    assert.equal(requiresFreshAcceptance,true)
+    assert.equal(stale,false)
+    assert.deepEqual((await state()).packs.find(p=>p.id===trial.packId),before.packs.find(p=>p.id===trial.packId))
+    await h.cmd('plan.recurring.accept',{id:trial.id,key:trial.key},restoredMember,409)
     assert.equal(retained.status,'active','the native archive retains the accepted agreement')
     assert.equal(retained.billingOrigin,sourceOrigin,'origin mismatch is not the reason billing stops')
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_contract_connections').first()).count,0,'live invoice authority never restores')
@@ -646,5 +655,27 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal((await h.state(restoredOwner)).payments.filter(p=>p.stripeInvoiceId===pendingCheckout.id).length,1);
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_contract_connections').first()).count,0,'Stripe review never revives native renewal authority');
 
+    assert.match((await h.send('/app/packs',undefined,restoredOwner)).text,/Send a fresh paid offer/)
+    const reoffer={id:trial.id,requestId:'restored-trial-offer'}
+    await h.cmd('plan.recurring.trial.reoffer',reoffer,restoredMember,403)
+    const freshTrial=await h.cmd('plan.recurring.trial.reoffer',reoffer,restoredOwner)
+    assert.deepEqual(await h.cmd('plan.recurring.trial.reoffer',reoffer,restoredOwner),freshTrial)
+    assert.deepEqual([freshTrial.packId,freshTrial.firstDueAt,freshTrial.amountCents,freshTrial.intervalMonths,freshTrial.credits],
+      [trial.packId,trial.firstDueAt,trial.amountCents,trial.intervalMonths,trial.credits])
+    assert.equal(freshTrial.replacesTermsId,trial.id)
+    assert.notEqual(freshTrial.connectionId,trial.connectionId)
+    const freshPage=await h.send('/app/packs',undefined,restoredMember)
+    assert.equal(freshPage.status,200)
+    assert.match(freshPage.text,/Accept these paid membership terms/)
+    assert.ok(!(await state()).cancellations.contracts.some(c=>c.packId===trial.packId),'superseded consent cannot open cancellation for the fresh offer')
+    await h.cmd('plan.recurring.accept',{id:trial.id,key:trial.key},restoredMember,409)
+    const renewedTrial=await h.cmd('plan.recurring.accept',{id:freshTrial.id,key:freshTrial.key},restoredMember)
+    assert.equal(renewedTrial.status,'active')
+    await h.cmd('plan.recurring.stop',{id:trial.id,requestId:'stale-stop'},restoredMember,409)
+    const final=await state()
+    assert.equal(final.recurring.terms.find(t=>t.id===freshTrial.id).status,'active')
+    assert.deepEqual(final.recurring.terms.find(t=>t.id===trial.id).acknowledgement,acceptedTrial.acknowledgement)
+    assert.deepEqual(final.packs.map(p=>p.id).sort(),before.packs.map(p=>p.id).sort(),'fresh consent grants no second free pack')
+    assert.equal(final.recurring.invoices.length,0)
   } finally {if(h)await h.close();await rm(temporary,{recursive:true,force:true})}
 })

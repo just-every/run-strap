@@ -7,6 +7,7 @@ import { locationOf, packPlaces } from './locations';
 export function setPackLocations(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   const pack = record(tx.state,input.id,'pack'), reason = text(input.reason,'reason',300);
+  insist(!pack.trialEndsAt,'free_trial_terms_are_fixed',409);
   insist(input.eligibleLocations !== undefined,'invalid_eligibleLocations');
   const {eligibleLocations} = packPlaces(tx.state,{eligibleLocations:input.eligibleLocations});
   const before = pack.eligibleLocations ?? ['studio'];

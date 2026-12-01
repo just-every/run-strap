@@ -40,7 +40,7 @@ import { saveContractAuthority, acceptContractAuthority, revokeContractAuthority
 import { recordContractPrepayment, reconcileCancellationRefund, settleCancellationRefund } from './cancellation-value';
 import { acceptFreeze, acceptFreezeEnd, launchFreezeAcceptance, launchFreezeEndAcceptance, declineFreezeRequest, withdrawFreezeRequest, withdrawFreeze, freezeWithdrawal, checkFreezeLaunch } from './freeze-lifecycle';
 import { requestFreeze, prepareFreeze, confirmFreeze, prepareEndFreeze, confirmEndFreeze, saveFreezeType, applyDueFreezes, freezesSnapshot, authorizeFreezeCommand, freezePublicResult } from './freezes';
-import { prepareRecurringTerms, offerRecurringTrial, acceptRecurringTerms, stopRecurringTerms, reconnectRecurringBilling, applyDueRecurringInvoices, recurringSnapshot, recurringForPack } from './contract-billing';
+import { prepareRecurringTerms, offerRecurringTrial, reofferRecurringTrial, acceptRecurringTerms, stopRecurringTerms, reconnectRecurringBilling, applyDueRecurringInvoices, recurringSnapshot, recurringForPack } from './contract-billing';
 import { saveMakeupGuardian, acceptMakeupGuardian, revokeMakeupGuardian, launchMakeupGuardian } from './makeup-authority';
 import { saveAbsencePolicy, previewAbsence, reportAbsence, bookMakeup, makeupSnapshot } from './makeups';
 import { previewGuestBooking, bookGuest, guestSnapshot } from './guest-bookings';
@@ -211,8 +211,9 @@ export const handlers = {
   'plan.recurring.reconnect':defineCommand(reconnectRecurringBilling,['owner'],{staffRight:'contract-change'}),
   'plan.recurring.prepare':defineCommand(prepareRecurringTerms,['owner'],{staffRight:'membership-sale'}),
   'plan.recurring.trial.offer':defineCommand(offerRecurringTrial,['owner']),
+  'plan.recurring.trial.reoffer':defineCommand(reofferRecurringTrial,['owner']),
   'plan.recurring.accept':defineCommand(acceptRecurringTerms,['member'],{member:{staff:'plan.recurring.prepare',right:'membership-sale',ownStep:true}}),
-  'plan.recurring.stop':defineCommand((tx,input)=>{const terms=record(tx.state,input.id,'recurringTerms');return terms.acceptedAt&&terms.currentPackId ? stopCancellation(tx,{...input,packId:terms.currentPackId}) : stopRecurringTerms(tx,input);},['owner','member'],{member:{staff:'plan.recurring.stop',right:'contract-change'},staffRight:'contract-change'}),
+  'plan.recurring.stop':defineCommand((tx,input)=>{const terms=record(tx.state,input.id,'recurringTerms');return terms.acceptedAt&&terms.currentPackId&&terms.status!=='superseded' ? stopCancellation(tx,{...input,packId:terms.currentPackId}) : stopRecurringTerms(tx,input);},['owner','member'],{member:{staff:'plan.recurring.stop',right:'contract-change'},staffRight:'contract-change'}),
   'absence.policy.save':defineCommand(saveAbsencePolicy,['owner']),
   'makeup.guardian.save':defineCommand(saveMakeupGuardian,['owner'],{staffRight:'member-record'}),
   'makeup.guardian.accept':defineCommand(acceptMakeupGuardian,['member'],{member:{staff:'makeup.guardian.launch',right:'member-record',ownStep:true}}),
