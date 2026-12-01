@@ -82,6 +82,7 @@ export function adjustPack(tx: Transaction, input: Record<string,unknown>) {
   const creditsDelta = integer(input.creditsDelta,'creditsDelta',-10_000,10_000);
   insist(creditsDelta === 0 || countsCredits(pack),'plan_has_no_credit_balance',409);
   const expiresAt = input.expiresAt === undefined ? undefined : instant(input.expiresAt,'expiresAt');
+  insist(!pack.trialEndsAt || expiresAt === undefined,'free_trial_terms_are_fixed',409);
   const requestBasis = JSON.stringify({creditsDelta,reason,expiresAt:expiresAt ?? null});
   const prior = packEvents(tx.state,pack).find(event => event.requestId === requestId);
   if (prior) {

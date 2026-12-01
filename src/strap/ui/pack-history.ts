@@ -21,12 +21,12 @@ export function packCreditCounts(p: any) {
 
 function adjustment(s: any, p: any) {
   const plan = !!p.summary.plan
-  return `<details class="more"><summary>${plan ? 'Adjust expiration' : 'Adjust credits or expiration'}</summary>${body(`<p>${plan ? 'A plan holds visits, not credits: only its expiration can change. Booked visits stay with their bookings.' : 'Adjust available credits only. Reserved credits stay with their bookings. A negative number removes available credits; zero changes only expiration.'} Money owed stays separate.</p>${form('pack.adjust','/app/packs',
+  return `<details class="more"><summary>${p.trialEndsAt ? 'Adjust credits' : plan ? 'Adjust expiration' : 'Adjust credits or expiration'}</summary>${body(`<p>${plan ? 'A plan holds visits, not credits: only its expiration can change. Booked visits stay with their bookings.' : 'Adjust available credits only. Reserved credits stay with their bookings. A negative number removes available credits.'} Money owed stays separate.</p>${form('pack.adjust','/app/packs',
     hidden('id',p.id)+hidden('requestId',crypto.randomUUID())+hidden('revision',p.summary.revision)
     +(plan ? hidden('creditsDelta',0) : field('creditsDelta','Credit adjustment','0','number','required min="-10000" max="10000" step="1"'))
     +field('reason','Reason','','text','required maxlength="2000"')
-    +`<p>Optional new expiration on the studio clock (${h(zoneOf(s) ?? 'UTC')}). Leave both fields blank to keep the current instant. A past instant expires available credits immediately.</p><div class="row2">`
-    +field('expiresDate','New expiration date','','date')+field('expiresTime','New expiration time','','time','step="1"')+'</div>',
+    +(p.trialEndsAt ? '' : `<p>Optional new expiration on the studio clock (${h(zoneOf(s) ?? 'UTC')}). Leave both fields blank to keep the current instant. A past instant expires available credits immediately.</p><div class="row2">`
+    +field('expiresDate','New expiration date','','date')+field('expiresTime','New expiration time','','time','step="1"')+'</div>'),
     'Save adjustment','quiet')}`)}</details>`
 }
 

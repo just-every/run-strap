@@ -1,6 +1,104 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile, rename, writeFile } from 'node:fs/promises'
+import { fixedClock } from './fixed-clock.mjs'
 import { run } from './harness.mjs'
+import { totp } from './mfa-helpers.mjs'
+
+test('BILL-005: accepted free trial converts once at the exact cutoff and other trials expire free', {timeout:60_000}, t =>
+  fixedClock(t,import.meta.url,'2026-10-15T16:00:00Z',()=>run(async h=>{
+    await h.confirmSetup(h.owner)
+    await h.cmd('studio.save',{location:'Brooklyn studio',timeZone:'America/New_York'})
+    const convert = await h.person('TrialConvert'), decline = await h.person('TrialDecline')
+    const stop = await h.person('TrialStop'), lapse = await h.person('TrialLapse')
+    const coach = await h.person('TrialCoach','instructor')
+    const endDate = '2026-10-20', due = '2026-10-20T04:00:00.000Z'
+    const input = {endDate,credits:4,amountCents:7950,intervalMonths:1}
+    const offer = (personId,requestId) => h.cmd('plan.recurring.trial.offer',{...input,personId,requestId})
+    const page = async cookie => {
+      const response = await h.send('/app/packs',undefined,cookie)
+      assert.equal(response.status,200)
+      return response.text
+    }
+    const submit = (name, fields, cookie) => h.mf.dispatchFetch(h.origin+'/app/action?name='+name+'&returnTo=%2Fapp%2Fpacks%23freezes',{
+      method:'POST',headers:{origin:h.origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),redirect:'manual',
+    })
+    assert.match(await page(h.owner),/Offer a free trial/)
+    const ownerForm = {personId:convert.id,endDate,credits:'4',amount:'79.50',intervalMonths:'1',requestId:'trial-convert'}
+    for (let i=0;i<2;i++) assert.equal((await submit('plan.recurring.trial.offer',ownerForm,h.owner)).status,303)
+    const convertedOffer = (await h.state()).recurring.terms.find(r=>r.personId===convert.id)
+    const declinedOffer = await offer(decline.id,'trial-decline')
+    const stoppedOffer = await offer(stop.id,'trial-stop')
+    const lapsedOffer = await offer(lapse.id,'trial-lapse')
+    await h.cmd('plan.recurring.trial.offer',{...input,personId:convert.id,requestId:'trial-convert',amountCents:8000},h.owner,409)
+    await h.cmd('plan.recurring.trial.offer',{...input,personId:convert.id,requestId:'member-cannot-offer'},convert.cookie,403)
+    assert.equal((await h.state()).packs.length,4,'replaying the owner form grants one trial')
+    assert.equal((await h.state()).charges.length,0)
+    assert.equal((await h.state(decline.cookie)).recurring.terms.length,1)
+    assert.ok(!(await page(decline.cookie)).includes(convertedOffer.id))
+    assert.match(await page(decline.cookie),/Decline paid membership/)
+    const terms = {id:convertedOffer.id,key:convertedOffer.key}
+    await h.cmd('plan.recurring.accept',terms,decline.cookie,404)
+    await h.cmd('plan.recurring.accept',terms,h.owner,403)
+    await h.cmd('plan.recurring.accept',{...terms,key:'different terms'},convert.cookie,409)
+
+    const classDraft = await h.cmd('classes.prepare',{week:'2026-10-12',classes:[{title:'Trial Mat',room:'Mat',start:'2026-10-16T16:00:00Z',end:'2026-10-16T17:00:00Z',capacity:6,instructorId:coach.id}]})
+    const [entry] = (await h.cmd('classes.publish',{id:classDraft.id})).classes
+    const booked = await h.cmd('booking.book',{classId:entry.id},convert.cookie)
+    assert.equal(booked.packId,convertedOffer.packId,'the free trial can fund a class before paid consent')
+    const termsPage = await page(convert.cookie)
+    assert.match(termsPage,/Accept these paid membership terms/)
+    assert.match(termsPage,/\$79\.50 every 1 calendar month/)
+    assert.match(termsPage,/Tuesday, Oct 20, 2026 at 12:00 am \(America\/New_York\)/)
+    assert.equal((await submit('plan.recurring.accept',terms,convert.cookie)).status,303)
+    const accepted = await h.cmd('plan.recurring.accept',terms,convert.cookie)
+    assert.equal(accepted.acknowledgement.firstDueAt,due)
+    assert.equal(accepted.acknowledgement.amountCents,7950)
+    assert.equal((await submit('plan.recurring.stop',{id:declinedOffer.id,requestId:'decline'},decline.cookie)).status,303)
+    await h.cmd('plan.recurring.accept',{id:stoppedOffer.id,key:stoppedOffer.key},stop.cookie)
+    assert.equal((await h.cmd('plan.recurring.stop',{id:stoppedOffer.id,requestId:'stop'},stop.cookie)).effectiveAt,due)
+    const sweep = async () => { await (await h.mf.getWorker()).scheduled() }
+    await sweep()
+    assert.equal((await h.state()).recurring.invoices.length,0)
+    const clockFile = process.env.STRAP_RECOVERY_CLOCK
+    const offset = Number(await readFile(clockFile,'utf8'))
+    const realNow = Date.now()-offset*1000
+    await writeFile(clockFile+'.new',String(Math.ceil((Date.parse(due)-realNow)/1000)))
+    await rename(clockFile+'.new',clockFile)
+    await sweep()
+    await h.setAuth({})
+    await sweep()
+    await sweep()
+
+    const owner = await h.signIn('owner@studio.example')
+    await h.cmd('mfa.verify',{code:totp(h.mfaOwner.secret)},owner)
+    const final = await h.state(owner)
+    assert.equal(final.recurring.invoices.length,1)
+    const [invoice] = final.recurring.invoices
+    assert.equal(invoice.previousPackId,convertedOffer.packId)
+    assert.equal(invoice.dueAt,due)
+    assert.equal(invoice.amountCents,7950)
+    assert.equal(invoice.termEndAt,'2026-11-20T05:00:00.000Z','renewal stays at midnight across the clock change')
+    assert.equal(final.charges.length,1)
+    assert.equal(final.charges[0].invoiceId,invoice.id)
+    assert.equal(final.charges[0].amountCents,7950)
+    assert.equal(final.payments.length,0)
+    assert.equal(final.packs.length,5)
+    const paid = final.packs.find(p=>p.id===invoice.packId)
+    assert.equal(paid.termStartAt,due)
+    assert.equal(paid.remaining,4)
+    assert.equal(final.packCreditEvents.filter(e=>e.packId===paid.id&&e.type==='grant').length,1)
+    assert.ok(final.packs.filter(p=>p.id!==paid.id).every(p=>p.amountCents===0&&p.expiresAt===due&&p.summary.expired>0))
+    for (const trial of [declinedOffer,stoppedOffer,lapsedOffer]) {
+      const saved = final.recurring.terms.find(r=>r.id===trial.id)
+      assert.equal(saved.status,trial===lapsedOffer?'expired':'stopped')
+      assert.equal(saved.lastInvoiceId,undefined)
+    }
+    const lapseCookie = await h.signIn(lapse.email)
+    await h.cmd('plan.recurring.accept',{id:lapsedOffer.id,key:lapsedOffer.key},lapseCookie,409)
+    assert.match(await page(lapseCookie),/The trial creates no invoice or paid term/)
+    assert.match(await page(await h.signIn(convert.email)),/First paid membership invoice/)
+  })))
 
 const weekOf = at => {const d=new Date(at);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
 const second = ms => new Date(Math.ceil((Date.now()+ms)/1000)*1000).toISOString()

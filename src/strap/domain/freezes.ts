@@ -142,6 +142,7 @@ function freezeEffects(state: State, pack: RecordData, freeze: RecordData) {
 export function requestFreeze(tx: Transaction, input: Record<string,unknown>) {
   insist(tx.who.role === 'member','member_required',403);
   const pack = record(tx.state,input.packId,'pack'); insist(pack.personId === tx.who.personId,'pack_not_found',404);
+  insist(!pack.trialEndsAt,'free_trial_terms_are_fixed',409);
   const prior = replay(tx,'freezeRequest',input); if (prior.prior) return prior.prior;
   const dates = terms(tx.state,input,true); text(input.reason,'reason',500);
   insist(pack.expiresAt > dates.startAt,'freeze_start_outside_term',409);
@@ -155,6 +156,7 @@ export function prepareFreeze(tx: Transaction, input: Record<string,unknown>) {
   const prior = replay(tx,'freeze',input); if (prior.prior) return prior.prior;
   const request = input.freezeRequestId ? record(tx.state,input.freezeRequestId,'freezeRequest') : null;
   const pack = record(tx.state,input.packId ?? request?.packId,'pack'); person(tx.state,pack.personId);
+  insist(!pack.trialEndsAt,'free_trial_terms_are_fixed',409);
   insist(!request || request.packId === pack.id && request.status === 'requested','freeze_request_closed',409);
   insist(!pending(tx.state,pack.id),'freeze_pending',409);
   insist(!list(tx.state,'planChange').some(c => c.packId === pack.id && c.status === 'accepted'),'plan_change_pending',409);

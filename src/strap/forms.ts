@@ -211,6 +211,12 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
   }
   if (name==='plan.disclosure.schedule') {input.leadDays=Number(input.leadDays);if(String(input.proposedAmount ?? '').trim()) input.proposedAmountCents=cents(input.proposedAmount,'proposed price');delete input.proposedAmount;}
   if (name==='plan.recurring.prepare') input.intervalMonths=Number(input.intervalMonths);
+  if (name==='plan.recurring.trial.offer') {
+    input.credits=Number(input.credits);
+    input.intervalMonths=Number(input.intervalMonths);
+    input.amountCents=cents(input.amount,'the recurring price');
+    delete input.amount;
+  }
   if (['freeze.request','freeze.prepare','freeze.end.prepare'].includes(name)) {
     for(const prefix of ['start','end']) { const day=String(input[prefix+'Date']??'');if(day){if(!date.test(day))fail('Choose a freeze date');input[prefix+'At']=day;}delete input[prefix+'Date'];delete input[prefix+'Time'];}
     if(input.openEnded==='yes')input.endAt=null;delete input.openEnded;

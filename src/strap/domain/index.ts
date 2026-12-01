@@ -40,7 +40,7 @@ import { saveContractAuthority, acceptContractAuthority, revokeContractAuthority
 import { recordContractPrepayment, reconcileCancellationRefund, settleCancellationRefund } from './cancellation-value';
 import { acceptFreeze, acceptFreezeEnd, launchFreezeAcceptance, launchFreezeEndAcceptance, declineFreezeRequest, withdrawFreezeRequest, withdrawFreeze, freezeWithdrawal, checkFreezeLaunch } from './freeze-lifecycle';
 import { requestFreeze, prepareFreeze, confirmFreeze, prepareEndFreeze, confirmEndFreeze, saveFreezeType, applyDueFreezes, freezesSnapshot, authorizeFreezeCommand, freezePublicResult } from './freezes';
-import { prepareRecurringTerms, acceptRecurringTerms, stopRecurringTerms, reconnectRecurringBilling, applyDueRecurringInvoices, recurringSnapshot, recurringForPack } from './contract-billing';
+import { prepareRecurringTerms, offerRecurringTrial, acceptRecurringTerms, stopRecurringTerms, reconnectRecurringBilling, applyDueRecurringInvoices, recurringSnapshot, recurringForPack } from './contract-billing';
 import { saveMakeupGuardian, acceptMakeupGuardian, revokeMakeupGuardian, launchMakeupGuardian } from './makeup-authority';
 import { saveAbsencePolicy, previewAbsence, reportAbsence, bookMakeup, makeupSnapshot } from './makeups';
 import { previewGuestBooking, bookGuest, guestSnapshot } from './guest-bookings';
@@ -210,6 +210,7 @@ export const handlers = {
   'plan.disclosure.cancel':defineCommand(cancelRenewalDisclosure,['owner'],{staffRight:'contract-change'}),
   'plan.recurring.reconnect':defineCommand(reconnectRecurringBilling,['owner'],{staffRight:'contract-change'}),
   'plan.recurring.prepare':defineCommand(prepareRecurringTerms,['owner'],{staffRight:'membership-sale'}),
+  'plan.recurring.trial.offer':defineCommand(offerRecurringTrial,['owner']),
   'plan.recurring.accept':defineCommand(acceptRecurringTerms,['member'],{member:{staff:'plan.recurring.prepare',right:'membership-sale',ownStep:true}}),
   'plan.recurring.stop':defineCommand((tx,input)=>{const terms=record(tx.state,input.id,'recurringTerms');return terms.acceptedAt&&terms.currentPackId ? stopCancellation(tx,{...input,packId:terms.currentPackId}) : stopRecurringTerms(tx,input);},['owner','member'],{member:{staff:'plan.recurring.stop',right:'contract-change'},staffRight:'contract-change'}),
   'absence.policy.save':defineCommand(saveAbsencePolicy,['owner']),
@@ -397,6 +398,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   if(['plan.recurring.prepare','plan.recurring.accept'].includes(name)){const packId=String(input.packId??tx.state.records.get(String(input.id))?.data.packId??'');insist(!cancellationBlocks(tx.state,packId,'9999-12-31T00:00:00.000Z'),'withdraw_cancellation_before_new_agreement',409);}
   if (name.startsWith('plan.change.')) {
     const packId=String(input.packId ?? tx.state.records.get(String(input.id))?.data.packId ?? '');
+    insist(!tx.state.records.get(packId)?.data.trialEndsAt,'free_trial_terms_are_fixed',409);
     insist(!recurringForPack(tx.state,packId),'stop_recurring_invoices_before_plan_change',409);
     insist(!list(tx.state,'freeze').some(f=>f.packId===packId&&['scheduled','active'].includes(f.status)),'end_freeze_before_plan_change',409);
   }

@@ -41,7 +41,7 @@ function preview(s: any, freeze: any, staff: boolean, back: string) {
 }
 export function freezesPanel(s: any, chosen = '', back = path) {
   const staff = owner(s) || ['front-desk','manager'].includes(s.actor.role), data = s.freezes ?? {types:[],requests:[],freezes:[],ends:[]}
-  const livePacks = rows(s,staff && !owner(s) ? 'freezePacks' : 'packs').filter(p => p.expiresAt > new Date().toISOString() && (!chosen || p.personId === chosen))
+  const livePacks = rows(s,staff && !owner(s) ? 'freezePacks' : 'packs').filter(p => !p.trialEndsAt && p.expiresAt > new Date().toISOString() && (!chosen || p.personId === chosen))
   const choices: [unknown,unknown][] = [['','Choose a plan'],...livePacks.map(p => [p.id,`${staff ? person(s,p.personId)+' · ' : ''}${packName(p)}`] as [unknown,unknown])]
   const types = data.types.map((t: any) => `<details data-freeze-type="${h(t.id)}"><summary>${staff ? 'Freeze directly: ' : 'Request a freeze: '}${h(t.name)}</summary>`
     + `<p>Default ${h(t.defaultLengthDays)} days · ${money(t.feeCents)} fee · up to ${h(t.maxLengthDays)} days. ${t.maxFreezes ? 'Maximum '+h(t.maxFreezes)+' freezes per rolling 365 days. ' : ''}${t.maxDays ? 'Maximum '+h(t.maxDays)+' frozen days per rolling 365 days. ' : ''}Allowed start days: ${t.allowedStartDays.map((n: number) => ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][n-1]).join(', ')}. Studio clock: ${h(zoneOf(s) ?? 'UTC')}.</p>`

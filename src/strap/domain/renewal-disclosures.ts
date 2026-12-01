@@ -15,6 +15,7 @@ export async function scheduleRenewalDisclosure(tx: Transaction, input: Record<s
   const sendAt=new Date(Date.parse(dueAt)-leadDays*86400000).toISOString();
   insist(sendAt>now(),'disclosure_lead_time_already_passed',409);
   const proposedAmountCents=input.proposedAmountCents===undefined ? null : integer(input.proposedAmountCents,'proposedAmountCents',0,100_000_000);
+  insist(proposedAmountCents===null||!terms.trialEndsAt||terms.lastInvoiceId,'first_trial_invoice_price_is_fixed',409);
   insist(proposedAmountCents===null||proposedAmountCents!==terms.amountCents,'price_change_requires_new_amount',409);
   const requiredNoticeDays=terms.noticeLeadDays;
   if(proposedAmountCents!==null){
