@@ -1,5 +1,7 @@
 // Translate refusals at the human-facing boundary; API error codes stay stable.
 const messages: Record<string,string> = {
+  inbox_assignee_out_of_scope: 'Choose a front-desk staff member with access to this member’s record.',
+  inbox_reply_changed: 'A new member reply arrived. Read it before marking the conversation as read.',
   mfa_enrollment_required: 'Add a second factor in Security before making this change. Then return and try again.',
   mfa_required: 'Confirm it is you in Security, then return to this change.',
   step_up_required: 'Confirm a fresh sign-in link in this browser, then try this change again.',

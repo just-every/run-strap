@@ -52,6 +52,7 @@ details.more > .panel-body { padding-top: 0; }
 .record h3 { margin: 0; font-size: 16px; font-weight: 600; }
 .record p { margin: 3px 0 0; color: #4E5A76; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .record .record-body { grid-column: 2 / -1; min-width: 0; }
+.record .conversation-message { white-space: pre-wrap; }
 .record .record-body .data td { padding: 8px 10px; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 0; font-size: 14px; }
 .facts dt { color: var(--strap-quiet); }

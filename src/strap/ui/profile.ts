@@ -1,5 +1,6 @@
 import { intakeAnswersPanel } from './intake'
 import { preferencesPanel } from './preferences'
+import { conversationTimeline } from './inbox'
 // APP-003: the member's own profile page, the owner's member-record door on the
 // person card and the change history both read. Neither door edits the sign-in email.
 import { actionChannel } from './booking-rules'
@@ -39,7 +40,7 @@ export function memberProfilePage(s: any) {
   return `<div class="page"><div class="page-main"><div class="page-title"><h1>My profile</h1><p>Your name, mobile phone and emergency contact. The studio sees the same details.</p></div>`
     + panel('Contact details', body(`<p class="meta">Sign-in email: <strong>${h(me.email)}</strong>. Only the studio owner changes the email you sign in with.</p><p class="meta">Emergency contact: ${h(contactText(me.emergencyContact))}</p>${editor}`), { id: 'profile', icon: 'users' })
     + intakeAnswersPanel(s,me.id)+preferencesPanel(s,me.id,'/app/profile#preferences')
-    + panel('Studio conversation',body((s.memberMessages ?? []).map((m:any) => `<p>${h(m.staffMade ? 'Studio staff' : 'You')} · ${when(s,m.at)}<br>${h(m.text)}</p>`).join('')+form('member.message.send','/app/profile',hidden('requestId',crypto.randomUUID())+textarea('text','Reply to studio','','required maxlength="2000"'),'Send reply')))
+    + panel('Studio conversation',conversationTimeline(s,s.memberMessages ?? [],'You')+body(form('member.message.send','/app/profile#conversation',hidden('requestId',crypto.randomUUID())+textarea('text','Reply to studio','','required maxlength="2000"'),'Send reply')),{id:'conversation',icon:'chat'})
     + `</div><aside class="rail">${panel('Profile changes', body(profileHistory(s, me.id)), { id: 'profile-history', icon: 'report' })}</aside></div>`
 }
 

@@ -106,6 +106,8 @@ const relationships = [
   { from: 'st_records.data.targetId', to: 'st_people.id', when: 'kind=memberMerge or kind=memberMergePreview' },
   { from: 'st_records.data.sequenceId', to: 'st_records.id', kind: 'renewalSequence', when: 'kind=marketingMessage or kind=memberMessage' },
   { from: 'st_records.data.marketingMessageId', to: 'st_records.id', kind: 'marketingMessage', when: 'kind=memberMessage' },
+  { from: 'st_records.data.assigneePersonId', to: 'st_people.id', when: 'kind=memberInboxThread' },
+  { from: 'st_records.data.readThroughMessageId', to: 'st_records.id', kind: 'memberMessage', when: 'kind=memberInboxThread' },
   { from: 'st_records.data.versionId', to: 'st_records.id', kind: 'productCatalogVersion', when: 'kind=productCatalog' },
   { from: 'st_records.data.productId', to: 'st_records.id', kind: 'productCatalog', when: 'kind=productCatalogVersion' },
   { from: 'st_records.data.catalogVersion.id', to: 'st_records.id', kind: 'productCatalogVersion', when: 'kind=pack or kind=draft' },

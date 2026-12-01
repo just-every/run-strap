@@ -19,6 +19,12 @@ export function memberRecordVisible(state: State, who: Actor, personId?: unknown
 export function requireMemberRecord(state: State, who: Actor, personId?: unknown, locationId?: unknown) {
   insist(memberRecordVisible(state,who,personId,locationId),'member_record_right_required',403);
 }
+export const memberInboxVisible = (state: State, who: Actor, personId?: unknown) =>
+  (who.role === 'owner' && who.isOwner || who.role === 'front-desk') && memberRecordVisible(state,who,personId);
+
+export function requireMemberInbox(state: State, who: Actor, personId?: unknown) {
+  insist(memberInboxVisible(state,who,personId),'member_record_right_required',403);
+}
 export async function grantMemberRecord(tx: Transaction,input: Record<string,unknown>) {
   humanOwner(tx.who);
   const staff = await staffIdentity(tx,input.personId,'front-desk');
@@ -96,6 +102,71 @@ export function memberHistory(state: State,who: Actor,personId: string) {
     merges:who.role === 'owner' ? list(state,'memberMerge').filter(m => ids.includes(m.sourceId) || ids.includes(m.targetId)) : []};
 }
 
+const messageOrder = (a: RecordData,b: RecordData) =>
+  a.at.localeCompare(b.at) || (a.sequence ?? 0)-(b.sequence ?? 0) || a.id.localeCompare(b.id);
+export const memberConversation = (state: State, personId: string) =>
+  list(state,'memberMessage').filter(m => m.personId === personId).sort(messageOrder);
+const lastMemberReply = (messages: RecordData[]) => messages.findLast(m => m.actorRole === 'member');
+
+export function memberInboxThread(state: State, personId: string) {
+  const id = `member-inbox:${personId}`;
+  return state.records.get(id)?.data ?? {id,personId,assigneePersonId:null,readThroughMessageId:null};
+}
+
+function inboxAssignees(state: State, memberId: string) {
+  return state.people.filter(p => p.active && !p.erasedAt && staffAccess(state,{personId:p.id})?.role === 'front-desk' &&
+    memberInboxVisible(state,{id:p.id,role:'front-desk',email:p.email ?? '',personId:p.id,isOwner:false},memberId))
+    .map(p => ({id:p.id,name:p.name})).sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+export function memberInbox(state: State, who: Actor, selectedPersonId: string | null) {
+  requireMemberInbox(state,who);
+  const members = new Map(state.people.filter(p => p.role === 'member' && !p.erasedAt && memberInboxVisible(state,who,p.id)).map(p => [p.id,p]));
+  const messagesByMember = new Map<string,RecordData[]>();
+  for (const message of list(state,'memberMessage').sort(messageOrder)) {
+    if (!members.has(message.personId)) continue;
+    const messages = messagesByMember.get(message.personId) ?? [];
+    messages.push(message);
+    messagesByMember.set(message.personId,messages);
+  }
+  const threads = [...messagesByMember].map(([personId,messages]) => {
+    const member = members.get(personId)!, thread = memberInboxThread(state,personId);
+    const assignees = inboxAssignees(state,personId);
+    const latestReply = lastMemberReply(messages)?.id ?? null;
+    return {personId,name:member.name,active:member.active,at:messages.at(-1)!.at,latestReply,
+      unread:latestReply !== null && latestReply !== thread.readThroughMessageId,
+      assignee:assignees.find(p => p.id === thread.assigneePersonId) ?? null,assignees};
+  }).sort((a,b) => Number(b.unread)-Number(a.unread) || b.at.localeCompare(a.at) || a.name.localeCompare(b.name));
+  const selected = threads.find(t => t.personId === selectedPersonId);
+  insist(selectedPersonId === null || selected,'conversation_not_found',404);
+  return {threads,selected:selected ? {...selected,messages:messagesByMember.get(selected.personId)!} : null};
+}
+
+function requireThread(tx: Transaction,input: Record<string,unknown>) {
+  const member = person(tx.state,input.personId,false);
+  const messages = memberConversation(tx.state,member.id);
+  insist(member.role === 'member' && messages.length,'conversation_not_found',404);
+  return {messages,thread:memberInboxThread(tx.state,member.id)};
+}
+
+export function assignMemberThread(tx: Transaction,input: Record<string,unknown>) {
+  const {thread} = requireThread(tx,input);
+  const assigneePersonId = input.assigneePersonId === '' ? null : input.assigneePersonId;
+  insist(assigneePersonId === null || inboxAssignees(tx.state,thread.personId).some(p => p.id === assigneePersonId),'inbox_assignee_out_of_scope',403);
+  const updated = {...thread,assigneePersonId};
+  tx.put('memberInboxThread',updated);
+  return updated;
+}
+
+export function readMemberThread(tx: Transaction,input: Record<string,unknown>) {
+  const {messages,thread} = requireThread(tx,input);
+  const latestReply = lastMemberReply(messages)?.id;
+  insist(latestReply && latestReply === input.readThroughMessageId,'inbox_reply_changed',409);
+  const updated = {...thread,readThroughMessageId:latestReply};
+  tx.put('memberInboxThread',updated);
+  return updated;
+}
+
 export function sendMemberMessage(tx: Transaction,input: Record<string,unknown>) {
   const memberId = tx.who.role === 'member' ? tx.who.personId : input.personId;
   if (tx.who.role === 'member') insist(input.personId === undefined || input.personId === memberId,'own_conversation_required',403);
@@ -106,5 +177,14 @@ export function sendMemberMessage(tx: Transaction,input: Record<string,unknown>)
   const requestId = text(input.requestId,'requestId',100), basis = JSON.stringify({personId:member.id,text:message.text,channel:message.channel});
   const prior = list(tx.state,'memberMessage').find(m => m.actorId === tx.who.id && m.requestId === requestId);
   if(prior){insist(prior.requestBasis === basis,'message_request_changed',409);return prior;}
-  const saved={...message,requestId,requestBasis:basis};tx.put('memberMessage',saved);return saved;
+  const saved={...message,requestId,requestBasis:basis,sequence:tx.state.version+1};
+  if (message.staffMade && input.readThroughMessageId) {
+    const latestReply = lastMemberReply(memberConversation(tx.state,member.id));
+    // A reply from an older view leaves a newer member message unread.
+    if (latestReply?.id === input.readThroughMessageId) {
+      tx.put('memberInboxThread',{...memberInboxThread(tx.state,member.id),readThroughMessageId:latestReply.id});
+    }
+  }
+  tx.put('memberMessage',saved);
+  return saved;
 }

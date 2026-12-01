@@ -25,7 +25,7 @@ function subjectRecords(state: State, member: Person) {
     changed=false;
     for(const [key,row] of state.records) {
       if(selected.has(key) || row.kind==='privacyRetention' || row.kind==='privacyRequest')continue;
-      if(contains(row.data,keys)) { selected.set(key,row); if(!scopeKinds.has(row.kind)&&!auditKinds.has(row.kind)&&!relationshipKinds.has(row.kind))keys.add(key); changed=true; }
+      if(contains(row.data,keys)) { selected.set(key,row); if(row.kind!=='memberInboxThread'&&!scopeKinds.has(row.kind)&&!auditKinds.has(row.kind)&&!relationshipKinds.has(row.kind))keys.add(key); changed=true; }
     }
   }
   return [...selected.values()];
@@ -40,9 +40,9 @@ function sharedSubjectRecord(state: State, kind: string, data: RecordData, membe
 }
 function supportedRecords(state: State, member: Person) {
   const records=subjectRecords(state,member);
-  const unsupported=records.filter(({kind,data})=>!disposable.has(kind)&&!automationKinds.has(kind)&&!financial.has(kind)&&!auditKinds.has(kind)&&!scopeKinds.has(kind)&&!relationshipKinds.has(kind)&&!privacyBillingKinds.has(kind)&&kind!=='acknowledgement'&&!(kind==='draft'&&['pack','reminder'].includes(data.type)));
+  const unsupported=records.filter(({kind,data})=>!disposable.has(kind)&&!automationKinds.has(kind)&&!financial.has(kind)&&!auditKinds.has(kind)&&!scopeKinds.has(kind)&&!relationshipKinds.has(kind)&&!privacyBillingKinds.has(kind)&&kind!=='acknowledgement'&&kind!=='memberInboxThread'&&!(kind==='draft'&&['pack','reminder'].includes(data.type)));
   insist(!unsupported.length,'privacy_related_work_requires_review:'+ [...new Set(unsupported.map(r=>r.kind))].sort().join(','),409);
-  const shared=records.some(({data,kind})=>!auditKinds.has(kind) && !scopeKinds.has(kind) && !relationshipKinds.has(kind) && data.personId && data.personId!==member.id && !sharedSubjectRecord(state,kind,data,member.id) && !(kind==='charge'&&data.forPersonId===member.id));
+  const shared=records.some(({data,kind})=>!auditKinds.has(kind) && !scopeKinds.has(kind) && !relationshipKinds.has(kind) && kind!=='memberInboxThread' && data.personId && data.personId!==member.id && !sharedSubjectRecord(state,kind,data,member.id) && !(kind==='charge'&&data.forPersonId===member.id));
   insist(!shared,'privacy_shared_member_work_requires_review',409);
   insist(!records.some(({kind,data})=>kind==='stripeInvoice'&&!['paid','expired'].includes(data.status)||kind==='billingOperation'&&['pending','uncertain'].includes(data.status)),'privacy_resolve_pending_provider_work_first',409);
   insist(!records.some(({kind,data})=>kind==='courseEnrollment'&&data.status==='enrolled'&&
@@ -142,6 +142,8 @@ export async function eraseUsedMember(db: D1Database, tx: Transaction, request: 
       put(kind,retireBilling(kind,data,{...redact(data,identities),privacyReceiptId:receipt.id},at,tx.who.id));
     } else if(relationshipKinds.has(kind)) {
       put(kind,redactRelationship(kind,data,member,identities,tx.state,at,tx.who.id));
+    } else if(kind==='memberInboxThread' && data.personId!==member.id) {
+      put(kind,{...data,assigneePersonId:null});
     } else if(scopeKinds.has(kind)) {
       const removeScope=(value:any,key=''):any=>Array.isArray(value)?value.filter(item=>!['memberIds','personIds'].includes(key)||item!==member.id).map(item=>removeScope(item)):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([name,item])=>[name,removeScope(item,name)])):value;
       put(kind,{...removeScope(data),...(data.personId===member.id?{enabled:false,rights:{}}:{}),version:(data.version??0)+1,updatedAt:at,updatedBy:tx.who.id});
