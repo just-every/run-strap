@@ -1,5 +1,6 @@
-import { requireClassRight, staffIdentity } from './staff-command-access';
-import { acknowledged, latestWaiver } from './bookings';
+import { requireClassRight } from './staff-command-access';
+import { staffAccess } from './staff-rights';
+import { acknowledged } from './bookings';
 import { debtorOf } from './households';
 import { packFreezeBlocks } from './freezes';
 import { releaseMakeupCredit } from './makeups';
@@ -30,9 +31,28 @@ export function recordCheckin(tx: Transaction, booking: RecordData, entry: Recor
   const checked = {...booking,attendance:'attended',checkedInAt:now(),checkedInBy:tx.who.id,checkedInByRole:tx.who.role,checkinChannel:how.channel,...(how.kioskId ? {kioskId:how.kioskId} : {})};
   tx.put('booking',checked); return checked;
 }
-export function checkin(tx: Transaction, input: Record<string,unknown>) {
+function checkinTarget(tx: Transaction, input: Record<string,unknown>) {
   const booking = record(tx.state,input.id,'booking'), entry = record(tx.state,booking.classId,'class');
-  if (['front-desk','manager'].includes(tx.who.role)) requireClassRight(tx,'check-in',booking.personId,entry); else teaches(tx.who,entry);
+  if (['front-desk','manager'].includes(tx.who.role) || tx.who.role === 'instructor' && staffAccess(tx.state,tx.who)) requireClassRight(tx,'check-in',booking.personId,entry);
+  else teaches(tx.who,entry);
+  return {booking,entry};
+}
+
+export const checkinBookingVersion = (booking: RecordData) => JSON.stringify([booking.movedAt ?? null, booking.restoredAt ?? null]);
+
+/** Check the current roster before accepting a write or returning its receipt. */
+export function authorizeCheckin(tx: Transaction, input: Record<string,unknown>) {
+  if (input.queuedBy !== undefined) insist(input.queuedBy === tx.who.id,'checkin_actor_changed',403);
+  const {booking,entry} = checkinTarget(tx,input);
+  if (input.queuedBy === undefined) return;
+  text(input.requestId,'requestId',100);
+  insist(entry.id === input.expectedClassId,'checkin_booking_moved',409);
+  insist(booking.status === 'booked' && entry.status === 'published','confirmed_booking_required',409);
+  insist(checkinBookingVersion(booking) === input.expectedBookingVersion,'checkin_booking_changed',409);
+}
+
+export function checkin(tx: Transaction, input: Record<string,unknown>) {
+  const {booking,entry} = checkinTarget(tx,input);
   return recordCheckin(tx,booking,entry,{channel:'roster'});
 }
 /** Once the class has started, a seat nobody checked in is a no-show: the credit

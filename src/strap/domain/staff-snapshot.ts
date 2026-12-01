@@ -9,6 +9,7 @@ import { list, type Actor, type State } from './types';
 import { cancellationEffect } from './booking-policy';
 import { seatCapacity } from './spots';
 import { packSummary } from './pack-credits';
+import { checkinBookingVersion } from './attendance';
 
 /** Operational staff receive no ledger, payer, private conflict reason or pay data. */
 export async function staffDeskSnapshot(state: State, who: Actor) {
@@ -20,6 +21,8 @@ export async function staffDeskSnapshot(state: State, who: Actor) {
   const bookings = list(state,'booking').filter(b => classIds.has(b.classId) && members.some(p => p.id === b.personId)
     && (classRightVisible(state,who,'booking',b.personId,state.records.get(b.classId)!.data) || classRightVisible(state,who,'check-in',b.personId,state.records.get(b.classId)!.data)))
     .map(b => ({id:b.id,personId:b.personId,classId:b.classId,status:b.status,packId:b.packId,attendance:b.attendance,checkedInAt:b.checkedInAt,cancellation:b.cancellation,refunded:b.refunded,
+      canCheckIn:classRightVisible(state,who,'check-in',b.personId,state.records.get(b.classId)!.data),
+      checkinVersion:checkinBookingVersion(b),
       ...(state.records.get(b.classId)!.data.start > new Date().toISOString() && b.status !== 'cancelled' ? {cancelEffect:cancellationEffect(b,state.records.get(b.classId)!.data)} : {})}));
   const packs = list(state,'pack').filter(p => members.some(m => m.id === p.personId) && memberRecordVisible(state,who,p.personId,p.locationId ?? 'studio')).map(p => ({id:p.id,personId:p.personId,credits:p.credits,remaining:p.remaining,expiresAt:p.expiresAt,eligibleServices:p.eligibleServices,entitlement:p.entitlement,summary:packSummary(state,p)}));
   const rightForPack=(right: 'membership-sale'|'contract-change',packId: string) => {const p=state.records.get(packId)?.data;return p && hasStaffRight(state,who,right,p.personId,p.locationId ?? 'studio');};

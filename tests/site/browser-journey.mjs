@@ -47,7 +47,7 @@ export async function publicDoors(site) {
         assert.ok(await page.locator('h1').innerText(), path + ' has a rendered guide')
         if (['/docs/classes', '/docs/agent-access', '/docs/packs-and-payments'].includes(path)) await shot(path.split('/').pop())
       }
-      for (const path of ['/app', '/setup', '/signin']) assert.equal((await context.request.get(siteOrigin + path)).status(), 404, 'site excludes installed ' + path)
+      for (const path of ['/app', '/setup', '/signin', '/instance/checkin-queue.js']) assert.equal((await context.request.get(siteOrigin + path)).status(), 404, 'site excludes installed ' + path)
       // The installed Worker uses its real native invitations/session and D1.
       // Static assets are the same public files used by the production build.
       await context.route(h.origin + '/**', async route => {

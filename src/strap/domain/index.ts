@@ -8,7 +8,7 @@ import { staffDeskSnapshot } from './staff-snapshot';
 import { privacySnapshot } from '../privacy';
 import { studioAudit } from '../studio-audit';
 import { grantStaffAccess, staffAccess, legacyStaffGrants, legacyStaffGrant, hasStaffRight } from './staff-rights';
-import { delegatedCommandRight, authorizeStaffCommand } from './staff-command-access';
+import { delegatedCommandRight, authorizeStaffCommand, classRightVisible } from './staff-command-access';
 import { currentWaivers, assertSigningEnrollments } from './bookings';
 import { requireSigningLaunch, grantSigningLaunch } from './signing-access';
 import { launchSigningTablet } from '../signing-tablet';
@@ -72,7 +72,7 @@ import { moveBooking, restoreBooking, positionWaiter } from './booking-actions';
 import { bookingActions, cancellationReasons, saveCancellationReasons } from './booking-history';
 import { prepareBookingChange, approveBookingChange } from './booking-drafts';
 import { authorizeDeskCart, deskBook, runDeskCart } from './desk';
-import { checkin, correctAttendance, markNoShow } from './attendance';
+import { authorizeCheckin, checkin, checkinBookingVersion, correctAttendance, markNoShow } from './attendance';
 import { closureImpact, dismissNotice } from './closures';
 import { confirmBooking, connectMemberMail, memberMail, type NoticeContext } from './notices';
 import { acceptOffer, promoteAll, saveWaitlistPolicy, waitlistPolicy } from './waitlist';
@@ -433,6 +433,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
     checkFreezeLaunch(tx,input,name.startsWith('freeze.end.'));
   }
   await validateWidgetBooking(tx,name,input);
+  if (name === 'attendance.checkin') authorizeCheckin(tx,input);
   const replay = staff ? priorStaffRequest(tx,name,input) : null;
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }
   if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : replay;
@@ -534,13 +535,15 @@ async function snapshotFor(state: State, who: Actor, connection?: {connection_id
   const classes = (owner || who.role === 'member' ? allClasses : allClasses.filter(c => c.instructorId === who.personId)).filter(c => !c.privatePersonId || who.role === 'owner' || c.privatePersonId === who.personId || (who.role === 'instructor' && c.instructorId === who.personId));
   const assigned = new Set(classes.map(c => c.id));
   const classOf = new Map(allClasses.map(c => [c.id,c])), at = new Date().toISOString();
+  const instructorAccess = who.role === 'instructor' ? staffAccess(state,who) : null;
   // MEM-002: a guardian reaches the participants they book and sign for, and nothing else of the household.
   const wards = who.role === 'member' ? wardsOf(state,who.personId) : new Set<string>();
   // The cancellation effect is shown to the member and to staff, never to an instructor.
   const bookings = list(state,'booking').filter(b=>who.role !== 'agent' || !classOf.get(b.classId)?.privatePersonId).filter(b => owner || b.personId === who.personId || wards.has(b.personId) || (who.role === 'instructor' && assigned.has(b.classId)))
     .map(b => b.status !== 'cancelled' && (owner || b.personId === who.personId || wards.has(b.personId)) && classOf.get(b.classId)?.start > at ? {...b,cancelEffect:cancellationEffect(b,classOf.get(b.classId)!,at)} : b)
     .map(b => b.moveFromBookingId && b.status === 'offered' ? {...b,moveEffect:state.records.get(b.moveFromBookingId)?.data.status === 'booked' ? cancellationEffect(state.records.get(b.moveFromBookingId)!.data,classOf.get(state.records.get(b.moveFromBookingId)!.data.classId)!,at) : null} : b)
-    .map(b => b.status !== 'booked' ? b : {...b,checkinOpen:inWindow(state,classOf.get(b.classId)!),...(who.role === 'owner' || who.role === 'instructor' ? {alerts:checkinAlerts(state,b,who)} : {})});
+    .map(b => b.status !== 'booked' ? b : {...b,checkinOpen:inWindow(state,classOf.get(b.classId)!),...(who.role === 'owner' || who.role === 'instructor' ? {alerts:checkinAlerts(state,b,who),checkinVersion:checkinBookingVersion(b)} : {}),
+      ...(instructorAccess ? {canCheckIn:classRightVisible(state,who,'check-in',b.personId,classOf.get(b.classId)!)} : {})});
   const visibleIds = new Set([who.personId,...wards,...(who.role === 'instructor' ? bookings.map(b => b.personId) : [])]);
   const people = state.people.filter(p => !p.erasedAt && (owner || visibleIds.has(p.id))).map(p =>
     owner || p.id === who.personId ? {...p,phone:memberCheckin(state,p.id)?.phone ?? null,emergencyContact:memberProfile(state,p.id)?.emergencyContact ?? null,profileRevision:memberProfile(state,p.id)?.revision ?? 0} : {id:p.id,name:p.name,role:p.role,active:p.active});
