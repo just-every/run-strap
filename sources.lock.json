@@ -3406,7 +3406,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "839740c0aa0053c1e4c1fa0d464d3b215cc11338ae7c1babc15c78064b283842",
+      "sha256": "eb8539289f9262fe2362aefc71d30a3f9f82406b58dac5d34985829f68a5ee55",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
