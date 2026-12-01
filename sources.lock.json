@@ -4186,7 +4186,7 @@
       "executable": false
     },
     "src/strap/ui/teaching-pay.ts": {
-      "sha256": "7009cdf7b3cb1e512d05f26a6b83a7b509d959fe1bad712eba08f7ba61f53f7b",
+      "sha256": "9a29321934053a8bd72db8878769a4916593e96ac1974fb5980ac7368356e202",
       "executable": false
     },
     "src/strap/ui/termination-reasons.ts": {
@@ -4474,7 +4474,7 @@
       "executable": false
     },
     "tests/fixed-clock.mjs": {
-      "sha256": "4d6ff393bd8594bf92c390afa67962fee7eea670ad715a481adeba3a3bc385e4",
+      "sha256": "29d417bdb2904fbadb05f3ff80b61e8e952f6693935c2a894f196952a75c0b88",
       "executable": false
     },
     "tests/fixtures/members.csv": {
@@ -4718,15 +4718,15 @@
       "executable": false
     },
     "tests/retail-archive.test.mjs": {
-      "sha256": "48a91b9a0e7485a264023227d90569729f53942bc2611c94803a2aef9eba2cff",
+      "sha256": "63c2776c293f57c336c5911365862f37375842b30ab9faf930212854b5749386",
       "executable": false
     },
     "tests/retail-browser.mjs": {
-      "sha256": "0c4069db81175ada585438762dd4b2f889fc758ac237472ebd7a74bb2c18fe45",
+      "sha256": "f3963744ea8d3d392862a11ab0fb1cb20b9b7441925e3b3a472bb5caeb157094",
       "executable": false
     },
     "tests/retail.test.mjs": {
-      "sha256": "c5618f4e99be7a4cf714905ca6402a677b08df5fe3d38afb829794a61c93c232",
+      "sha256": "8c69184d75b2c3ff1f8f41ce2d0d7bcc661ba9d2ed047090be637b552f945538",
       "executable": false
     },
     "tests/revenue-browser.mjs": {

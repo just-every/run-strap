@@ -31,13 +31,14 @@ const itemName = (item: any) => `${item.name} · ${item.variant}`
 
 function commissionRules(s: any) {
   const skus = s.retail?.skus ?? [];
+  const skuLabel = (sku: any) => `${itemName(sku)} (${sku.sku})`;
   const history = rows(s, 'commissionRules').sort((a,b) => b.effectiveAt.localeCompare(a.effectiveAt)).map(rule => {
     const sku = skus.find((sku: any) => sku.id === rule.skuId);
-    return `<p><strong>${h(sku ? itemName(sku) : rule.skuId)}</strong><br>${h(commissionRate(rule))}<br>Effective ${when(s, rule.effectiveAt)}</p>`;
+    return `<p><strong>${h(sku ? skuLabel(sku) : rule.skuId)}</strong><br>${h(commissionRate(rule))}<br>Effective ${when(s, rule.effectiveAt)}</p>`;
   }).join('');
   if (!skus.length) return '<p><a href="/app/retail">Add a retail item</a> to set a commission rate.</p>';
   return form('pay.commission.rule.save', path,
-    select('skuId', 'Retail item', skus.map((sku: any) => [sku.id, itemName(sku)]), '')
+    select('skuId', 'Retail item', [['', 'Choose a retail item'], ...skus.map((sku: any) => [sku.id, skuLabel(sku)])], '')
     + field('effectiveAt', 'Commission effective from (UTC)', '', 'datetime-local', 'required step="1"')
     + select('mode', 'Commission calculation', [['flat', 'Flat USD per unit'], ['percentage', 'Percentage of net sale']], 'flat')
     + field('rate', 'Commission rate (USD or %)', '', 'text', 'required inputmode="decimal"')

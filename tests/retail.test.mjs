@@ -159,7 +159,8 @@ test("STAFF-005: retail earnings follow the seller and reverse once in the retur
     assert.equal(staffPage.status, 200);
     assert.match(staffPage.text, /Retail commissions -\$2\.22/);
     assert.doesNotMatch(staffPage.text, /\$5\.02|Publish commission rule|Download pay CSV/);
-    const filteredOwnerPage = await h.send("/app/teaching-pay?" + february, undefined, h.owner);
+    const filteredOwnerPage = await h.send("/app/teaching-pay?" + february.replaceAll("Z", ""), undefined, h.owner);
+    assert.equal(filteredOwnerPage.status, 200);
     assert.match(filteredOwnerPage.text, /teaching-pay\.csv\?from=2031-02-01/);
 
     for (const [period, amounts] of [[january, [667]], [february, [-222, 502]]]) {
@@ -172,6 +173,8 @@ test("STAFF-005: retail earnings follow the seller and reverse once in the retur
       const totals = Object.fromEntries(workbook.find(s => s.sheet === "Totals").data.slice(1));
       assert.equal(totals.compensationTotalCents, amounts.reduce((sum, cents) => sum + cents, 0));
     }
+    if (process.env.STRAP_PROOF_DIR || process.env.STRAP_RIGHTS_PROOF_DIR)
+      await (await import("./retail-browser.mjs")).retailCommissionBrowser(h, desk.cookie);
 
     for (const requestId of ["second-partial", "final-partial"]) {
       await h.cmd("retail.return", { ...returnInput, requestId }, manager.cookie);
@@ -179,7 +182,7 @@ test("STAFF-005: retail earnings follow the seller and reverse once in the retur
     const allSeller = await report("instructorId=" + desk.id);
     assert.equal(allSeller.commissionTotalCents, 0, "rounding returns the entire original earning");
     assert.deepEqual(allSeller.commissions.map(r => r.amountCents).sort((a,b) => a-b), [-223, -222, -222, 667]);
-  })));
+  }), { startupToleranceMs: 20_000 }));
 
 test(
   "Inventory reconciles variants, barcode sales, last-unit refusal, transfers, counts and explicit damaged returns through HTTP",

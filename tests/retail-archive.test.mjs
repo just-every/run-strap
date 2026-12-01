@@ -119,6 +119,10 @@ test(
         denominations: [{ cents: 1000, count: 17 }],
         requestId: "close",
       });
+      const commissionRule = await h.cmd("pay.commission.rule.save", {
+        skuId: sku.id, mode: "percentage", basisPoints: 1250,
+        effectiveAt: new Date(Date.now() + 3000).toISOString(),
+      });
       const gift = await h.cmd("retail.gift.issue", {
         personId: member.id,
         recipientId: member.id,
@@ -146,6 +150,7 @@ test(
       await h.cmd("clock.approver.grant",{personId:manager.id,enabled:true});
       const managerCookie=await h.signIn(manager.email);
       await h.enroll(managerCookie);
+      await new Promise(resolve => setTimeout(resolve, Math.max(0, Date.parse(commissionRule.effectiveAt) - Date.now() + 25)));
       const giftInput = {
           skuId: sku.id,
           personId: member.id,
@@ -190,6 +195,14 @@ test(
       const beforeClock = (
         await h.send("/api/strap/time-clock", undefined, h.owner)
       ).value;
+      const earnings = async (cookie) => {
+        const response = await h.send("/api/strap/teaching-pay", undefined, cookie);
+        assert.equal(response.status, 200, response.text);
+        return response.value.commissions;
+      };
+      const beforeCommissions = await earnings(desk);
+      assert.deepEqual(beforeCommissions.map(row => [row.commissionRuleId, row.retailSaleId, row.staffId, row.amountCents]),
+        [[commissionRule.id, giftSale.id, deskPerson.id, 188]]);
       const before = (await h.send("/api/strap/retail", undefined, h.owner))
           .value,
         auth = h.auth;
@@ -215,6 +228,7 @@ test(
       assert.equal((await h.send("/api/strap/retail",undefined,restoredDesk)).status,403);
       await h.enroll(restoredDesk);
       assert.deepEqual(await h.cmd("retail.sell", giftInput, restoredDesk), giftSale);
+      assert.deepEqual(await earnings(restoredDesk), beforeCommissions);
       const restoredManager=await h.signIn(manager.email);
       await h.enroll(restoredManager);
       assert.deepEqual(
@@ -230,6 +244,11 @@ test(
           await h.send("/api/strap/time-clock.csv", undefined, owner)
         ).text.includes(shift.id),
       );
+      const returned = await h.cmd("retail.return", {
+        saleId: giftSale.id, quantity: 1, restock: true, reason: "Returned after restore", requestId: "restored-return",
+      }, owner);
+      assert.deepEqual((await earnings(restoredDesk)).map(row => [row.retailReturnId, row.amountCents]),
+        [[null, 188], [returned.id, -188]]);
     } finally {
       if (h) await h.close();
       await rm(temp, { recursive: true, force: true });
