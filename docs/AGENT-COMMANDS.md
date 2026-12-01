@@ -38,7 +38,13 @@ The agent context includes `demand.classes`: source class and booking IDs, usabl
 
 `recommendation.prepare` accepts `action` (`additional`, `retime`, `coverage`), `sourceClassIds` (1–100 published classes, including the target for changes), `reason`, and `proposal`. An additional proposal has the ordinary class fields; a retime names the target `classId` and only new ISO `start`/`end`; coverage names `classId` and only the new `instructorId`, with a current studio service qualification. At least one cited source has the target service. Existing buffers, rooms, spots, closures, booked credits and offer deadlines are checked. Preparation publishes nothing and sends nothing.
 
-The recommendation appears in Prepared class weeks with the cited counts, exact class and member notification. Only the native owner approves with `recommendation.approve`, supplying its `id`, exact `impact` key and displayed `notification` (`in-app-and-email` for affected reservations, otherwise `no-affected-reservations`). No suppression choice is offered. Provider/origin changes or any source, booking, availability or qualification change require a fresh recommendation. Repeating the same approval repeats no publication or notice. The ordinary `classes.publish` command refuses recommendation drafts.
+The recommendation appears in **Prepared class weeks** with the cited counts, exact class and member notification. Only the native owner approves with `recommendation.approve`, supplying its `id`, exact `impact` key and displayed `notification`.
+
+- `in-app-waitlist` publishes an added class and sends each eligible member on the cited waitlists one in-app notice with a booking link. The owner can review the recipients and message before approval.
+- `in-app-and-email` notifies affected reservations about a retiming or coverage change through the app and configured email.
+- `no-affected-reservations` applies when the audience is empty.
+
+Changes to the audience, provider, origin, sources, bookings, availability or qualifications require a fresh recommendation. Repeating an approval leaves the original publication and notices in place. The ordinary `classes.publish` command refuses recommendation drafts.
 
 ## SCHED-005 recurring class reservations
 

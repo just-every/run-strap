@@ -354,7 +354,7 @@
       "executable": false
     },
     "docs/AGENT-COMMANDS.md": {
-      "sha256": "495133a4de20e12826d68b2513fe38e861935bac770e60998f33ba4cd437aab7",
+      "sha256": "4c1da3aa14b6f492beaf33e51383b2118d71be5502d17bf4d92a3ffb14a992c2",
       "executable": false
     },
     "docs/AUTOMATION.md": {
@@ -374,7 +374,7 @@
       "executable": false
     },
     "docs/classes.md": {
-      "sha256": "e4af6b7096168d7bb874b7a9e8ed16ed7c7a6b03a51936374e9b9c9cf1762068",
+      "sha256": "7df47021574fdd624bda86fbb6838d7810a083ab0bb62060aabb2dc6567e4ba2",
       "executable": false
     },
     "docs/COURSES.md": {
@@ -4406,11 +4406,11 @@
       "executable": false
     },
     "tests/demand-browser.mjs": {
-      "sha256": "f8f0cb7bbe67d1c979059bd8b06886fb982b06bdbaf403abe0b3378177877df6",
+      "sha256": "0a851edd18001d080a7eaf055dba6c5fc081728b11e42865f9c2b01701308777",
       "executable": false
     },
     "tests/demand.test.mjs": {
-      "sha256": "39f8a4b0e4cfa1a474d83f4f2e54400217d31f61c80ecf81f4f4f1c4f708b183",
+      "sha256": "13fbf6c50a6318d1270acf3d4183b2689f5da489dfd6543ef13b764a426e76ec",
       "executable": false
     },
     "tests/demo-worker.ts": {

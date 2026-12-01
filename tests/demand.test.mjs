@@ -78,11 +78,19 @@ test('SUCCESS-006 cited demand, additional/retimed/covered classes and fresh hum
     assert.equal((await h.state()).drafts.find(d=>d.id===first.id).stale,true)
     if(process.env.STRAP_PROOF_DIR)await(await import('./demand-browser.mjs')).demandBrowser(h,{draft:first,stage:'stale',stale:true})
     await h.cmd('scheduling.unavailable.remove',{id:changedAvailability.id})
+    const audienceDraft=await prepare(additional)
+    const currentWaiver=await h.cmd('waiver.publish',{text:'Review these updated studio terms.'})
+    assert.match((await denied('recommendation.approve',approve(audienceDraft),h.owner,409)).error,/facts_changed/)
+    assert.equal((await h.state()).drafts.find(d=>d.id===audienceDraft.id).stale,true)
+    for(const p of [ana,ben,cara,dora]) await h.cmd('waiver.acknowledge',{id:currentWaiver.id},p.cookie)
     const fresh=await prepare(additional)
     assert.notEqual(fresh.id,first.id)
     assert.equal(fresh.recommendation.notification,'in-app-waitlist')
     assert.deepEqual([fresh.impact.notices,fresh.impact.emails],[2,0])
     assert.equal(fresh.noticeRecipients,undefined)
+    const agentReview=await h.send('/api/strap/agent/context',undefined,'',agentHeaders)
+    assert.equal(agentReview.status,200)
+    assert.equal(agentReview.value.drafts.find(d=>d.id===fresh.id).noticeRecipients,undefined)
     const beforeApproval=await h.state()
     assert.deepEqual(beforeApproval.drafts.find(d=>d.id===fresh.id).noticeRecipients,[ben.id,cara.id].sort())
     const preview=await h.send('/app/classes',undefined,h.owner)
@@ -94,7 +102,7 @@ test('SUCCESS-006 cited demand, additional/retimed/covered classes and fresh hum
     const noticesFor=async(person)=> (await h.state(person.cookie)).notices.filter(n=>n.recommendationId===fresh.id)
     assert.deepEqual(await noticesFor(ben),[])
     const mailBeforeAddition=mails.length
-    if(process.env.STRAP_PROOF_DIR)await(await import('./demand-browser.mjs')).demandBrowser(h,{draft:fresh,stage:'additional'})
+    if(process.env.STRAP_PROOF_DIR)await(await import('./demand-browser.mjs')).demandBrowser(h,{draft:fresh,stage:'additional',recipients:[ben,cara]})
     const added=await h.cmd('recommendation.approve',approve(fresh))
     assert.deepEqual(await h.cmd('recommendation.approve',approve(fresh)),added)
     const afterApproval=await h.state(), addedClass=added.classes[0]
@@ -114,8 +122,12 @@ test('SUCCESS-006 cited demand, additional/retimed/covered classes and fresh hum
     assert.equal(memberPage.status,200)
     assert.ok(memberPage.text.includes(`href="/app#class-${addedClass.id}">Book the added class`))
     assert.ok(memberPage.text.includes(`id="class-${addedClass.id}"`))
-    const newBooking=await h.cmd('booking.book',{classId:addedClass.id},ben.cookie)
-    assert.equal(newBooking.status,'booked')
+    const bookingResponse=await h.mf.dispatchFetch(h.origin+'/app/action?name=booking.book&returnTo=%2Fapp',{
+      method:'POST',headers:{origin:h.origin,cookie:ben.cookie,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({classId:addedClass.id}),redirect:'manual',
+    })
+    assert.equal(bookingResponse.status,303)
+    assert.equal((await h.state(ben.cookie)).bookings.find(b=>b.classId===addedClass.id).status,'booked')
     assert.deepEqual(waitlist(await h.state()),waitlist(beforeApproval))
     const retime={action:'retime',classId:full.id,sourceClassIds:sources,reason:'Test an earlier available time for the full class.',proposal:{start:at(-2),end:at(-1)}}
     let d=await prepare(retime)
