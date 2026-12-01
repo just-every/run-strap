@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile, rename, writeFile } from 'node:fs/promises'
 import { run } from './harness.mjs'
 import { fixedClock } from './fixed-clock.mjs'
 import { smsTestCases } from './sms-test-cases.mjs'
@@ -197,3 +198,113 @@ test('MSG-002: the confirmation/reminder opt-out leaves waitlist-offer preferenc
 test('MEM-006 / MSG-008 / RPT-007: signed STOP suppresses queued and future SMS, verbal re-entry waits for member reply, and native renewal queue honors permission, quiet hours, pause and replay',t=>fixedClock(t,import.meta.url,'2026-10-15T16:00:00Z',()=>run(async h=>{
   await(await import('./consent-queue-cases.mjs')).consentQueueCases(h)
 })))
+
+test('MSG-009: the Leads composer previews a location audience, sends at its local time and honors opt-outs and replay',t=>fixedClock(t,import.meta.url,'2026-10-15T16:00:00Z',async()=>{
+  const sent=[]
+  await run(async h=>{
+    await h.confirmSetup(h.owner)
+    await h.cmd('studio.save',{location:'Brooklyn',timeZone:'America/New_York'})
+    const location=await h.cmd('location.save',{name:'Los Angeles',timeZone:'America/Los_Angeles'})
+    const ana=await h.person('Ana'),ben=await h.person('Ben'),elsewhere=await h.person('Elsewhere'),denied=await h.person('Denied')
+    const pack=async (member,places)=>h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{
+      personId:member.id,credits:5,amountCents:5000,expiresAt:'2026-11-15T00:00:00Z',...places,
+    })).id})
+    for (const [member,places] of [[ana,{locationId:location.id}],[ana,{locationId:location.id}],[ben,{eligibleLocations:'all'}],[elsewhere,{}],[denied,{locationId:location.id}]]) await pack(member,places)
+    const preference=async (member,revision,changes)=>h.cmd('preferences.save',{
+      revision,requestId:crypto.randomUUID(),consentStatement:'My studio announcement preferences',...changes,
+    },member.cookie)
+    for (const member of [ana,ben,elsewhere]) await preference(member,0,{marketingInApp:true,marketingEmail:true})
+
+    const tick=async()=>(await h.mf.getWorker()).scheduled({cron:'* * * * *'})
+    const state=async()=> (await h.state()).announcements
+    const noticeIds=async(member)=> (await h.state(member.cookie)).notices.map(n=>n.announcementId).filter(Boolean)
+    const page=async(path,cookie=h.owner)=>{
+      const response=await h.send(path,undefined,cookie)
+      assert.equal(response.status,200)
+      return response.text
+    }
+    const action=async(name,input)=>{
+      const response=await h.mf.dispatchFetch(h.origin+'/app/action?'+new URLSearchParams({name,returnTo:'/app/leads#announcements'}),{
+        method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},
+        body:new URLSearchParams(input).toString(),redirect:'manual',
+      })
+      assert.equal(response.status,303,await response.text())
+      assert.equal(response.headers.get('location'),'/app/leads#announcements')
+    }
+    const clock=process.env.STRAP_RECOVERY_CLOCK
+    let offset=Number(await readFile(clock,'utf8'))
+    const jump=async(target)=>{
+      offset=Math.ceil((Date.parse(target)-(Date.now()-offset*1000))/1000)
+      await writeFile(clock+'.new',String(offset))
+      await rename(clock+'.new',clock)
+      assert.ok(Math.abs(Date.now()-Date.parse(target))<2000)
+    }
+
+    assert.match(await page('/app/leads'),/Studio announcements/)
+    assert.doesNotMatch(await page('/app/offers',ana.cookie),/Studio announcements/)
+    await h.setAuth({MAIL_PROVIDER:'resend',MAIL_API_KEY:'network-edge-test-key'})
+    const first={requestId:'first-announcement',locationId:location.id,subject:'Autumn studio hours',body:'The studio opens at seven.\nSee you there!',sendLocal:'2026-10-15T09:03'}
+    await refused(h,'announcement.preview',first,ana.cookie)
+    await action('announcement.preview',first)
+    const [preview]=await state()
+    assert.equal(preview.sendAt,'2026-10-15T16:03:00.000Z','schedule uses the selected location clock')
+    assert.deepEqual([preview.recipientCount,preview.emailCount],[2,2])
+    const reviewedPage=await page('/app/leads')
+    assert.match(reviewedPage,/Autumn studio hours · Preview/)
+    assert.match(reviewedPage,/2 eligible in-app recipients · 2 eligible emails/)
+    assert.match(reviewedPage,/Schedule announcement/)
+    await refused(h,'announcement.confirm',{id:preview.id},ana.cookie)
+    const key=await h.cmd('agent.create',{label:'No announcement authority'})
+    assert.equal((await h.send('/api/strap/agent/command',{name:'announcement.confirm',input:{id:preview.id}},'',{authorization:'Bearer '+key.token})).status,403)
+    await action('announcement.confirm',{id:preview.id})
+    assert.equal((await h.cmd('announcement.preview',first)).id,preview.id)
+    assert.equal((await h.cmd('announcement.confirm',{id:preview.id})).status,'scheduled')
+
+    const later=await h.cmd('announcement.preview',{...first,requestId:'later-announcement',subject:'October studio update',sendLocal:'2026-10-15T09:06'})
+    await h.cmd('announcement.confirm',{id:later.id})
+    await tick()
+    assert.deepEqual(await noticeIds(ana),[])
+    assert.deepEqual(sent,[],'no early email')
+    await jump('2026-10-15T16:04:00Z')
+    await tick()
+    const delivered=(await state()).find(a=>a.id===preview.id)
+    assert.equal(delivered.deliveredCount,preview.recipientCount)
+    assert.equal(sent.length,preview.emailCount)
+    assert.deepEqual(sent.flatMap(email=>email.to).sort(),[ana.email,ben.email].sort())
+    assert.ok(sent.every(email=>email.subject===first.subject && email.text.startsWith(first.body)))
+    for (const member of [ana,ben]) assert.deepEqual(await noticeIds(member),[preview.id])
+    for (const member of [elsewhere,denied]) assert.deepEqual(await noticeIds(member),[])
+    assert.match(await page('/app',ana.cookie),/Autumn studio hours/)
+    assert.deepEqual((await h.state(ana.cookie)).announcements,[])
+
+    await preference(ben,1,{marketingInApp:false})
+    await preference(ana,1,{marketingEmail:false})
+    await jump('2026-10-15T16:07:00Z')
+    await tick()
+    await h.cmd('announcement.confirm',{id:preview.id})
+    await h.cmd('announcement.confirm',{id:later.id})
+    await tick()
+    assert.equal((await state()).find(a=>a.id===later.id).deliveredCount,1)
+    assert.deepEqual(await noticeIds(ben),[preview.id],'in-app opt-out blocks the later announcement entirely')
+    assert.deepEqual(await noticeIds(ana),[preview.id,later.id],'email opt-out keeps the independently permitted in-app notice')
+    assert.equal(sent.length,2,'dispatch and confirmation replay create no duplicate emails')
+    const deliveries=(await rows(h)).filter(d=>d.source_kind==='announcement')
+    assert.equal(deliveries.length,2)
+    assert.ok(deliveries.every(d=>d.source_id===preview.id && d.status==='accepted'))
+    const portable=(await h.send('/api/strap/exit.json',undefined,h.owner)).value.tables
+    assert.equal(portable.st_notice_deliveries.filter(d=>d.source_id===preview.id).length,2)
+    assert.equal(portable.st_records.filter(r=>r.kind==='announcementRecipient' && JSON.parse(r.data).announcementId===preview.id).length,2)
+
+    await h.setAuth({MAIL_PROVIDER:'development'})
+    await preference(ana,2,{marketingEmail:true})
+    const immediate=await h.cmd('announcement.preview',{...first,requestId:'send-now',subject:'Open studio',sendLocal:''})
+    assert.deepEqual([immediate.sendAt,immediate.recipientCount,immediate.emailCount],[null,1,0])
+    await action('announcement.confirm',{id:immediate.id})
+    assert.deepEqual(await noticeIds(ana),[preview.id,later.id,immediate.id],'send now posts without a cron tick')
+    assert.equal(sent.length,2)
+  },{outbound:async request=>{
+    assert.equal(request.url,'https://api.resend.com/emails')
+    sent.push(await request.json())
+    return Response.json({id:'announcement-message-'+sent.length})
+  }})
+}))

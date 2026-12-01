@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8c88735a9097486bccdd797835bb823df3d6179703a85a583f8ad0c69dcf6f2c",
+      "sha256": "f70c0d8467301394272cfbe5c0fda4089dbd3e3d44cd4eb17b4d89b67a05ee0e",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5bf2a98663551c36f5d40c8b5f6d9047862cd2cf172a83129e23ead54b737498",
+      "sha256": "eb532a5eddff756e222673ff5022d01e1a85053d93c2f5d2f86223e111f57660",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "82905f3645b88b65916d0a8560f080680b4d0ceece40b78c11b5ef704e7b8241",
+      "sha256": "826a3be18c7edc882d2e828a0331d0c98c4e8807e9dd647d043c466f2a5be277",
       "executable": false
     },
     "docs/classes.md": {
@@ -635,6 +635,10 @@
     },
     "migrations/core/0045_widget-signup.sql": {
       "sha256": "09d37fd07e65748556fdbed6ca0625dd0b063f022504bd5af118ea6b569c875a",
+      "executable": false
+    },
+    "migrations/core/0046_studio-announcements.sql": {
+      "sha256": "67146458437b31cf9cd125f6dc82f3727d636a7ff532e4b352c01d6284d630f2",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -3189,6 +3193,10 @@
       "sha256": "82299c41a13247c3585ebd2b469e18607426df84f4ffc1732405902d7ac76a15",
       "executable": false
     },
+    "src/strap/domain/announcements.ts": {
+      "sha256": "0646e5bf576c54b6a4790b673eae19a840cd79888c52593e396f74628d0c3a62",
+      "executable": false
+    },
     "src/strap/domain/appointment-access.ts": {
       "sha256": "b7670d269f9ae1a7dc6dc911eea21d0f6846fac876a7f56234bd6382d94adb8f",
       "executable": false
@@ -3402,7 +3410,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "9097fc27edddec23f25dfd2d93f3ad3f594526883ee22826628536c99501d49e",
+      "sha256": "f4ce22d3c3273fddf433479d6fe7a7f17b341f75bcef25326fe4af5f8a9a4d61",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3446,7 +3454,7 @@
       "executable": false
     },
     "src/strap/domain/notices.ts": {
-      "sha256": "6360352123257fe7c207a1be4a4b58ebc840910e71642648196a99502c1bf614",
+      "sha256": "45e9edc6cb30111b3deb9e11dbded574ff331ee9d1bd1f756353152ec52520d3",
       "executable": false
     },
     "src/strap/domain/pack-credits.ts": {
@@ -3602,7 +3610,7 @@
       "executable": false
     },
     "src/strap/exit-export.ts": {
-      "sha256": "4fc51b42a46ece9cb1bc10726a31777844edfd0758f930574e069a80b5e49f11",
+      "sha256": "69e645f4f97c22cb16b6985ad7cae5afd1d6162eae10635c9eba16c84398911c",
       "executable": false
     },
     "src/strap/finance-finite-refunds.ts": {
@@ -3714,7 +3722,7 @@
       "executable": false
     },
     "src/strap/privacy-erasure.ts": {
-      "sha256": "156eed207de13362a19b1256ab589c582b1a85b20dde10391d991b175a5508bf",
+      "sha256": "73b7981acf7fd6370d78e962f1509380548aed30892d97828c7ee8c3aea7205d",
       "executable": false
     },
     "src/strap/privacy-related.ts": {
@@ -4002,7 +4010,7 @@
       "executable": false
     },
     "src/strap/ui/leads.ts": {
-      "sha256": "7abaa464267886d5e6467e875d6e499f601402089a469544b92cce42b463886c",
+      "sha256": "de0591f98607f98860e3730a290742ce65d4b717bac7d78b67e869e95c9810ba",
       "executable": false
     },
     "src/strap/ui/locations.ts": {
@@ -4326,7 +4334,7 @@
       "executable": false
     },
     "tests/class-reminders-archive.test.mjs": {
-      "sha256": "ffeb86ef5bf3b16b3900fd85b459fb17d4656b21f05dec151cf2e8a76672c149",
+      "sha256": "273df1aaf0fb14e47e011c914c314e3e92cf885bc46b47023d7d05c8831dd390",
       "executable": false
     },
     "tests/class-reminders-browser.mjs": {
@@ -4562,7 +4570,7 @@
       "executable": false
     },
     "tests/notices.test.mjs": {
-      "sha256": "b2b253b32a9c26aede2b0a13a1a28e7a898d21ae86a2c0537643c741174ce215",
+      "sha256": "820f7881f434f7e55802fe6b10c09079c05badbe3b1aabe90f8bbcbb5f48ae0d",
       "executable": false
     },
     "tests/pack-credits.test.mjs": {
