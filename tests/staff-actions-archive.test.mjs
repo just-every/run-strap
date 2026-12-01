@@ -18,6 +18,43 @@ async function archive(root,args) {
 }
 const setup=async(h,cookie)=>assert.equal((await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})).status,303)
 
+test('MSG-001 / MOVE-011: native restore preserves the inbox thread, assignment and authors',{timeout:240_000},async()=>{
+  const temporary=await mkdtemp(join(tmpdir(),'strap-inbox-'))
+  const source=join(temporary,'source'),restored=join(temporary,'restored'),file=join(temporary,'studio.rer')
+  const inboxRecords=async(h,cookie)=>{
+    const response=await h.send('/api/strap/exit.json',undefined,cookie)
+    assert.equal(response.status,200)
+    return response.value.tables.st_records.filter(r=>['memberMessage','memberInboxThread'].includes(r.kind))
+  }
+  let h
+  try {
+    await checkout(source);await checkout(restored)
+    await exec(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'d1','migrations','apply','foundation','--local'],{cwd:source,env:{...process.env,CI:'true',WRANGLER_SEND_METRICS:'false'},maxBuffer:2e6})
+    h=await harness({root:source});await setup(h,h.owner)
+    const member=await h.person('ArchiveInboxMember'),desk=await h.person('ArchiveInboxDesk')
+    await h.cmd('member.record.grant',{personId:desk.id,enabled:true,canCreate:false,memberIds:[member.id]})
+    const sourceStaff=await h.signIn(desk.email);await h.enroll(sourceStaff)
+    const inboxPath='/app/inbox?person='+member.id
+    const inbound=await h.cmd('member.message.send',{text:'Archived member question',requestId:'archive-inbox-question'},member.cookie)
+    await h.cmd('member.inbox.assign',{personId:member.id,assigneePersonId:desk.id,requestId:'archive-inbox-assign',channel:'inbox'})
+    await h.cmd('member.message.send.staff',{personId:member.id,text:'Archived staff answer',readThroughMessageId:inbound.id,requestId:'archive-inbox-answer',channel:'inbox'},sourceStaff)
+    const records=await inboxRecords(h,h.owner),identity={auth:h.auth,owner:h.owner}
+    await h.close();h=null
+
+    await archive(source,['export','--output',file]);await archive(restored,['import','--input',file,'--yes'])
+    h=await harness({root:restored,...identity})
+    assert.equal((await h.send(inboxPath,undefined,sourceStaff)).status,303,'source session is redirected to sign-in')
+    const owner=await h.signIn(h.auth.OWNER_EMAIL);await setup(h,owner);await h.enroll(owner)
+    assert.deepEqual(await inboxRecords(h,owner),records,'thread assignment, read marker, authors and message IDs survive native restore')
+    const staff=await h.signIn(desk.email)
+    assert.equal((await h.send(inboxPath,undefined,staff)).status,403,'the restored grant still requires fresh MFA')
+    await h.enroll(staff)
+    const inbox=await h.send(inboxPath,undefined,staff)
+    assert.equal(inbox.status,200)
+    for (const label of ['Archived member question','Archived staff answer',desk.name,'>Read</span>']) assert.ok(inbox.text.includes(label),label)
+  } finally { if(h)await h.close();await rm(temporary,{recursive:true,force:true}) }
+});
+
 test('Client appointment acceptance, linked external deposit and original funding survive native restore while old sessions and capture replay have no authority',{timeout:240_000},async()=>{
   await (await import('./client-appointments-archive.mjs')).clientAppointmentArchive({checkout,archive,exec});
 });
@@ -147,7 +184,7 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
   } finally {if(h)await h.close();await rm(temp,{recursive:true,force:true})}
 })
 
-test('MEM-001 / MEM-006 / MSG-001 / MSG-008 / MOVE-011: native restore preserves member links, inbox history, preferences and queued suppression without restoring staff sessions',{timeout:240000},async()=>{
+test('MEM-001 / MEM-006 / MSG-008 / MOVE-011: native restore preserves original member links, preference sources and queued suppression data without automatic marketing execution or restored staff sessions',{timeout:240000},async()=>{
   const temp=await mkdtemp(join(tmpdir(),'strap-consent-restore-')),source=join(temp,'source'),restored=join(temp,'restored'),file=join(temp,'studio.rer')
   let h
   try {
@@ -185,13 +222,6 @@ test('MEM-001 / MEM-006 / MSG-001 / MSG-008 / MOVE-011: native restore preserves
     const privateGrantInput={personId:desk.id,role:'front-desk',enabled:true,rights:{booking:{enabled:true,scopes:[privateScope]},'member-record':{enabled:true,canCreate:true,scopes:[privateScope]}}}
     const privateGrant=await h.cmd('staff.access.grant',privateGrantInput)
     const sourceStaff=await h.signIn(desk.email);await h.enroll(sourceStaff)
-    const inboxPath='/app/inbox?person='+member.id
-    const inboxReply=await h.cmd('member.message.send',{text:'Archived member question',requestId:'archive-inbox-question'},member.cookie)
-    await h.cmd('member.inbox.assign',{personId:member.id,assigneePersonId:desk.id,requestId:'archive-inbox-assign',channel:'inbox'})
-    await h.cmd('member.message.send.staff',{personId:member.id,text:'Archived staff answer',readThroughMessageId:inboxReply.id,requestId:'archive-inbox-answer',channel:'inbox'},sourceStaff)
-    const inboxRecords=async cookie => (await h.send('/api/strap/exit.json',undefined,cookie)).value.tables.st_records
-      .filter(r=>['memberMessage','memberInboxThread'].includes(r.kind))
-    const originalInboxRecords=await inboxRecords(h.owner)
     const privateSource={personId:privateMember.id,service:'Archived private Pilates',instructorId:privateCoach.id,room:'Archived private room',startDate:'2097-10-01',endDate:'2097-10-15',time:'09:00',minutes:50,channel:'phone'}
     const privateSave=await h.cmd('appointment.reservation.prepare',privateSource,sourceStaff)
     const privateSaveInput={id:privateSave.id,key:privateSave.key,channel:'phone',requestId:'synthetic-strap-archive-private-save'}
@@ -304,10 +334,6 @@ test('MEM-001 / MEM-006 / MSG-001 / MSG-008 / MOVE-011: native restore preserves
     assert.equal((await h.send('/api/strap/command',{name:'member.record.create',input:{name:'Refused',email:'refused@studio.example',requestId:'synthetic-strap-restored'}},staff)).status,403)
     assert.equal((await h.send('/auth/invite',{email:'refused@studio.example'},staff)).status,403,'generic native invitation remains closed after restore')
     await h.enroll(staff)
-    assert.deepEqual(await inboxRecords(owner),originalInboxRecords,'thread assignment, read marker, authors and message IDs survive native restore')
-    const restoredInbox=await h.send(inboxPath,undefined,staff)
-    assert.equal(restoredInbox.status,200)
-    for(const label of ['Archived member question','Archived staff answer',desk.name,'>Read</span>'])assert.ok(restoredInbox.text.includes(label),label)
     assert.equal((await h.state(staff)).appointments.find(r=>r.id===privateSeries.id).id,privateSeries.id,'fresh enrollment opens only the retained booking scope')
     const beforePrivateReplay=await h.state(owner)
     assert.deepEqual(await h.cmd('appointment.change.confirm',privateMoveInput,staff),movedPrivateSeries,'the original staff identity reuses its retained reviewed move result')
