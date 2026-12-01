@@ -38,6 +38,26 @@ async function checkout(root) {
   for (const name of ['package.json','pnpm-lock.yaml','OPERATIONS.json','RUN-LOCALLY.md','ACCEPTANCE.md','SEED-COMMAND-CONTRACT.md','OPERATIONS.md','.node-version','wrangler.jsonc','deploy.json','rer-setup.json','scripts','src','migrations']) await cp(name, join(root,name), { recursive: true })
   await symlink(resolve('node_modules'), join(root,'node_modules'), 'dir')
 }
+
+async function seedCourseMakeup(h,member,instructor,week) {
+  const service='Archive course mobility', start='2099-11-04T15:00:00Z', end='2099-11-04T16:00:00Z';
+  const course=await h.cmd('course.publish',{name:service,capacity:2,depositCents:1000,
+    installments:[{dueAt:'2099-11-03T15:00:00Z',amountCents:2000}],sessions:[{start,end}],confirmPolicy:true});
+  const tuition=await h.cmd('course.enrollment.prepare',{courseId:course.id,personId:member.id,requestId:'archive-course-enrollment'});
+  await h.cmd('course.accept',{id:tuition.id,key:tuition.key,confirm:true},member.cookie);
+  const enrollment=await h.cmd('course.enrollment.confirm',{id:tuition.id,key:tuition.key,confirm:true,requestId:'archive-course-confirm'});
+  await h.cmd('course.payment.record',{id:enrollment.id,installmentId:'deposit',amountCents:1000,reference:'Archive course deposit'});
+  const draft=await h.cmd('classes.prepare',{week,classes:[{title:'Archive course replacement',service,start:'2099-11-05T15:00:00Z',end:'2099-11-05T16:00:00Z',capacity:1,instructorId:instructor.id}]});
+  const [entry]=(await h.cmd('classes.publish',{id:draft.id})).classes;
+  await h.cmd('absence.policy.save',{service,noticeHours:0,expiryDays:7});
+  const source={id:enrollment.id,sessionId:course.sessions[0].id};
+  const preview=await h.cmd('course.absence.preview',{...source,reason:'Archive course absence',requestId:'archive-course-review'},member.cookie);
+  const report={...source,previewId:preview.id,key:preview.key,requestId:'archive-course-report'};
+  const absence=await h.cmd('course.absence.report',report,member.cookie);
+  const claim={creditId:absence.creditId,classId:entry.id,requestId:'archive-course-claim'};
+  const booking=await h.cmd('course.makeup.book',claim,member.cookie);
+  return {source,report,absence,claim,booking};
+}
 // Read the public bundle as an independent receiver: every typed receipt has
 // exact machine-readable evidence and an inert readable copy with verified bytes.
 function assertWaiverDocuments(bundle,packages) {
@@ -149,6 +169,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const waiver=await h.cmd('waiver.publish',{text:'Studio waiver, "current"\nKeep your own limits.'})
     await h.cmd('waiver.acknowledge',{id:waiver.id},member.cookie)
     await h.cmd('booking.book',{classId:(await h.state()).classes[0].id},member.cookie)
+    const courseMakeup=await seedCourseMakeup(h,member,coach,week)
     const repeating=await h.cmd('series.publish',{id:(await h.cmd('series.prepare',{startDate:'2099-11-03',endDate:'2099-11-10',time:'09:00',minutes:50,title:'Restored weekly mobility',service:'Mobility',room:'Movement',capacity:2,instructorId:coach.id})).id})
     const closedOccurrence=await h.cmd('series.cancel.prepare',{classId:repeating.classes[1].id,scope:'this',reason:'Holiday closure'})
     await h.cmd('series.cancel.confirm',{id:closedOccurrence.id,impact:closedOccurrence.impact.key})
@@ -228,7 +249,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual(portable.tables.st_records.filter(r=>r.kind==='widgetClass').map(r=>JSON.parse(r.data)),[widgetProof.publication]);
     assert.ok(!('st_tax_connections' in portable.tables));assert.ok(!download.text.includes(billingAuth.STRIPE_TAX_TEST_KEY),'portable exit excludes the configured tax provider credential');
     assertPortableTax(portable,taxProof);
-    reconstructExit(portable,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse)
+    reconstructExit(portable,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse,courseMakeup)
     assertWaiverDocuments(portable,[signedBefore.value,guardianBefore.value,copyEvidenceBefore.value]);
     for(const table of ['st_evidence_copies','st_evidence_copy_mail'])assert.ok(!(table in portable.tables),'portable exit excludes initialized personal-copy credentials and mail review')
     for(const credential of [copyToken,copyRecord.token_hash,copyReview.connection_id])assert.ok(!download.text.includes(credential),'portable exit omits personal-copy authority')
@@ -321,6 +342,14 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.equal((await h.state(restoredOwner)).profileChanges.filter(c=>c.personId===p.id).length,1,'APP-003 the restored member keeps one profile change')
     assert.equal((await h.state(restoredOwner)).waiver.id,waiver.id)
     const restoredMember=await h.signIn(member.email),restoredGuardian=await h.signIn(signingGuardian.email);
+    const {source:courseSession,report,absence,claim,booking}=courseMakeup;
+    const recoveredCourse=await h.state(restoredMember);
+    assert.equal(recoveredCourse.courseTuition.enrollments.find(e=>e.id===courseSession.id).attendance[0].absenceId,absence.id);
+    const recoveredCredit=recoveredCourse.courseTuition.absences.find(row=>row.absence?.id===absence.id).makeup;
+    assert.deepEqual([recoveredCredit.creditId,recoveredCredit.expiresAt,recoveredCredit.booking.id],[absence.creditId,absence.expiresAt,booking.id]);
+    assert.equal((await h.cmd('course.absence.report',report,restoredMember)).creditId,absence.creditId);
+    assert.equal((await h.cmd('course.makeup.book',claim,restoredMember)).id,booking.id);
+    assert.equal((await h.state(restoredMember)).bookings.filter(b=>b.makeupCreditId===absence.creditId).length,1);
     assert.equal((await h.send(ownReceipt,undefined,restoredMember)).value.status,'saved')
     assert.deepEqual(await h.cmd('profile.save',ownProfileInput,restoredMember),ownProfile,'member retry after restore retains the original request and result')
     assert.equal((await h.state(restoredOwner)).profileChanges.filter(c=>c.personId===member.id&&c.requestId===ownProfileInput.requestId).length,1,'restoration and retry cannot duplicate the profile change')
@@ -338,7 +367,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.equal(adultHtmlAfter.status,200);assert.equal(adultHtmlAfter.text,adultHtmlBefore.text,'restored member downloads the identical readable signed evidence');
     assert.equal(guardianHtmlAfter.status,200);assert.equal(guardianHtmlAfter.text,guardianHtmlBefore.text,'owner retains identical historical guardian evidence');
     assert.equal((await h.send('/api/strap/waiver-evidence.html?id='+guardianEvidence.id,undefined,restoredGuardian)).status,404,'native restore cannot revive historical guardian HTML-download access');
-    reconstructExit(restoredDownload.value,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse)
+    reconstructExit(restoredDownload.value,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse,courseMakeup)
     const recoveredRenewals=(await h.send('/api/strap/reports/renewals?lowCredits=10000',undefined,restoredOwner)).value
     assert.equal(recoveredRenewals.rows.find(r=>r.packId===renewalRow.packId).followup.leadId,renewalTask.leadId,'RPT-007 native restore retains the pack/task relationship')
     assert.deepEqual(await h.cmd('renewal.followup.create',renewalInput,restoredOwner),renewalTask,'RPT-007 native restore reuses the once-only task')
@@ -370,7 +399,11 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.equal(restoredState.bookings.find(b=>b.classId===seat.id&&b.personId===lee.id).status,'booked')
     assert.equal(restoredState.noticeDeliveries.find(d=>d.sourceKind==='confirmation'&&d.sourceId===first.id).status,'paused','new booking confirmations stay paused after restore')
     assert.equal(restoredState.noticeDeliveries.find(d=>d.sourceKind==='confirmation'&&d.personId===lee.id).status,'paused','waitlist confirmations also stay paused after restore')
-    assert.deepEqual(restoredState.noticeDeliveries.filter(d=>d.sourceKind!=='confirmation').map(d=>[d.sourceKind,d.personId,d.status]),[['booking_action',introMember.id,'not_configured'],['booking_action',member.id,'not_configured'],['booking_action',member.id,'paused'],['booking_action',member.id,'paused'],['booking',lee.id,'paused']], 'series changes, cancellation and promotion email stay paused after restore')
+    const courseDeliveryIds=[`absence:${absence.id}`,`makeup-booked:${booking.id}`];
+    const existingDelivery=d=>d.sourceKind!=='confirmation'&&!courseDeliveryIds.includes(d.sourceId);
+    assert.deepEqual(restoredState.noticeDeliveries.filter(d=>courseDeliveryIds.includes(d.sourceId)).map(d=>[d.sourceId,d.status]).sort(),
+      courseDeliveryIds.map(id=>[id,'not_configured']).sort(),'course notice outcomes restore and replay once');
+    assert.deepEqual(restoredState.noticeDeliveries.filter(existingDelivery).map(d=>[d.sourceKind,d.personId,d.status]),[['booking_action',introMember.id,'not_configured'],['booking_action',member.id,'not_configured'],['booking_action',member.id,'paused'],['booking_action',member.id,'paused'],['booking',lee.id,'paused']], 'series changes, cancellation and promotion email stay paused after restore')
     assert.match((await h.state(lee.cookie)).notices.map(n=>n.subject).join(),/You're booked: Restored Reformer/)
     await h.setAuth(originalMail)
     await h.cmd('mail.connect',{},restoredOwner)
@@ -378,7 +411,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const closing=await h.cmd('closure.prepare',{scope:'class',classId:seat.id,reason:'Restored test'},restoredOwner)
     await h.cmd('closure.confirm',{id:closing.id,impact:closing.impact.key},restoredOwner)
     restoredState=await h.state(restoredOwner)
-    assert.deepEqual(restoredState.noticeDeliveries.filter(d=>d.sourceKind!=='confirmation').map(d=>d.status),['not_configured','not_configured','paused','paused','paused','not_configured'])
+    assert.deepEqual(restoredState.noticeDeliveries.filter(existingDelivery).map(d=>d.status),['not_configured','not_configured','paused','paused','paused','not_configured'])
     await h.setAuth(copyMail)
     const freshCopy=await archiveCopyTablet(h,restoredOwner,signedPolicy,'Restored'),beforeCopy=(await h.state(restoredOwner)).version
     assert.ok(!(await h.send('/intake/tablet',undefined,freshCopy.cookie)).text.includes('name="emailCopy"'),'reconnected ordinary mail does not restore personal-copy review')

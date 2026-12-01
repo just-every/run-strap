@@ -1,6 +1,6 @@
 import { authorizeCancellationCommand } from './contract-cancellations';
 import { authorizeCourse, authorizeCourseMakeup } from './courses';
-import { authorizeCourseMakeupBooking } from './makeups';
+import { authorizeCourseMakeupBooking, authorizeMakeupAllocation, courseMakeupEnrollment } from './makeups';
 import { authorizeFreezeCommand } from './freezes';
 import { hasStaffRight, requireStaffRight, staffAccess, type StaffRight } from './staff-rights';
 import { insist, record, type Actor, type RecordData, type State } from './types';
@@ -9,8 +9,8 @@ import type { Transaction } from './store';
 const delegated = new Map<string,StaffRight>([
   ...['course.enrollment.prepare','course.enrollment.launch','course.enrollment.confirm'].map(name=>[name,'sale'] as [string,StaffRight]),
   ...['course.withdraw.prepare','course.withdraw.confirm'].map(name=>[name,'contract-change'] as [string,StaffRight]),
-  ...['course.absence.preview','course.absence.report','course.makeup.book'].map(name=>[name,'booking'] as [string,StaffRight]),
-  ...['booking.desk','booking.cancel','booking.move','booking.restore','booking.spot.staff','booking.offer.accept.staff','reservation.prepare','reservation.confirm','reservation.cancel.prepare','reservation.cancel.confirm'].map(name => [name,'booking'] as [string,StaffRight]),
+  ...['course.absence.preview','course.absence.report','course.absence.restore','course.makeup.book'].map(name=>[name,'booking'] as [string,StaffRight]),
+  ...['booking.desk','booking.cancel','booking.move','booking.restore','booking.spot.staff','booking.offer.accept','reservation.prepare','reservation.confirm','reservation.cancel.prepare','reservation.cancel.confirm'].map(name => [name,'booking'] as [string,StaffRight]),
   ['booking.waitlist.position','override'],
   ['attendance.checkin','check-in'],
   ['plan.recurring.prepare','membership-sale'],
@@ -34,6 +34,14 @@ export function authorizeStaffCommand(tx: Transaction, name: string, input: Reco
   if(name.startsWith('freeze.'))return authorizeFreezeCommand(tx,name,input);
   requireStaffRight(tx.state,tx.who,right);
   const target = input.id ? tx.state.records.get(String(input.id)) : null;
+  if (['booking.cancel','booking.move','booking.restore','booking.offer.accept'].includes(name)
+    && target?.kind==='booking' && courseMakeupEnrollment(tx.state,target.data)) {
+    authorizeMakeupAllocation(tx,target.data);
+    if (name==='booking.offer.accept' && target.data.moveFromBookingId) {
+      const source=record(tx.state,target.data.moveFromBookingId,'booking');
+      requireClassRight(tx,right,source.personId,record(tx.state,source.classId,'class'));
+    }
+  } else if (name==='booking.offer.accept') insist(tx.who.isOwner,'staff_scope_required',403);
   const reservation = input.reservationId ? tx.state.records.get(String(input.reservationId))?.data : null;
   const pack = input.packId ? record(tx.state,input.packId,'pack') : target?.data.packId ? record(tx.state,target.data.packId,'pack') : null;
   const personId = String(target?.data.personId ?? reservation?.personId ?? pack?.personId ?? input.personId ?? '');

@@ -64,3 +64,28 @@ export async function courseWithdrawalBrowser(h,{desk,enrollment}) {
     }
   } finally {await browser.close()}
 }
+
+export async function courseMakeupBrowser(h,{desk,source,replacement,revoke}) {
+  if(process.env.STRAP_PROOF_DIR)await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})
+  const browser=await chromium.launch({headless:true,...(process.env.STRAP_CHROMIUM?{executablePath:process.env.STRAP_CHROMIUM}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']})
+  try {
+    const {page,context}=await session(h,desk.cookie,390,browser)
+    try {
+      await page.goto(h.origin+'/app/courses')
+      const section=page.locator(`[data-course-absence="${source.id}:${source.sessionId}"]`)
+      await section.getByLabel('Absence reason').fill('Phoned in from the front desk')
+      await post(page,section.locator('form'),'Review course absence')
+      assert.match(await section.innerText(),/Tuition stays as agreed.*expire/s)
+      await shot(page,390,'phone-absence-review')
+      await post(page,section.locator('form'),'Confirm course absence')
+      const bookingForm=section.locator('form').filter({has:page.getByRole('button',{name:'Book course makeup',exact:true})})
+      await bookingForm.getByLabel('Replacement class').selectOption(replacement.id)
+      await post(page,bookingForm,'Book course makeup')
+      assert.match(await section.innerText(),/Another makeup.*Booked/s)
+      await shot(page,390,'phone-makeup-booked')
+      await revoke()
+      await page.reload()
+      assert.equal(await section.count(),0,'revocation removes the staff view on its next request')
+    } finally { await context.close() }
+  } finally { await browser.close() }
+}

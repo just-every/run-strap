@@ -13,7 +13,7 @@ import { classRightVisible, requireClassRight } from './staff-command-access';
 
 export function saveAbsencePolicy(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
-  const service = text(input.service,'service',100), key = `absence-policy:${serviceKey(service)}`;
+  const service = text(input.service,'service',160), key = `absence-policy:${serviceKey(service)}`;
   const previous = tx.state.records.get(key)?.data;
   const capped = input.maxCredits !== undefined && input.maxCredits !== '';
   const maxCredits = capped ? integer(input.maxCredits,'maxCredits',1,365) : null;
@@ -44,7 +44,7 @@ function absenceFacts(tx: Transaction, input: Record<string,unknown>) {
   const entry = record(tx.state,original.classId,'class');
   const policy = absencePolicy(tx.state,classService(entry));
   const pack = original.packId ? record(tx.state,original.packId,'pack') : null;
-  insist(policy?.active,'absence_not_eligible',409);
+  insist(policy,'absence_not_eligible',409);
   insist(original.status === 'booked' && pack && pack.amountCents > 0 && !original.guestPackId && !original.unpaid && !original.makeupCreditId && !original.checkedInAt && !original.attendance,'absence_not_eligible',409);
   insist(entry.status === 'published','absence_not_eligible',409);
   const {cutoff,expiresAt,capped} = absenceTiming(tx.state,original.personId,entry.start,policy);
@@ -140,6 +140,16 @@ export function bookCourseMakeup(tx: Transaction,input: Record<string,unknown>) 
   const {credit,entry}=authorizeCourseMakeupBooking(tx,input);
   return bookReplacement(tx,input,credit,entry);
 }
+export function courseMakeupEnrollment(state: State,booking: RecordData) {
+  return state.records.get(booking.makeupCreditId)?.data.courseEnrollmentId;
+}
+export function authorizeMakeupAllocation(tx: Transaction,booking: RecordData) {
+  const enrollmentId=courseMakeupEnrollment(tx.state,booking);
+  if (enrollmentId) {
+    const enrollment=authorizeCourseMakeup(tx,enrollmentId);
+    insist(enrollment.personId===booking.personId,'makeup_not_found',404);
+  } else authorizeMakeup(tx,booking.personId);
+}
 function bookReplacement(tx: Transaction,input: Record<string,unknown>,credit: RecordData,entry: RecordData) {
   const requestId = text(input.requestId,'requestId',100), basis = requestBasis(input);
   const replay = list(tx.state,'booking').find(b => b.makeupCreditId === credit.id && b.makeupRequestId === requestId && b.madeBy === tx.who.id);
@@ -162,18 +172,30 @@ export function courseMakeupView(state: State,who: Actor,absence: RecordData) {
   const credit=record(state,absence.creditId,'makeupCredit'), at=now();
   const maySee=(entry: RecordData)=>!entry.privatePersonId && (who.role==='member' || classRightVisible(state,who,'booking',credit.personId,entry));
   const label=(entry: RecordData)=>({id:entry.id,title:entry.title,start:entry.start,timeZone:entry.timeZone});
-  const taken=list(state,'booking').filter(b=>b.personId===credit.personId && b.status!=='cancelled');
-  const choices=credit.voidedAt || credit.expiresAt<=at ? [] : list(state,'class').filter(entry=>{
+  const memberBookings=list(state,'booking').filter(b=>b.personId===credit.personId);
+  const staff=who.role!=='member', canVoid=!credit.bookingId && !credit.reservedAt && !credit.voidedAt;
+  const eligible=credit.voidedAt || credit.expiresAt<=at ? [] : list(state,'class').filter(entry=>{
     if (!maySee(entry) || entry.status!=='published' || entry.start<=at || entry.start>=credit.expiresAt || serviceKey(classService(entry))!==serviceKey(credit.service)
-      || taken.some(b=>b.classId===entry.id) || !acknowledged(state,credit.personId,entry)) return false;
+      || memberBookings.some(b=>b.classId===entry.id && b.status!=='cancelled') || !acknowledged(state,credit.personId,entry)) return false;
     const window=bookingWindow(state,entry);
-    return (!window.opensAt || window.opensAt<=at) && window.closesAt>at && seatCapacity(state,entry).onlineOpen>0;
-  }).map(label);
-  const booking=credit.bookingId && state.records.get(credit.bookingId)?.data;
-  const entry=booking && state.records.get(booking.classId)?.data;
-  return {creditId:credit.id,expiresAt:credit.expiresAt,voided:!!credit.voidedAt,used:!!credit.bookingId,
-    choices,booking:entry && maySee(entry) ? {id:booking.id,status:booking.status,entry:label(entry),attendance:booking.attendance ?? null,
-      cancelEffect:booking.status==='booked' && entry.start>at ? cancellationEffect(booking,entry,at) : null} : null};
+    return (!window.opensAt || window.opensAt<=at) && window.closesAt>at;
+  });
+  const booking=credit.bookingId ? state.records.get(credit.bookingId)?.data
+    : memberBookings.findLast(b=>b.makeupCreditId===credit.id && b.status==='cancelled' && !b.moveFromBookingId);
+  const entry=booking && state.records.get(booking.classId)?.data, future=entry?.status==='published' && entry.start>at;
+  const cancelEffect=booking?.status==='booked' && future ? cancellationEffect(booking,entry!,at) : null;
+  const choices=eligible.filter(entry=>seatCapacity(state,entry).onlineOpen>0).map(label);
+  const moveChoices=cancelEffect ? eligible.map(entry=>{
+    const cap=seatCapacity(state,entry);
+    return {...label(entry),full:(staff ? cap.totalOpen : cap.onlineOpen)===0};
+  }) : [];
+  const offers=cancelEffect ? memberBookings.filter(b=>b.moveFromBookingId===booking?.id && b.status==='offered' && b.offer?.expiresAt>at).flatMap(b=>{
+    const target=record(state,b.classId,'class');
+    return maySee(target) ? [{id:b.id,entry:label(target)}] : [];
+  }) : [];
+  return {creditId:credit.id,expiresAt:credit.expiresAt,voided:!!credit.voidedAt,used:!!credit.bookingId,canVoid,
+    choices,moveChoices,offers,booking:entry && maySee(entry) ? {id:booking.id,status:booking.status,entry:label(entry),attendance:booking.attendance ?? null,cancelEffect,
+      canRestore:staff && future && !credit.voidedAt && credit.expiresAt>entry.start && booking.status==='cancelled' && ['early','late'].includes(booking.cancellation)} : null};
 }
 export function makeupSnapshot(state: State, who: Actor) {
   const visible = (r: RecordData) => !r.courseEnrollmentId && canManageMakeup(state,who,r.personId);
@@ -187,5 +209,5 @@ export function makeupSnapshot(state: State, who: Actor) {
   return {previews:list(state,'absencePreview').filter(p => p.actorId === who.id && visible(p)),participants:state.people.filter(p=>canManageMakeup(state,who,p.id)).map(p=>({id:p.id,name:p.name})),policies:who.role === 'owner' || who.role === 'member' ? list(state,'absencePolicy') : [],
     guardians:list(state,'makeupGuardian').filter(r => (who.role === 'owner' && who.isOwner) || (who.role === 'member' && [r.personId,r.guardianId].includes(who.personId))).map(r => who.role === 'owner' ? r : {id:r.id,personId:r.personId,guardianId:r.guardianId,relationship:r.relationship,adultOn:r.adultOn,adultAt:r.adultAt,participantAcceptedAt:r.participantAcceptedAt,guardianAcceptedAt:r.guardianAcceptedAt,revokedAt:r.revokedAt}),
     credits:list(state,'makeupCredit').filter(visible),absences:list(state,'absence').filter(visible),
-    bookings:list(state,'booking').filter(b => visible(b) && !state.records.get(b.makeupCreditId)?.data.courseEnrollmentId && (b.makeupCreditId || b.absenceId || reportable(b))).map(b=>b.status==='booked' && record(state,b.classId,'class').start>now() ? {...b,cancelEffect:cancellationEffect(b,record(state,b.classId,'class'))}:b)};
+    bookings:list(state,'booking').filter(b => visible(b) && !courseMakeupEnrollment(state,b) && (b.makeupCreditId || b.absenceId || reportable(b))).map(b=>b.status==='booked' && record(state,b.classId,'class').start>now() ? {...b,cancelEffect:cancellationEffect(b,record(state,b.classId,'class'))}:b)};
 }

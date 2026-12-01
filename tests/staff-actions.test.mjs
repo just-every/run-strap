@@ -1,5 +1,5 @@
 import { clientAppointmentPairs } from './client-appointment-cases.mjs'
-import { coursePair } from './course-pair.mjs'
+import { courseMakeupPairs, coursePair } from './course-pair.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -50,7 +50,7 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
       const fresh=after.staffActions.filter(a=>!ids.has(a.id))
       assert.equal(fresh.length,1,`${name}: exactly one canonical staff entry`)
       assert.deepEqual([fresh[0].actorId,fresh[0].actorRole,fresh[0].channel],[after.actor.id,'owner',input.channel??'desk'])
-      assert.equal(fresh[0].command,name);assert.equal(fresh[0].right,name.startsWith('billing.')?catalogue.find(c=>c.name===name).staffRight:name==='family.bill.launch'?'collection':(name.startsWith('intro.')||name.startsWith('course.enrollment.'))?'sale':(name==='plan.change.prepare'||name.startsWith('plan.cancellation.')||name.startsWith('plan.disclosure.')||name.startsWith('freeze.')||['plan.recurring.stop','plan.recurring.reconnect'].includes(name))?'contract-change':['plan.recurring.prepare','lead.nurture.purchase','lead.winback.purchase'].includes(name)?'membership-sale':(name.startsWith('appointment.client.')||name==='attendance.plan.accept.staff'||name==='lead.empty.accept'||name.startsWith('booking.')||name.startsWith('reservation.')||name.startsWith('guest.')||name.startsWith('absence.')||name==='makeup.book')?'booking':name.startsWith('contract.authority.')||name.startsWith('household.')||['attendance.availability.launch','lead.referral.record','intake.submit.staff','preferences.save.staff','member.message.send.staff','notice.dismiss.staff','recognition.launch','mail.preference.launch','profile.save.staff','makeup.guardian.save','makeup.guardian.launch','makeup.guardian.revoke'].includes(name)?'member-record':'check-in');assert.ok('before'in fresh[0]&&'after'in fresh[0]);return {result,event:fresh[0],after}
+      assert.equal(fresh[0].command,name);assert.equal(fresh[0].right,name.startsWith('billing.')?catalogue.find(c=>c.name===name).staffRight:name==='family.bill.launch'?'collection':(name.startsWith('intro.')||name.startsWith('course.enrollment.'))?'sale':(name==='plan.change.prepare'||name.startsWith('plan.cancellation.')||name.startsWith('plan.disclosure.')||name.startsWith('freeze.')||['plan.recurring.stop','plan.recurring.reconnect'].includes(name))?'contract-change':['plan.recurring.prepare','lead.nurture.purchase','lead.winback.purchase'].includes(name)?'membership-sale':(name.startsWith('appointment.client.')||name==='attendance.plan.accept.staff'||name==='lead.empty.accept'||name.startsWith('booking.')||name.startsWith('reservation.')||name.startsWith('guest.')||name.startsWith('absence.')||name==='makeup.book'||name.startsWith('course.absence.')||name==='course.makeup.book')?'booking':name.startsWith('contract.authority.')||name.startsWith('household.')||['attendance.availability.launch','lead.referral.record','intake.submit.staff','preferences.save.staff','member.message.send.staff','notice.dismiss.staff','recognition.launch','mail.preference.launch','profile.save.staff','makeup.guardian.save','makeup.guardian.launch','makeup.guardian.revoke'].includes(name)?'member-record':'check-in');assert.ok('before'in fresh[0]&&'after'in fresh[0]);return {result,event:fresh[0],after}
     }
     let emptyDeskOffer,nurtureDeskOffer,winbackDeskOffer;
     let contractMember,contractDelegate,contractPack,contractGrant,contractCancel,contractWithdrawal,contractRequest;
@@ -58,9 +58,11 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
     let reservationDraft,reservation,cancellationDraft,seriesMember,guestQuote,guestPack,makeupRelation,makeupOriginal,makeupTarget,makeupCredit,makeupPreview,foreignMakeup,foreignRelation,freezePack,freezeType,freezeMember,freezePreview,freezeScheduled,freezeEnd,withdrawnRequest,invoiceMember,invoicePack,invoiceProposal,invoiceTerms
     let introMember,introDeskMember,introMemberPreview,introStaffPreview;
     let billingMember,billingAgreement,billingSetup;
+    const courseTargets={};
     const actions={
       ...clientAppointmentPairs(h,coach,checkAudit,{member:historyMember,staffMember:otherHistoryMember}),
       'course.accept':async door=>coursePair(h,door,checkAudit),
+      ...courseMakeupPairs(h,coach,checkAudit,courseTargets,{member:historyMember,staffMember:otherHistoryMember}),
       'intake.submit':async door=>{
         const form=await h.cmd('intake.form.publish',{title:'Phone intake pair',scope:'service',service:'Future intake service',required:false,questions:[{label:'Class preference',required:true,sensitive:false},{label:'Restricted preference',required:true,sensitive:true}],requestId:randomUUID()});
         const own=await h.cmd('intake.submit',{formId:form.id,answers:{q0:'Mat',q1:'Private preference'},requestId:randomUUID()},ana.cookie);
@@ -606,6 +608,8 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
       if (entry.name==='plan.recurring.accept') Object.assign(input,{packId:invoicePack.id,intervalMonths:1});
       if (entry.name==='plan.recurring.stop') Object.assign(input,{id:invoiceTerms.id,reason:'Unrelated member'});
       if (entry.name.startsWith('absence.')) input.id=foreignMakeup.originalBookingId
+      if (entry.name.startsWith('course.absence.')) Object.assign(input,courseTargets.staff)
+      if (entry.name==='course.makeup.book') Object.assign(input,courseTargets.claim,{requestId:randomUUID()})
       if (entry.name === 'makeup.book') Object.assign(input,{creditId:foreignMakeup.creditId,classId:makeupTarget.id})
       if (entry.name === 'makeup.guardian.revoke') input.id=foreignRelation.id
       if (entry.name === 'guest.preview') Object.assign(input,{sponsorId:ben.id,guestId:ana.id,packId:guestPack.id})
@@ -616,9 +620,10 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
         const other=(await h.state()).bookings.find(b=>b.personId===ben.id&&b.status==='booked');input.id=other.id
         if (entry.memberDoor.staff==='booking.move') input.classId=near.id
       }
-      const denial=['lead.winback.purchase','lead.empty.accept','lead.nurture.purchase','absence.preview','absence.report','makeup.book','makeup.guardian.revoke','plan.recurring.stop','freeze.request.withdraw','freeze.withdraw','contract.authority.revoke','plan.cancellation.stop','plan.cancellation.statutory','intro.preview','intro.purchase'].includes(entry.name)?404:403
+      const courseMakeup=entry.name.startsWith('course.absence.')||entry.name==='course.makeup.book';
+      const denial=courseMakeup||['lead.winback.purchase','lead.empty.accept','lead.nurture.purchase','absence.preview','absence.report','makeup.book','makeup.guardian.revoke','plan.recurring.stop','freeze.request.withdraw','freeze.withdraw','contract.authority.revoke','plan.cancellation.stop','plan.cancellation.statutory','intro.preview','intro.purchase'].includes(entry.name)?404:403
       await refused(h,entry.memberDoor.staff,input,ana.cookie,denial)
-      if (!['attendance.checkin'].includes(entry.memberDoor.staff)) await refused(h,entry.memberDoor.staff,input,coach.cookie,(entry.name.startsWith('intro.')||entry.name.startsWith('lead.'))?403:denial)
+      if (!['attendance.checkin'].includes(entry.memberDoor.staff)) await refused(h,entry.memberDoor.staff,input,coach.cookie,(courseMakeup||entry.name.startsWith('intro.')||entry.name.startsWith('lead.'))?403:denial)
       const before=(await h.state()).version
       assert.equal((await h.send('/api/strap/agent/command',{name:entry.memberDoor.staff,input},'',{authorization:`Bearer ${key.token}`})).status,entry.memberDoor.staff==='plan.cancellation.prepare'?404:403)
       assert.equal((await h.state()).version,before)

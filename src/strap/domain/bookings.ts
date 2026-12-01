@@ -1,6 +1,7 @@
 import { requireClassRight, staffIdentity } from './staff-command-access';
 import { requireAttendanceBooking } from './attendance-access';
-import { canManageMakeup, authorizeMakeup } from './makeup-authority';
+import { canManageMakeup } from './makeup-authority';
+import { authorizeMakeupAllocation, courseMakeupEnrollment } from './makeups';
 import { canManageGuest } from './guest-consent';
 import { humanOwner, id, insist, integer, list, now, person, record, text, type RecordData, type State } from './types';
 import { cancelTerms, cancellationEffect, insistBookingOpen, priorityOnly, windowOpen } from './booking-policy';
@@ -103,6 +104,8 @@ export function book(tx: Transaction, input: Record<string,unknown>, forMember?:
  * owner acts for front desk with the fee-waiver right until STAFF-001. */
 export function cancel(tx: Transaction, input: Record<string,unknown>, parentActionId?: string) {
   const booking = record(tx.state,input.id,'booking');
+  const courseMakeup = courseMakeupEnrollment(tx.state,booking);
+  if (courseMakeup) authorizeMakeupAllocation(tx,booking);
   const delegated = staffIdentity(tx.state,tx.who) && tx.who.role !== 'instructor';
   if (delegated) requireClassRight(tx,'booking',booking.personId,record(tx.state,booking.classId,'class'));
   insist(tx.who.role !== 'agent' && (delegated || tx.who.role === 'owner' || tx.who.personId === booking.personId || (tx.who.role === 'member' && guardianOf(tx.state,tx.who.personId,booking.personId)) || (booking.guestPackId && canManageGuest(tx.state,tx.who,booking)) || (booking.makeupCreditId && canManageMakeup(tx.state,tx.who,booking.personId))),'forbidden',403);
@@ -112,7 +115,7 @@ export function cancel(tx: Transaction, input: Record<string,unknown>, parentAct
   tx.future(entry.start);
   insist(booking.status !== 'cancelled','already_cancelled',409);
   const effect = cancellationEffect(booking,entry), staff = delegated || tx.who.role === 'owner';
-  if (booking.makeupCreditId) authorizeMakeup(tx,booking.personId);
+  if (booking.makeupCreditId && !courseMakeup) authorizeMakeupAllocation(tx,booking);
   if (staff && booking.guestPackId) {
     text(input.reason,'guest_cancel_reason',500);
     insist(input.mode === 'early' || input.mode === 'late','invalid_cancel_choice');

@@ -2,7 +2,7 @@ import { saveWidgetSettings, publishWidgetClass, publishWidgetInstructor, valida
 import { previewAutomationDelivery, confirmAutomationDelivery, prepareAutomation, enableAutomation, setAutomation, previewAutomationResume, resumeAutomation, evaluateAutomation, completeAutomationTask, sweepAutomation, suppressAutomation, automationSnapshot } from './automation';
 import { deliverClientAppointment, acceptClientAppointment, authorizeClientAppointment, recordAppointmentDeposit, clientAppointmentSnapshot } from './client-appointments';
 import { prepareClientAppointmentChange, confirmClientAppointmentChange } from './client-appointment-changes';
-import { publishCourse, prepareEnrollment, launchCourseAcceptance, acceptCourse, confirmEnrollment, recordCoursePayment, prepareWithdrawal, confirmWithdrawal, courseAttendance, coursesSnapshot, coursePublicResult, previewCourseAbsence, reportCourseAbsence } from './courses';
+import { publishCourse, prepareEnrollment, launchCourseAcceptance, acceptCourse, confirmEnrollment, recordCoursePayment, prepareWithdrawal, confirmWithdrawal, courseAttendance, coursesSnapshot, coursePublicResult, previewCourseAbsence, reportCourseAbsence, restoreCourseAbsence } from './courses';
 import { saveAppointmentPrice } from './appointment-funding';
 import { staffDeskSnapshot } from './staff-snapshot';
 import { privacySnapshot } from '../privacy';
@@ -42,7 +42,7 @@ import { acceptFreeze, acceptFreezeEnd, launchFreezeAcceptance, launchFreezeEndA
 import { requestFreeze, prepareFreeze, confirmFreeze, prepareEndFreeze, confirmEndFreeze, saveFreezeType, applyDueFreezes, freezesSnapshot, authorizeFreezeCommand, freezePublicResult } from './freezes';
 import { prepareRecurringTerms, acceptRecurringTerms, stopRecurringTerms, reconnectRecurringBilling, applyDueRecurringInvoices, recurringSnapshot, recurringForPack } from './contract-billing';
 import { saveMakeupGuardian, acceptMakeupGuardian, revokeMakeupGuardian, launchMakeupGuardian } from './makeup-authority';
-import { saveAbsencePolicy, previewAbsence, reportAbsence, bookMakeup, makeupSnapshot, bookCourseMakeup } from './makeups';
+import { saveAbsencePolicy, previewAbsence, reportAbsence, bookMakeup, makeupSnapshot, bookCourseMakeup, courseMakeupEnrollment } from './makeups';
 import { previewGuestBooking, bookGuest, guestSnapshot } from './guest-bookings';
 import { saveGuestConsent, revokeGuestConsent, launchGuestConsent } from './guest-consent';
 import { createRenewalFollowup } from './renewals';
@@ -116,6 +116,7 @@ export const handlers = {
   'course.attendance':defineCommand(courseAttendance,['owner']),
   'course.absence.preview':defineCommand(previewCourseAbsence,['owner','member','front-desk'],{member:{staff:'course.absence.preview',right:'booking'},staffRight:'booking'}),
   'course.absence.report':defineCommand(reportCourseAbsence,['owner','member','front-desk'],{member:{staff:'course.absence.report',right:'booking'},staffRight:'booking'}),
+  'course.absence.restore':defineCommand(restoreCourseAbsence,['owner','front-desk'],{staffRight:'booking'}),
   'course.makeup.book':defineCommand(bookCourseMakeup,['owner','member','front-desk'],{member:{staff:'course.makeup.book',right:'booking'},staffRight:'booking'}),
   'staff.access.grant':defineCommand(grantStaffAccess,['owner']),
   'retention.history.preview':defineCommand(previewRetentionHistory,['owner']),
@@ -390,7 +391,8 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   }
   if (!spec) throw new DomainError('unknown_command',404);
   const delegatedRight = delegatedCommandRight(name), commonAccess = staffAccess(tx.state,tx.who);
-  const delegatedStaff = !!delegatedRight && !!commonAccess && who.role !== 'member';
+  const delegatedStaff = !!delegatedRight && !!commonAccess && who.role !== 'member'
+    && (name!=='booking.offer.accept' || who.role!=='instructor');
   if (delegatedStaff) authorizeStaffCommand(tx,name,input,delegatedRight!);
   if (who.role === 'front-desk' && !delegatedStaff) { insist(spec.roles.includes('front-desk'),'member_record_right_required',403);if (!name.startsWith('retail.') && !name.startsWith('attendance.')) requireMemberRecord(tx.state,tx.who,input.personId); }
   insist(who.role !== 'finance' && (who.role !== 'manager' || name === 'clock.approve' || delegatedStaff || (!!commonAccess?.enabled && (name.startsWith('appointment.') || spec.roles.includes('front-desk')))),'owner_required',403);
@@ -521,7 +523,7 @@ async function snapshotFor(state: State, who: Actor, connection?: {connection_id
   // MEM-002: a guardian reaches the participants they book and sign for, and nothing else of the household.
   const wards = who.role === 'member' ? wardsOf(state,who.personId) : new Set<string>();
   // The cancellation effect is shown to the member and to staff, never to an instructor.
-  const bookings = list(state,'booking').filter(b=>who.role !== 'agent' || !classOf.get(b.classId)?.privatePersonId).filter(b => owner || b.personId === who.personId || wards.has(b.personId) || (who.role === 'instructor' && assigned.has(b.classId)))
+  const bookings = list(state,'booking').filter(b=>who.role !== 'agent' || !classOf.get(b.classId)?.privatePersonId).filter(b => owner || b.personId === who.personId || wards.has(b.personId) && !courseMakeupEnrollment(state,b) || (who.role === 'instructor' && assigned.has(b.classId)))
     .map(b => b.status !== 'cancelled' && (owner || b.personId === who.personId || wards.has(b.personId)) && classOf.get(b.classId)?.start > at ? {...b,cancelEffect:cancellationEffect(b,classOf.get(b.classId)!,at)} : b)
     .map(b => b.moveFromBookingId && b.status === 'offered' ? {...b,moveEffect:state.records.get(b.moveFromBookingId)?.data.status === 'booked' ? cancellationEffect(state.records.get(b.moveFromBookingId)!.data,classOf.get(state.records.get(b.moveFromBookingId)!.data.classId)!,at) : null} : b)
     .map(b => b.status !== 'booked' ? b : {...b,checkinOpen:inWindow(state,classOf.get(b.classId)!),...(who.role === 'owner' || who.role === 'instructor' ? {alerts:checkinAlerts(state,b,who)} : {})});

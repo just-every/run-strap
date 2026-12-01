@@ -5,7 +5,7 @@ import type { Transaction } from './store';
 import { debtorOf } from './households';
 import { hasStaffRight, requireStaffRight } from './staff-rights';
 import { locationById } from './locations';
-import { putNotice } from './notices';
+import { putNotice, whenText } from './notices';
 import { authorizeMakeup, canManageMakeup, makeupNotice } from './makeup-authority';
 import { absencePolicy, absenceTiming, courseMakeupView, issueMakeupCredit } from './makeups';
 import { staffChannel } from './staff-actions';
@@ -188,9 +188,15 @@ function courseAbsenceTerms(tx: Transaction,source: ReturnType<typeof courseAbse
 
 export function previewCourseAbsence(tx: Transaction,input: Record<string,unknown>) {
   const source=courseAbsenceSource(tx,input), {e,c,session}=source;
+  const requestId=text(input.requestId,'requestId',100), reason=text(input.reason,'reason',500), channel=tx.who.role==='member'?'member':staffChannel(input);
+  const prior=list(tx.state,'absencePreview').find(p=>p.courseEnrollmentId && p.actorId===tx.who.id && p.requestId===requestId);
+  if (prior) {
+    insist(prior.courseEnrollmentId===e.id && prior.sessionId===session.id && prior.reason===reason && prior.channel===channel,'absence_request_changed',409);
+    return prior;
+  }
   const {policy,cutoff,expiresAt}=courseAbsenceTerms(tx,source);
   const preview={id:id(),key:id(),actorId:tx.who.id,personId:e.personId,courseId:c.id,courseEnrollmentId:e.id,sessionId:session.id,
-    reason:text(input.reason,'reason',500),requestId:text(input.requestId,'requestId',100),channel:tx.who.role==='member'?'member':staffChannel(input),
+    reason,requestId,channel,
     policyRevision:policy.revision,creditExpiresAt:expiresAt,expiresAt:new Date(Math.min(Date.now()+900000,Date.parse(cutoff))).toISOString(),status:'preview',createdAt:now()};
   tx.put('absencePreview',preview);
   return preview;
@@ -217,24 +223,45 @@ export function reportCourseAbsence(tx: Transaction,input: Record<string,unknown
   issueMakeupCredit(tx,absence,expiresAt);
   tx.put('courseEnrollment',{...e,attendance:[...e.attendance,{sessionId:session.id,outcome:'absent',absenceId:absence.id,actorId:tx.who.id,at}]});
   tx.put('absencePreview',{...preview,status:'reported',absenceId:absence.id});
-  makeupNotice(tx,e.personId,{id:`absence:${absence.id}`,subject:'Course absence recorded',body:`Your absence for ${c.name} on ${session.start} is recorded. Tuition stays as agreed. One makeup credit expires ${expiresAt}.`});
+  makeupNotice(tx,e.personId,{id:`absence:${absence.id}`,subject:'Course absence recorded',
+    body:`Your absence for ${c.name} on ${whenText(tx.state,session.start,c.timeZone)} is recorded. Tuition stays as agreed. One makeup credit expires ${whenText(tx.state,expiresAt,c.timeZone)}.`});
   return absence;
 }
 
+export function restoreCourseAbsence(tx: Transaction,input: Record<string,unknown>) {
+  requireStaffRight(tx.state,tx.who,'booking');
+  const {e,c,session}=courseAbsenceSource(tx,input);
+  text(input.requestId,'requestId',100);
+  const reason=text(input.reason,'restore_reason',500), absence=list(tx.state,'absence').find(a=>a.courseEnrollmentId===e.id && a.sessionId===session.id);
+  const original=e.attendance.find((a: RecordData)=>a.sessionId===session.id);
+  insist(e.status==='enrolled' && session.start>now() && absence && original?.absenceId===absence.id && !absence.restoredAt,'cancellation_not_restorable',409);
+  const credit=record(tx.state,absence.creditId,'makeupCredit');
+  insist(!credit.bookingId && !credit.reservedAt && !credit.voidedAt,'makeup_credit_used',409);
+  tx.future(session.start);
+  const at=now(), restored={...absence,restoredAt:at,restoredBy:tx.who.id,restoreReason:reason};
+  tx.put('absence',restored);
+  tx.put('makeupCredit',{...credit,voidedAt:at,voidedBy:tx.who.id,voidReason:reason});
+  tx.put('courseEnrollment',{...e,attendance:e.attendance.filter((a: RecordData)=>a.sessionId!==session.id)});
+  makeupNotice(tx,e.personId,{id:`absence-restored:${absence.id}`,subject:'Course absence restored',
+    body:`Your original session for ${c.name} on ${whenText(tx.state,session.start,c.timeZone)} is available to attend. Its unused makeup credit was voided.`});
+  return restored;
+}
+
 function courseAbsenceSnapshot(s: State,who: Actor) {
+  const absences=list(s,'absence'), previews=list(s,'absencePreview').filter(p=>p.actorId===who.id && p.status==='preview' && p.expiresAt>now());
   const sources=list(s,'courseEnrollment').filter(e=>courseAbsenceAllowed(s,who,e));
   return sources.flatMap(e=>{
     const c=record(s,e.courseId,'course'), participant=s.people.find(p=>p.id===e.personId)!;
-    const absences=list(s,'absence').filter(a=>a.courseEnrollmentId===e.id);
-    const previews=list(s,'absencePreview').filter(p=>p.courseEnrollmentId===e.id && p.actorId===who.id && p.status==='preview' && p.expiresAt>now());
     return c.sessions.flatMap((session: RecordData)=>{
-      const absence=absences.find(a=>a.sessionId===session.id);
+      const absence=absences.find(a=>a.courseEnrollmentId===e.id && a.sessionId===session.id);
       const terms=courseAbsenceEligibility(s,e,c,session);
       const canReport=!absence && !!terms && !terms.capped && terms.cutoff>now();
-      const preview=canReport ? previews.find(p=>p.sessionId===session.id && p.policyRevision===terms.policy.revision) : null;
+      const preview=canReport ? previews.findLast(p=>p.courseEnrollmentId===e.id && p.sessionId===session.id && p.policyRevision===terms.policy.revision) : null;
       if (!absence && !canReport) return [];
+      const makeup=absence && courseMakeupView(s,who,absence);
       return [{enrollmentId:e.id,sessionId:session.id,courseName:c.name,timeZone:c.timeZone,start:session.start,participantName:participant.name,
-        canReport,preview,absence:absence && {id:absence.id,restoredAt:absence.restoredAt},makeup:absence && courseMakeupView(s,who,absence)}];
+        canReport,preview,absence:absence && {id:absence.id,restoredAt:absence.restoredAt},makeup,
+        canRestore:who.role!=='member' && e.status==='enrolled' && session.start>now() && !!makeup && makeup.canVoid}];
     });
   });
 }

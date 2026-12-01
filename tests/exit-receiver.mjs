@@ -17,7 +17,7 @@ function parseCsv(text) {
   return rows
 }
 
-export function reconstructExit(bundle, expectedCsvs, tax, sharedCourse) {
+export function reconstructExit(bundle, expectedCsvs, tax, sharedCourse, courseMakeup) {
   const receiver = new DatabaseSync(':memory:')
   try {
     for (const table of bundle.manifest.schema) {
@@ -45,11 +45,16 @@ export function reconstructExit(bundle, expectedCsvs, tax, sharedCourse) {
     assert.deepEqual(courseRows.filter(record=>bundle.tables.st_records.find(row=>row.id===record.id).kind==='charge').map(record=>record.amountCents).sort((a,b)=>a-b),[-3000,4000],'shared course keeps original tuition and withdrawal credit');
     assert.deepEqual(courseRows.filter(record=>bundle.tables.st_records.find(row=>row.id===record.id).kind==='payment').map(record=>record.amountCents),[1000],'shared course keeps the received deposit');
     assert.deepEqual(byId.get(sharedCourse.id),sharedCourse,'the independent receiver reconstructs exact shared course evidence');
-    const originalRecords=records.filter(record=>record.courseEnrollmentId!==sharedCourse.id && (!tax || record.personId!==tax.seed.member.id && record.packId!==tax.seed.serviceCharge.packId));
+    const makeupRows=bundle.tables.st_records.filter(row=>JSON.parse(row.data).courseEnrollmentId===courseMakeup.source.id);
+    assert.deepEqual(makeupRows.filter(row=>row.kind==='charge').map(row=>JSON.parse(row.data).amountCents),[3000]);
+    assert.deepEqual(makeupRows.filter(row=>row.kind==='payment').map(row=>JSON.parse(row.data).amountCents),[1000]);
+    assert.deepEqual(makeupRows.filter(row=>row.kind==='makeupCredit').map(row=>row.id),[courseMakeup.absence.creditId]);
+    const originalRecords=records.filter(record=>record.courseEnrollmentId!==sharedCourse.id && record.courseEnrollmentId!==courseMakeup.source.id
+      && (!tax || record.personId!==tax.seed.member.id && record.packId!==tax.seed.serviceCharge.packId));
     const allMoney=kind=>records.filter(record=>bundle.tables.st_records.find(row=>row.id===record.id).kind===kind).reduce((sum,record)=>sum+record.amountCents,0);
     if(tax) {
-      assert.equal(allMoney('charge'),20100,'original balances plus the independent 5200-cent net taxed-sale and 1000-cent shared course fixtures reconstruct');
-      assert.equal(allMoney('payment'),8200,'original receipts plus the independent 2200-cent net retail and tax tenders and 1000-cent course deposit reconstruct');
+      assert.equal(allMoney('charge'),23100,'original charges plus net taxed-sale and course tuition reconstruct');
+      assert.equal(allMoney('payment'),9200,'original receipts plus net retail and tax tenders and both course deposits reconstruct');
       assert.equal(records.filter(record=>bundle.tables.st_records.find(row=>row.id===record.id).kind==='packCreditEvent').reduce((sum,record)=>sum+record.credits,0),6,'all original credits plus the separately purchased class remain');
       assert.equal(records.filter(record=>bundle.tables.st_records.find(row=>row.id===record.id).kind==='pack').reduce((sum,record)=>sum+record.remaining,0),6,'all reconstructed pack balances equal the complete credit ledger');
     }

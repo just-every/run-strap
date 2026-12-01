@@ -1,7 +1,7 @@
 import { requireClassRight, staffIdentity } from './staff-command-access';
 import { debtorOf } from './households';
-import { assertMakeupTarget, reserveMakeupCredit, restoreAbsence } from './makeups';
-import { canManageMakeup, authorizeMakeup } from './makeup-authority';
+import { assertMakeupTarget, authorizeMakeupAllocation, courseMakeupEnrollment, reserveMakeupCredit, restoreAbsence } from './makeups';
+import { canManageMakeup } from './makeup-authority';
 import { assertGuestTarget, guestLedger, restoreGuest } from './guest-bookings';
 import { canManageGuest } from './guest-consent';
 import { humanOwner, id, insist, integer, list, now, person, record, text, type RecordData } from './types';
@@ -69,7 +69,7 @@ export function moveBooking(tx: Transaction, input: Record<string,unknown>) {
     if (prior) {
       insist(prior.action === 'move' || prior.action === 'waitlist','booking_request_changed',409); insist(prior.requestBasis === basis,'booking_request_changed',409);
       const booked = record(tx.state,prior.after.id,'booking');
-      if (booked.makeupCreditId) authorizeMakeup(tx,booked.personId);
+      if (booked.makeupCreditId) authorizeMakeupAllocation(tx,booked);
       else insist(tx.who.personId === booked.personId || (booked.guestPackId && canManageGuest(tx.state,tx.who,booked)),'forbidden',403);
       return prior.after;
     }
@@ -79,7 +79,7 @@ export function moveBooking(tx: Transaction, input: Record<string,unknown>) {
 function performMove(tx: Transaction, input: Record<string,unknown>, heldOffer = false) {
   const staff = staffIdentity(tx.state,tx.who) && tx.who.role !== 'instructor';
   const booking = record(tx.state,input.id,'booking'), source = futureClass(tx,booking.classId), entry = futureClass(tx,input.classId);
-  if (booking.makeupCreditId) authorizeMakeup(tx,booking.personId);
+  if (booking.makeupCreditId) authorizeMakeupAllocation(tx,booking);
   insist(booking.status === 'booked' && !booking.attendance && !booking.checkedInAt,'unstarted_confirmed_booking_required',409);
   insist(source.id !== entry.id,'different_class_required');
   if (staff) { requireClassRight(tx,'booking',booking.personId,source); requireClassRight(tx,'booking',booking.personId,entry); staffReason(tx,input); actionChannel(input); }
@@ -109,6 +109,7 @@ function performMove(tx: Transaction, input: Record<string,unknown>, heldOffer =
 export function restoreBooking(tx: Transaction, input: Record<string,unknown>) {
   const booking = record(tx.state,input.id,'booking'), entry = futureClass(tx,booking.classId);
   requireClassRight(tx,'booking',booking.personId,entry);
+  if (courseMakeupEnrollment(tx.state,booking)) authorizeMakeupAllocation(tx,booking);
   if (booking.status === 'cancelled' && booking.cancellation === 'absence') {
     const to = target(tx,booking,entry,input,false); insist(!to.full || to.override,'class_full',409);
     return restoreAbsence(tx,booking,entry,to,input);
