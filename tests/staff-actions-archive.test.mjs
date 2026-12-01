@@ -17,6 +17,8 @@ async function archive(root,args) {
   await exec(process.execPath,[resolve('node_modules/@runeditrun/rer/global/rer.mjs'),...args,'--no-queue'],{cwd:root,env,maxBuffer:2e6})
 }
 const setup=async(h,cookie)=>assert.equal((await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})).status,303)
+const exportedInvitations = portable => portable.tables.st_records.filter(r=>r.kind==='substitutionInvitation')
+  .map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
 
 test('Client appointment acceptance, linked external deposit and original funding survive native restore while old sessions and capture replay have no authority',{timeout:240_000},async()=>{
   await (await import('./client-appointments-archive.mjs')).clientAppointmentArchive({checkout,archive,exec});
@@ -66,6 +68,8 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const substitute=await h.person('Noor','instructor')
     await h.cmd('substitution.qualification.save',{instructorId:substitute.id,service:visit.service,qualified:true,requestId:'archive-qualification'})
     const cover=await h.cmd('substitution.request',{classId:visit.id,reason:'Coverage for a workshop',requestId:'archive-coverage'},coach.cookie)
+    const invitation=await h.cmd('substitution.invite',{requestId:cover.id,instructorId:substitute.id,invitationKey:'archive-invitation'})
+    await h.cmd('substitution.respond',{id:invitation.id,response:'accept'},substitute.cookie)
     const substitution=await h.cmd('substitution.prepare',{requestId:cover.id,instructorId:substitute.id})
     const approvedSubstitution=await h.cmd('substitution.approve',{id:substitution.id,impact:substitution.impact.key})
     const originalSubstitutions=(await h.state()).substitutions
@@ -88,6 +92,8 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     await h.cmd('mail.templates.save',{prefix:'Brooklyn Studio booking',suffix:'Please contact the studio for help.',requestId:'archive-message-template'})
     const messagePreference=await h.cmd('mail.preference.save',{optedOut:true,requestId:'archive-message-optout'},member.cookie)
     const messagePortable=(await h.send('/api/strap/exit.json',undefined,h.owner)).value
+    const originalInvitations=exportedInvitations(messagePortable)
+    assert.deepEqual(originalInvitations.map(i=>[i.id,i.response,i.status]),[[invitation.id,'accept','approved']])
     const originalMessageRecords=messagePortable.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
     const identity={auth:h.auth,owner:h.owner};await h.close();h=null
     await archive(source,['export','--output',file]);await archive(restored,['import','--input',file,'--yes'])
@@ -113,7 +119,7 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const receiptCount=before.payments.length
     await h.cmd('fee.collect',{id:receipt.id,reference:'ARCHIVE-FEE-RECEIPT',reason:'Courtesy fee waiver',requestId:'archive-fee-collect'},owner)
     assert.equal((await h.state(owner)).payments.length,receiptCount,'ATT-002 replay after restore records no second receipt')
-    assert.deepEqual(before.substitutions,originalSubstitutions,'SCHED-004 qualifications, requests and exact approved preview survive native restore')
+    assert.deepEqual(before.substitutions,originalSubstitutions,'SCHED-004 qualifications, invitations, responses and the exact approved preview survive native restore')
     assert.deepEqual(before.classes.find(c=>c.id===visit.id),originalAssignment,'SCHED-004 roster assignment, pay provenance and history survive native restore')
     assert.deepEqual(before.pipeline.leads,originalPipeline.leads,'LEAD-002 linked lead, assignment, stage and next action survive native restore')
     assert.deepEqual(before.pipeline.events,originalPipeline.events,'LEAD-002 conversation and stage provenance survive native restore')
@@ -124,7 +130,9 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     assert.deepEqual(before.teachingPay.rows,originalPay.rows,'STAFF-002 pay sources, arithmetic and adjustment history survive native restore')
     assert.equal(before.teachingPay.rows[0].adjustments[0].id,payAdjustment.id)
     assert.deepEqual((await h.state(memberCookie)).messagePreference,messagePreference,'MSG-002 member opt-out and source survive native restore')
-    const restoredMessageRecords=(await h.send('/api/strap/exit.json',undefined,owner)).value.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
+    const restoredPortable=(await h.send('/api/strap/exit.json',undefined,owner)).value
+    assert.deepEqual(exportedInvitations(restoredPortable),originalInvitations,'SCHED-004 native restore retains every exported invitation field, including response provenance and replay identity')
+    const restoredMessageRecords=restoredPortable.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
     assert.deepEqual(restoredMessageRecords,originalMessageRecords,'MSG-002 templates and immutable member/owner choice provenance survive native restore')
     assert.equal(before.waiverLaunches.length,1);assert.equal(before.staffActions.filter(a=>a.command==='waiver.launch').length,1)
     assert.equal((await h.db.prepare('SELECT count(*) AS n FROM st_waiver_launch_dispatches').first()).n,0,'restore has no dispatch authority')

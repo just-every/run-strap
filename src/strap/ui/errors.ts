@@ -11,6 +11,8 @@ const messages: Record<string,string> = {
   forbidden: 'You cannot change another member’s booking. Open your own booking, or ask the studio for help.',
   owner_required: 'Only the studio owner can make this change. Ask the owner for help.',
   instructor_required: 'Only the instructor assigned to this class can check attendance. Ask the assigned instructor or studio owner.',
+  substitution_cannot_invite_self: 'Use the direct approval preview to assign coverage to yourself.',
+  substitution_invitation_unavailable: 'Your qualifications or schedule have changed since this invitation was sent. Contact the studio owner if you need help.',
   already_checked_in: 'This member is already checked in. Their attendance has been recorded.',
   already_cancelled: 'This booking is already cancelled. Check Classes for its current status.',
   eligible_credit_required: 'You need an available, unexpired credit for this class. Check My packs or ask the studio for a suitable pack.',

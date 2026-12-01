@@ -51,7 +51,7 @@ import { processClassReminders, saveReminderRule, completeReminderTask } from '.
 import { messagePreference, messageTemplates, saveMessagePreference, saveMessageTemplates, launchMessagePreference } from './message-settings';
 import { demandEvidence, demandAvailability, prepareRecommendation, approveRecommendation, recommendationReview } from './demand';
 import { collectFee, waiveFee, fees } from './fees';
-import { saveQualification, requestSubstitution, prepareSubstitution, approveSubstitution, substitutionSnapshot } from './substitutions';
+import { saveQualification, requestSubstitution, inviteSubstitute, respondToSubstitution, prepareSubstitution, approveSubstitution, substitutionSnapshot } from './substitutions';
 import { requestPlanChange, preparePlanChange, acceptPlanChange, applyDuePlanChanges, planChangeSnapshot } from './plan-changes';
 import { createLead, updateLead, appendLeadNote, leadSnapshot, saveSuccessRule, prepareSuccess, confirmSuccess, prepareRecoveryOffer, sendRecoveryOffer, saveRecoveryRule, processRecovery, completeRecovery, prepareEmptyPlaces, approveEmptyPlaces, acceptEmptyPlace, declineEmptyPlace, settleEmptyPlace, emptyPlaceSnapshot, saveNurtureSequence, pauseNurtureSequence, reviewNurture, purchaseNurture, suppressNurture, nurtureSnapshot, recordReferral, prepareWinback, approveWinback, purchaseWinback, reviewReferralReward, suppressWinback, winbackSnapshot } from './leads';
 import { captureDeskInquiry, reviewInquiry } from './leads';
@@ -240,6 +240,8 @@ export const handlers = {
   'recommendation.approve':defineCommand(approveRecommendation,['owner']),
   'substitution.qualification.save':defineCommand(saveQualification,['owner']),
   'substitution.request':defineCommand(requestSubstitution,['owner','instructor']),
+  'substitution.invite':defineCommand(inviteSubstitute,['owner']),
+  'substitution.respond':defineCommand(respondToSubstitution,['instructor'],{denial:'substitution_invitee_required'}),
   'substitution.prepare':defineCommand(prepareSubstitution,['owner']),
   'substitution.approve':defineCommand(approveSubstitution,['owner']),
   'attendance.availability.save':defineCommand(saveAttendanceAvailability,['member'],{member:{staff:'attendance.availability.launch',right:'member-record',ownStep:true}}),
@@ -424,7 +426,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }
   if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : replay;
   const before = staff ? staffBefore(tx,name,input) : null, priorIds = new Set([...list(tx.state,'bookingAction'),...list(tx.state,'profileChange')].map(a => a.id));
-  const privatePreparation = name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || name.startsWith('lead.capture.') || name==='lead.empty.decline' || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
+  const privatePreparation = name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || name.startsWith('lead.capture.') || name==='lead.empty.decline' || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview','substitution.invite','substitution.respond'].includes(name);
   // Private preparations and reviews must not execute unrelated due billing, notices or entitlements.
   if (!privatePreparation && !name.startsWith('appointment.')) {
     applyDueCancellations(tx); applyDueFreezes(tx); await deliverRenewalDisclosures(tx); if(!['plan.recurring.stop','plan.cancellation.stop','plan.cancellation.statutory'].includes(name)) await applyDueRecurringInvoices(tx); applyDuePlanChanges(tx);
