@@ -16,6 +16,8 @@ Hosted installation preparation refreshes the recorded copies through the editio
 
 Keep a Git branch for your installation. Record the upstream tag or exact commit it started from. Put source customizations in small commits and configure locations, booking policies and staff access through the app. Branding starts in `src/branding.json`; the installed theme also reads `public/rer-theme.css` and `public/fonts/fonts.css`. Use setup answers for the name and colour when they cover your needs. Save the committed source revision and a private native data archive together. [Harbour & Vine worked example](../examples/harbour-and-vine/README.md), [backup and restore](backup-and-restore.md).
 
+Use `src/strap/presentation.json` for installation-specific wording and time zone choices. Set `lobbyPurpose` to the signed-out Lobby sentence with `{deployment}` where the installation name belongs. Set `memberScheduleTitle` and `memberScheduleIntro` for the heading and introduction on the member's schedule. Add IANA names to `timeZones` to offer more choices in Studio and Locations. Existing saved zones still appear on their forms. Omit any of these settings to use the seed defaults. Setup updates `src/branding.json`, so keep the presentation settings in their own file.
+
 ### Rehearse the release first
 
 Stop the local server and export from the current installation. Use a separate checkout and [restore the archive at the old adapted commit](backup-and-restore.md#restore). This gives the rehearsal its own data. Stop the rehearsal server before changing revisions.

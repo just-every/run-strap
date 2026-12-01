@@ -1,6 +1,6 @@
 // STUDIO-002: the studio's locations. The first is the one Studio settings edits; each added location has its
 // own name, address, US phone, time zone and weekly hours, and every class there is entered and shown on its clock.
-import { usZones, zoneName } from '../zone'
+import { timeZoneChoices, zoneName } from '../zone'
 import { phoneText } from './profile'
 import { body, cell, emptyLine, field, form, h, hidden, panel, person, rows, select, table } from './shared'
 import { packName } from './facts'
@@ -12,7 +12,7 @@ export const addressText = (a: any) => a ? [a.line1, a.line2, `${a.city}, ${a.re
 function fields(l: any = {}) {
   const address = l.address ?? {}, hours = l.businessHours ?? []
   return field('name', 'Location name', l.name ?? '', 'text', 'required maxlength="80" autocomplete="off" placeholder="Santa Monica"')
-    + select('timeZone', 'Time zone', [['', 'Choose the location’s time zone'], ...usZones], l.timeZone ?? '')
+    + select('timeZone', 'Time zone', [['', 'Choose the location’s time zone'], ...timeZoneChoices(l.timeZone)], l.timeZone ?? '')
     + field('phone', 'Phone (US number)', phoneText(l.phone), 'tel', 'autocomplete="tel" maxlength="20" placeholder="(310) 555-0100"', 'A 10-digit US number; a leading +1 is assumed')
     + hidden('profile', 'true')
     + '<fieldset><legend>US address</legend>'

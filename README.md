@@ -92,7 +92,7 @@ Stop local development before deploying: it owns the local state while it runs. 
 
 ## Develop
 
-Package mode pins `@runeditrun/rer@0.2.80`. The committed Base foundation was `c7cb0613120074c5ffca63f610533802afbda6bd`. [Source adaptation](docs/SOURCES.md), [operations](RUN-LOCALLY.md), [agent guide](AGENTS.md).
+Package mode takes the exact `@runeditrun/rer` pin from `package.json`. The committed Base foundation was `c7cb0613120074c5ffca63f610533802afbda6bd`. [Source adaptation](docs/SOURCES.md), [operations](RUN-LOCALLY.md), [agent guide](AGENTS.md).
 
 Install Playwright's Chromium with `pnpm exec playwright install chromium` before running browser tests or the full verify plan.
 

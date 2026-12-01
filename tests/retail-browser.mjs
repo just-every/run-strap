@@ -84,7 +84,7 @@ async function screens(h, name, act, cookie = h.owner) {
     await browser.close();
   }
 }
-export async function retailBrowser(h, { large }) {
+export async function retailBrowser(h, { large, small }) {
   await screens(h, "SALE-003", async (page, width) => {
     await page.getByLabel("Find barcode", { exact: true }).fill(large.barcode);
     await page
@@ -93,6 +93,14 @@ export async function retailBrowser(h, { large }) {
     assert.ok(
       await page.getByRole("cell", { name: large.sku, exact: true }).count(),
     );
+    await page.getByLabel("Find barcode", { exact: true }).fill("");
+    await page.getByLabel("Find category", { exact: true }).fill("APPAR");
+    await page.getByRole("button", { name: "Find stock", exact: true }).click();
+    const categoryRows = page.getByRole("row").filter({
+      has: page.getByRole("cell", { name: "Apparel", exact: true }),
+    });
+    assert.ok(await categoryRows.count());
+    assert.equal(await page.getByRole("cell", { name: small.sku, exact: true }).count(), 0);
     const receive = page.locator("details").filter({
       has: page
         .locator("summary")

@@ -48,10 +48,10 @@ Their access ends on their next request, and their bookings and payment history 
 ## Give a staff member limited access
 
 Create a separate active identity in **People**. Use **Member** for front desk, manager or finance, or **Instructor**
-for a teaching identity. Invite the person from their card. In **Security → Staff rights**, select their identity and
+for a teaching identity. In **Security → Staff rights**, select their identity and
 role, then explicitly select the rights, affected members and locations. The form uses the same selection of members
 and locations for each checked right. Saving replaces the previous selection. Read back the saved scopes in this panel
-and keep the person's sign-in and second factor separate from yours.
+then invite the person from their card. Keep the person's sign-in and second factor separate from yours.
 
 For a shop assistant who records sales at one location, select **front desk** and **sale**, check that location and
 the customers they serve, and leave the other rights unchecked. Ask them to sign in, enroll or verify a second factor,

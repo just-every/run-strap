@@ -1,5 +1,6 @@
 // A studio's wall clock. Instants are stored in UTC; people read and enter
 // them in the studio's IANA time zone, the US way ("Tue, Oct 20 · 6:00 am").
+import { presentation } from './presentation'
 
 const parts = (at: Date, timeZone: string) => {
   const out: Record<string, number> = {}
@@ -43,7 +44,7 @@ export const isZone = (value: unknown): value is string => {
 }
 
 /** The US zones a studio chooses from, with the names owners know them by. */
-export const usZones: [string, string][] = [
+const usZones: [string, string][] = [
   ['America/New_York', 'Eastern (New York)'],
   ['America/Chicago', 'Central (Chicago, Nashville)'],
   ['America/Denver', 'Mountain (Denver)'],
@@ -52,6 +53,15 @@ export const usZones: [string, string][] = [
   ['America/Anchorage', 'Alaska (Anchorage)'],
   ['Pacific/Honolulu', 'Hawaii (Honolulu)'],
 ]
+
+/** Preserve a saved zone even if the current installation profile no longer lists it. */
+export function timeZoneChoices(saved: unknown): [string, string][] {
+  const choices = new Map(usZones)
+  for (const zone of [...(presentation.timeZones ?? []), saved]) {
+    if (isZone(zone) && !choices.has(zone)) choices.set(zone, zoneName(zone))
+  }
+  return [...choices]
+}
 
 /** "Central time" for America/Chicago; other zones by their IANA name. */
 export const zoneName = (zone: string) => { const known = usZones.find(([id]) => id === zone)?.[1]; return known ? `${known.split(' ')[0].replace(',', '')} time` : zone.replace(/_/g, ' ') }

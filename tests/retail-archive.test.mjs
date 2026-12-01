@@ -73,9 +73,14 @@ test(
       h = await harness({ root: source });
       await h.confirmSetup(h.owner);
       await h.cmd("studio.save", {
-        location: "Brooklyn",
-        timeZone: "America/New_York",
+        location: "Fitzroy",
+        timeZone: "Australia/Melbourne",
       });
+      const carlton = await h.cmd("location.save", {
+        name: "Carlton",
+        timeZone: "Australia/Melbourne",
+      });
+      const bookingRule = await h.cmd("bookingRule.save", { closesMinutesBefore: 90 });
       const member = await h.person("Shopper"),
         supplier = await h.cmd("retail.supplier.add", {
           name: "Apparel",
@@ -159,6 +164,23 @@ test(
           requestId: "gift-sale",
         },
         giftSale = await h.cmd("retail.sell", giftInput, desk);
+      await h.cmd("staff.access.grant", {
+        personId: deskPerson.id,
+        role: "front-desk",
+        enabled: true,
+        rights: { sale: { enabled: true, scopes: [
+          { memberIds: [member.id], locationIds: ["studio"], doors: ["all"] },
+        ] } },
+      });
+      for (const locationId of ["studio", carlton.id]) {
+        await h.cmd("retail.receive", {
+          skuId: sku.id,
+          locationId,
+          quantity: 2,
+          reference: "archive-restock-" + locationId,
+          requestId: "archive-restock-" + locationId,
+        });
+      }
       const coach = await h.person("ClockStaff", "instructor");
       const shift = await h.cmd(
           "clock.in",
@@ -194,6 +216,7 @@ test(
       const before = (await h.send("/api/strap/retail", undefined, h.owner))
           .value,
         auth = h.auth;
+      const beforeState = await h.state();
       await h.close();
       h = null;
       await archive(source, ["export", "--output", file]);
@@ -205,11 +228,20 @@ test(
       const after = (await h.send("/api/strap/retail", undefined, owner)).value;
       assert.deepEqual(after, before);
       assert.equal(after.skus.find(row => row.id === sku.id).category, "Apparel");
+      const afterState = await h.state(owner);
+      for (const key of ["studio", "locations", "bookingRules", "staffAccessGrants"]) {
+        assert.deepEqual(afterState[key], beforeState[key], key);
+      }
+      assert.deepEqual(afterState.locations.map(({ name, timeZone }) => [name, timeZone]), [
+        ["Fitzroy", "Australia/Melbourne"],
+        ["Carlton", "Australia/Melbourne"],
+      ]);
+      assert.ok(afterState.bookingRules.some(rule => rule.id === bookingRule.id && rule.closesMinutesBefore === 90));
       assert.deepEqual(await h.cmd("retail.sell", input, owner), sale);
       const replay = (await h.send("/api/strap/retail", undefined, owner))
         .value;
       assert.equal(replay.sales.length, 2);
-      assert.equal(replay.movements.length, 3);
+      assert.equal(replay.movements.length, 5);
       assert.equal(replay.sessions[0].expectedCents, 17000);
       assert.equal(replay.sessions[0].countedCents, 17000);
       assert.equal(replay.gifts.liabilityCents, 8500);
@@ -221,6 +253,21 @@ test(
       assert.equal(deskView.retailPermissions.refund, false);
       assert.equal((await h.send("/api/strap/exit.json", undefined, restoredDesk)).status, 403);
       assert.deepEqual(await h.cmd("retail.sell", giftInput, restoredDesk), giftSale);
+      const restoredSaleInput = {
+        skuId: sku.id,
+        personId: member.id,
+        quantity: 1,
+        expectedCents: 2000,
+        tender: "external",
+        reference: "after-restore",
+        requestId: "after-restore",
+      };
+      const version = (await h.state(owner)).version;
+      await h.cmd("retail.sell", { ...restoredSaleInput, locationId: carlton.id }, restoredDesk, 403);
+      await h.cmd("retail.return", { saleId: giftSale.id, quantity: 1, restock: true, reason: "Customer return", requestId: "refund-denied" }, restoredDesk, 403);
+      assert.equal((await h.state(owner)).version, version);
+      const restoredSale = await h.cmd("retail.sell", { ...restoredSaleInput, locationId: "studio" }, restoredDesk);
+      assert.equal(restoredSale.locationId, "studio");
       const restoredManager=await h.signIn(manager.email);
       await h.enroll(restoredManager);
       assert.deepEqual(

@@ -81,6 +81,10 @@ test('STUDIO-001/002: a New York studio and a Los Angeles location keep their ow
   await refused(h, 'location.save', { name: 'Austin', timeZone: 'America/Chicago', phone: '555-0100' }, h.owner, 400, 'invalid_phone')
   await refused(h, 'location.save', { name: 'Austin', timeZone: 'America/Chicago', address: { ...santaMonica, region: 'XX' } }, h.owner, 400, 'invalid_address_region')
   const chicago = await h.cmd('location.save', { name: 'Chicago', timeZone: 'America/Chicago' })
+  const melbourne = await h.cmd('location.save', { name: 'Melbourne', timeZone: 'Australia/Melbourne' })
+  const studioPage = await page(h, '/app/studio', h.owner)
+  const melbourneSettings = studioPage.split(`data-location-id="${melbourne.id}"`)[1].split('</tr>')[0]
+  assert.match(melbourneSettings, /<option value="Australia\/Melbourne" selected>Australia\/Melbourne<\/option>/)
 
   // Plans: Ana is valid at both studios, Ben at Brooklyn only, and a third location is denied.
   const anaPack = await sell(ana, { amountCents: 18900, initiationFeeCents: 2500, eligibleLocations: ['studio', la.id] })

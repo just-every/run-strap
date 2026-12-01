@@ -410,7 +410,7 @@
       "executable": false
     },
     "docs/people.md": {
-      "sha256": "9f6d02c1adc73b3d0bba0c805f96dac76d588eae5d7cdf634dd948bee3ca4fb5",
+      "sha256": "12e09aadcfed981a3aa7b7cb4b1abfd4699d01edef7a70e203a1fd187b22cb1b",
       "executable": false
     },
     "docs/put-strap-online.md": {
@@ -426,7 +426,7 @@
       "executable": false
     },
     "docs/SOURCES.md": {
-      "sha256": "2e9183b3c40b6d9097535b17bc96edf5d4dfd3f1c6ff39eec6e197aea204b3ef",
+      "sha256": "2251a153a619910081a1be018c62c99a857ec698d7e8171e6bc18a7de8316f94",
       "executable": false
     },
     "docs/TAX.md": {
@@ -446,11 +446,15 @@
       "executable": false
     },
     "examples/harbour-and-vine/branding.patch": {
-      "sha256": "7101d86f4a5482c1d29483ca6a321d13d1eb2bb080b90fe8a7991a05b8219d8d",
+      "sha256": "d3f5b1a609202435b251de46dcf6c11a9049563e8fb659ca919b749b08c2f151",
+      "executable": false
+    },
+    "examples/harbour-and-vine/presentation.json": {
+      "sha256": "ea3741e2ebac59b16fcef43b21e803d35f09ebb0bc5f5eb46c9d1f70f3d46684",
       "executable": false
     },
     "examples/harbour-and-vine/README.md": {
-      "sha256": "7ae7d93b89f17735d4859091ba91a2ead6f9fae307fb081e749ddde6f99bcf00",
+      "sha256": "590f1abf09114a63efa7f8747e5a29bbb4d0f42f4d73e6fddf4212f1b7450bed",
       "executable": false
     },
     "HOMEPAGE-VARIANTS.md": {
@@ -918,7 +922,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "55db048153df89623700d0fef6a887e2cca9e527f3170cdba2f4f3bd44cda302",
+      "sha256": "a6b2e13d6b7d5f1aa3787e679a137d625ffe3f7f3016c488e575c986ea6c3c71",
       "executable": false
     },
     "RELEASE.json": {
@@ -1278,7 +1282,7 @@
       "executable": false
     },
     "src/identity.ts": {
-      "sha256": "dcbbf3ff90fe5f70c751c832a8416f2a811896f682804cc160a842872e50a49d",
+      "sha256": "c696d8e371a345d0f605c0caa966d3d1e7e2125a7073c8a25bcfe7ce8dcb19ab",
       "executable": false
     },
     "src/mail.server.d.mts": {
@@ -3717,6 +3721,14 @@
       "sha256": "0218ba0d801a1560cc479261a5299abd96ba62baa846b14e9da43e5883a5bd33",
       "executable": false
     },
+    "src/strap/presentation.json": {
+      "sha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+      "executable": false
+    },
+    "src/strap/presentation.ts": {
+      "sha256": "d5be2d81eaaaf6ab685638a4766da81fa1eb982b2bd302b0910ca6b681a64dc7",
+      "executable": false
+    },
     "src/strap/privacy-access.ts": {
       "sha256": "b88ac840502a281fc3d8067ce52ebb30aceeae08b1860d805adcc170df8b9cda",
       "executable": false
@@ -4018,7 +4030,7 @@
       "executable": false
     },
     "src/strap/ui/locations.ts": {
-      "sha256": "b6f4d41b0fdeeec2a6947e6d190185e76a48edca79208beb5577706b60a5f475",
+      "sha256": "88a65eab713df2e43b17816b070dcb031192a0526bb71db6f916ca687a6d1898",
       "executable": false
     },
     "src/strap/ui/makeups.ts": {
@@ -4034,7 +4046,7 @@
       "executable": false
     },
     "src/strap/ui/member.ts": {
-      "sha256": "05af619fcee6c0f1470a1f6a0a8e8b8ba8fc62266125cc5f6b5cd39d21b50d3a",
+      "sha256": "eb78684ef5516ce13c0a9378689205eadc64cc48957d0f555afe9f84aef96ee6",
       "executable": false
     },
     "src/strap/ui/message-settings.ts": {
@@ -4170,7 +4182,7 @@
       "executable": false
     },
     "src/strap/ui/studio.ts": {
-      "sha256": "906889aebd6d6719fe66b184ee5414964fcd70cc0938b15abf939fa571d97aa5",
+      "sha256": "30e6891614d06e1b5eb9e9c0e340cac3d8e6011df95795d267f77164ebfd8c6a",
       "executable": false
     },
     "src/strap/ui/substitutions.ts": {
@@ -4230,7 +4242,7 @@
       "executable": false
     },
     "src/strap/zone.ts": {
-      "sha256": "b1d0eb94c2a897a230e47cb578b530b722bfd6612b033edbcfcf140ffc9797bc",
+      "sha256": "2c06719aa6b4fd4f57e0664e75223713331bd1df5a23462f92a569a7e5f000d2",
       "executable": false
     },
     "test-budget.json": {
@@ -4550,7 +4562,7 @@
       "executable": false
     },
     "tests/locations.test.mjs": {
-      "sha256": "96e154539194c6919ac1c8e9955eec9211b07fe2d08a347a4f5b832ce2ac9668",
+      "sha256": "97756ae8b0e4e4ab750080544cf1c03845c73811f8c77b090ce2c7b6a5050f2d",
       "executable": false
     },
     "tests/mail-edge.mjs": {
@@ -4726,11 +4738,11 @@
       "executable": false
     },
     "tests/retail-archive.test.mjs": {
-      "sha256": "e836524a80787336d3ddc79d8d3bc027050f87fa727daa0f449d980240b97333",
+      "sha256": "921152cad8dfdee37b6f684924fab603d0c0675171c66f2ff7470b0c11cd2dae",
       "executable": false
     },
     "tests/retail-browser.mjs": {
-      "sha256": "391543d586ca0db2aff1a58f32493b5f8e4515db33517fa1ca46df3109133466",
+      "sha256": "b8d3f332c85039a65d9901d4521d1fa74355e10c60923b9c8352b9c3d98fc3ae",
       "executable": false
     },
     "tests/retail.test.mjs": {
