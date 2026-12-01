@@ -92,6 +92,7 @@ export function inviteSubstitute(tx: Transaction, input: Record<string,unknown>)
     insist(prior.requestId === request.id && prior.instructorId === instructorId,'substitution_invitation_changed',409);
     return prior;
   }
+  insist(instructorId !== tx.who.personId,'substitution_cannot_invite_self',409);
   insist(!record(tx.state,request.classId,'class').privatePersonId,'substitution_invitation_requires_class',409);
   const {before,after} = replacement(tx,request,instructorId);
   const current = currentInvitation(tx.state,request), at = now();

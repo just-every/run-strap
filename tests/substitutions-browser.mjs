@@ -3,7 +3,7 @@ import { mkdir,readFile } from 'node:fs/promises'
 import { join,extname } from 'node:path'
 import { chromium } from '@playwright/test'
 
-export async function substitutionsBrowser(h,{original,cover,member,publish}) {
+export async function substitutionsBrowser(h,{original,cover,ownerInstructor,member,publish}) {
   const browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']})
   await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})
   try {
@@ -46,6 +46,8 @@ export async function substitutionsBrowser(h,{original,cover,member,publish}) {
         await qualification.getByLabel('Studio approval',{exact:true}).selectOption('true')
         await qualification.getByRole('button',{name:'Save studio qualification',exact:true}).click()
         const row=owner.locator(`[data-substitution-request="${request.id}"]`)
+        assert.equal(await row.getByLabel('Available qualified substitute',{exact:true}).locator(`option[value="${ownerInstructor.id}"]`).count(),0)
+        await row.getByLabel('Substitute for direct approval',{exact:true}).locator(`option[value="${ownerInstructor.id}"]`).waitFor({state:'attached'})
         await row.getByLabel('Substitute for direct approval',{exact:true}).selectOption(cover.id)
         await row.getByRole('button',{name:'Preview without invitation',exact:true}).click()
         const directDraft=(await h.state()).substitutions.drafts.find(d=>d.requestId===request.id)

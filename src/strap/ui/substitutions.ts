@@ -25,7 +25,7 @@ export function substitutionsPage(s: any, _notice: any = {}) {
     const choices = candidates.filter((p: any) => p.available && p.qualified);
     const history = data.invitations.filter((i: any) => i.requestId === r.id), current = history.find((i: any) => i.id === r.invitationId);
     const active = current?.current && ['invited','accepted'].includes(current.status);
-    const inviteChoices = choices.filter((p: any) => !active || p.instructorId !== current.instructorId);
+    const inviteChoices = choices.filter((p: any) => p.instructorId !== s.actor.personId && (!active || p.instructorId !== current.instructorId));
     const canPreview = active && current.status === 'accepted' && choices.some((p: any) => p.instructorId === current.instructorId);
     return `<div data-substitution-request="${h(r.id)}"><h3>${h(c?.title ?? r.classTitle)} · ${when(s,c?.start ?? r.classStart)}</h3><p>${h(r.reason)} · ${statusPill(r.status)}</p>`
       + `<p class="meta">Original instructor: ${h(r.originalInstructorName)}. The assignment stays unchanged until approval.</p>`
