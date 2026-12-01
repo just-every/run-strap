@@ -37,6 +37,8 @@ import { load, loadSystem, Transaction } from './domain/store'
 import { operatorAuth, runtimeBindings, type Bindings } from '../auth.server'
 import { reportDownload, nativeReportDownload } from './report-exports'
 import { revenueReport, recurringRevenueSources, renewalInvoiceSources } from './revenue-report'
+import { renewalPackLocations } from './location-scope'
+import { availableChargeReceipts } from './domain/cancellation-value'
 import { financeReport, financeDownload } from './finance-report'
 import { attendanceReport } from './attendance-report'
 import { cancellationsCsv } from './cancellations'
@@ -73,22 +75,22 @@ async function access(env: Bindings) {
   return { operators: operators.map(o => ({ ...o, factors: counts[o.id] ?? 0 })), finance: await financeUsers(env), managers: await managers(env) }
 }
 
-async function state(env: Bindings, who: Actor, report = false): Promise<Record<string, any>> {
+async function state(env: Bindings, who: Actor, report = false, loaded?: Awaited<ReturnType<typeof load>>): Promise<Record<string, any>> {
   const human = ['owner', 'finance', 'manager', 'front-desk', 'member', 'instructor'].includes(who.role)
   const mfa = human ? await mfaView(env, who) : null
   if (who.role === 'front-desk' || !report && who.staffAccess && ['manager','instructor'].includes(who.role)) return {...await snapshot(env.DB,who,env.AUTH_ORIGIN),displayName:(await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{name:string}>())?.name ?? '',mfa};
   if (who.role === 'finance') {
     const operator = await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{ name: string }>()
-    const loaded=await load(env.DB,who)
-    return { ...await financeSnapshot(env.DB, who), payoutAccessAvailable:await payoutAccessAvailable(env,loaded.state,loaded.who), classes: [], displayName: operator?.name ?? '', mfa }
+    loaded ??= await load(env.DB,who)
+    return { ...await financeSnapshot(env.DB, who, loaded), payoutAccessAvailable:await payoutAccessAvailable(env,loaded.state,loaded.who), classes: [], displayName: operator?.name ?? '', mfa }
   }
   if (who.role === 'manager') {
     const operator = await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{ name: string }>()
-    return { ...await managerSnapshot(env.DB, who), displayName: operator?.name ?? '', mfa }
+    return { ...await managerSnapshot(env.DB, who, loaded), displayName: operator?.name ?? '', mfa }
   }
   const importJobs = who.role === 'owner' ? (await env.DB.prepare("SELECT id,state,checkpoint,total,fingerprint,error FROM ik_jobs WHERE destination='strap:members' AND namespace='strap.mindbody.csv.v1' AND mapping_version='mindbody-members-v1' AND principal_id=? ORDER BY rowid DESC LIMIT 30").bind(who.id).all()).results : []
   const operator = await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{ name: string }>()
-  const current = await snapshot(env.DB, who, env.AUTH_ORIGIN), deliveries = await noticeDeliveries(env, who.role)
+  const current = await snapshot(env.DB, who, env.AUTH_ORIGIN, true, loaded), deliveries = await noticeDeliveries(env, who.role)
   const actorNames = who.role === 'owner' ? (await env.DB.prepare('SELECT id,display_name AS name FROM oa_operators').all()).results as {id:string;name:string}[] : []
   const bookingActions = current.bookingActions.map(action => { const mail = deliveries.find((d: any) => d.sourceId === (action.mailSourceId ?? action.id)); return {...action,actorName:actorNames.find(a => a.id === action.actorId)?.name ?? (action.actorRole === 'system' ? 'Studio automation' : 'Former studio user'),...(mail ? {notice:{...action.notice,mailStatus:mail.status}} : {})} })
   const launches = who.role === 'owner' ? await waiverLaunchStatuses(env) : []
@@ -97,19 +99,27 @@ async function state(env: Bindings, who: Actor, report = false): Promise<Record<
   return { ...current, smsTest: await smsTestState(env,who), mfa, ...(who.role === 'owner' ? { access: await access(env), widget: await widgetSettingsView(env.DB,(await load(env.DB,who)).state,who) } : {}), leadOwners, waiverLaunches:current.waiverLaunches.map(launch => ({...launch,status:launches.find((row: any) => row.id === launch.id)?.status ?? launch.status})), bookingActions, agentKeys: await agentKeys(env, who), integrations: await integrationKeys(env, who), kiosks: await kioskDevices(env, who), noticeDeliveries: deliveries, origin: who.role === 'owner' ? env.AUTH_ORIGIN : null, importJobs, displayName: operator?.name ?? '', ...hidden }
 }
 
-async function revenueState(env: Bindings, who: Actor) {
-  const current = await state(env,who,true), loaded = await load(env.DB,who)
-  return {...current,locations:current.locations ?? locations(loaded.state).filter(l => !loaded.who.staffAccess || hasStaffRight(loaded.state,loaded.who,'exports',undefined,l.id)),recurringRevenueSources:recurringRevenueSources(loaded.state,loaded.who),renewalInvoiceSources:renewalInvoiceSources(loaded.state,loaded.who)}
+async function revenueState(env: Bindings, who: Actor, loaded?: Awaited<ReturnType<typeof load>>) {
+  loaded ??= await load(env.DB,who)
+  const {state:studio,who:actor} = loaded
+  if (actor.staffAccess && !hasStaffRight(studio,actor,'exports')) fail('staff_right_required',403)
+  const current = await state(env,who,true,loaded)
+  const places = locations(studio).filter(place => actor.staffAccess
+    ? hasStaffRight(studio,actor,'exports',undefined,place.id)
+    : actor.role !== 'manager' || actor.locationIds?.includes(place.id))
+  return {...current,locations:places,renewalLocations:renewalPackLocations(studio),recurringRevenueSources:recurringRevenueSources(studio,actor),renewalInvoiceSources:renewalInvoiceSources(studio,actor)}
 }
 
 async function appState(env: Bindings, who: Actor, target: string) {
   const url = new URL(target,env.AUTH_ORIGIN)
   if(url.pathname==='/app/payouts')return {...await state(env,who),payoutReconciliation:await payoutReport(env,who)}
   if (url.pathname === '/app/revenue') {
-    const current = await revenueState(env,who)
-    if (who.role !== 'owner') return current
     const loaded = await load(env.DB,who)
-    return {...current,financeReport:financeReport(loaded.state,url.searchParams)}
+    const current = await revenueState(env,who,loaded)
+    if (who.role !== 'owner') return current
+    const invoice = current.renewalInvoiceSources.find(row => row.invoice.id === url.searchParams.get('sourceId'))?.invoice
+    const charge = invoice && loaded.state.records.get(invoice.chargeId)?.data
+    return {...current,availableReceipts:charge ? availableChargeReceipts(loaded.state,charge) : [],financeReport:financeReport(loaded.state,url.searchParams)}
   }
   if(url.pathname === '/app/people' && who.staffAccess && ['front-desk','manager'].includes(who.role))return {...await state(env,who),billingHandoffs:await billingStaffHandoffs(env,who)}
   if (who.role === 'instructor' && who.staffAccess && url.pathname !== '/app/people') return {...await snapshot(env.DB,who,env.AUTH_ORIGIN,false),mfa:await mfaView(env,who),displayName:(await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{name:string}>())?.name ?? ''}
@@ -432,6 +442,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         if (['agent.create','integration.create','integration.rotate','kiosk.pair'].includes(name)) return actionResultRedirect(env, who, back, { result })
         if (name === 'person.invite') return actionResultRedirect(env, who, back, { message: (result as { message: string }).message })
         if (name === 'payment.record') return actionResultRedirect(env, who, back, { message: `Payment ${(result as { reference: string }).reference} recorded.` })
+        if (name === 'contract.prepayment.record') return actionResultRedirect(env, who, back, { message: 'Receipt allocated.' })
         if (name === 'person.erase') return actionResultRedirect(env, who, back, { message: 'Personal data erased.' })
         if(name==='privacy.export' || name==='privacy.retained')return new Response(JSON.stringify(result,null,2)+'\n',{headers:{...headers,'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="strap-privacy.json"'}})
         // A refresh after booking or approving must read the result, rather

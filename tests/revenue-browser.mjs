@@ -1,8 +1,56 @@
 import assert from 'node:assert/strict'
 import { readFile,mkdir } from 'node:fs/promises'
 import { join,extname } from 'node:path'
-import { downloadPair } from './report-downloads-browser.mjs'
+import { downloadPair, downloadNativePair } from './report-downloads-browser.mjs'
 import { chromium } from '@playwright/test'
+
+export async function invoiceAgingBrowser(h,{query,allocate}) {
+  const proof = process.env.STRAP_PROOF_DIR
+  if (proof) await mkdir(proof,{recursive:true})
+  const browser = await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? {executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH} : {}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']})
+  try {
+    for (const width of allocate ? [390] : [1440,390]) {
+      const context = await browser.newContext({viewport:{width,height:1000}})
+      try {
+        await context.route(h.origin+'/**',async route=>{
+          const path = new URL(route.request().url()).pathname
+          if (!path.includes('..') && /\.(css|svg|woff2|png|ico)$/.test(path)) return route.fulfill({body:await readFile(join(process.cwd(),'public',path)),contentType:{'.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.ico':'image/x-icon'}[extname(path)]})
+          return route.continue()
+        })
+        const index = h.owner.indexOf('=')
+        await context.addCookies([{name:h.owner.slice(0,index),value:h.owner.slice(index+1),url:h.origin}])
+        const page = await context.newPage()
+        await page.goto(h.origin+'/app/revenue')
+        await page.getByLabel('From date',{exact:true}).fill(query.get('from'))
+        await page.getByLabel('Through date',{exact:true}).fill(query.get('to'))
+        await page.getByLabel('Plan',{exact:true}).selectOption(query.get('plan'))
+        await page.getByLabel('Location',{exact:true}).selectOption(query.get('location'))
+        await page.getByRole('button',{name:'Apply revenue filters',exact:true}).click()
+        const invoice = page.locator('[data-aging-invoice]')
+        assert.equal(await invoice.count(),1)
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+        if (allocate) {
+          await invoice.getByRole('link',{name:/Inspect invoice/}).click()
+          await page.getByLabel('Recorded receipt',{exact:true}).selectOption(allocate.paymentId)
+          await page.getByLabel('Amount to allocate',{exact:true}).fill('30.00')
+          await page.getByLabel('Allocation reference',{exact:true}).fill(allocate.reference)
+          await page.getByRole('button',{name:'Allocate receipt',exact:true}).click()
+          await page.getByText('Receipt allocated.',{exact:true}).waitFor()
+          assert.equal(await page.locator('[data-overdue-total]').textContent(),'$70.00')
+          continue
+        }
+        assert.equal(await page.locator('[data-overdue-total]').textContent(),'$55.00')
+        const exported = await downloadNativePair(page,'renewal-aging',width,'Download CSV','Download XLSX')
+        assert.equal(exported.filter(row=>row.kind==='overdue-invoice').reduce((sum,row)=>sum+row.amountCents,0),5500)
+        if (proof) await page.screenshot({path:join(proof,`RPT-001-renewal-aging-${width}.png`),fullPage:true})
+        await invoice.getByRole('link',{name:/Inspect invoice/}).click()
+        await page.getByText(/\$55\.00 unpaid/).waitFor()
+        await invoice.getByRole('link',{name:'Inspect $30.00 allocation',exact:true}).click()
+        await page.getByText(/Receipt reference: synthetic-aging-branch-receipt/).waitFor()
+      } finally { await context.close() }
+    }
+  } finally { await browser.close() }
+}
 
 export async function revenueBrowser(h,{report,date}) {
   await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})

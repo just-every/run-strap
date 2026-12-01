@@ -6,6 +6,19 @@ import type { Transaction } from './store';
 import { refundSettlementWindow } from './cancellation-calendar';
 import { contractRegion } from './contract-copies';
 
+const receiptMatchesCharge = (payment: RecordData, charge: RecordData) =>
+  payment.amountCents > 0 && charge.amountCents > 0 && charge.personId === payment.personId && (!payment.chargeId || payment.chargeId === charge.id);
+
+export function availableChargeReceipts(state: State, charge: RecordData) {
+  if (list(state,'charge').some(row => row.reversesChargeId === charge.id)) return [];
+  const applied = new Map<string,number>();
+  for (const row of list(state,'contractPrepayment')) applied.set(row.paymentId,(applied.get(row.paymentId) ?? 0) + row.amountCents);
+  return list(state,'payment').filter(payment => receiptMatchesCharge(payment,charge)).flatMap(payment => {
+    const availableCents = payment.amountCents - (applied.get(payment.id) ?? 0);
+    return availableCents > 0 ? [{id:payment.id,reference:payment.reference ?? payment.id,availableCents}] : [];
+  });
+}
+
 /** Link actual external receipt evidence, never assume a catalog price was paid. */
 export function recordContractPrepayment(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
@@ -14,7 +27,7 @@ export function recordContractPrepayment(tx: Transaction, input: Record<string,u
   const prior = list(tx.state,'contractPrepayment').find(a => a.reference === reference);
   if (prior) { insist(prior.packId === pack.id && prior.paymentId === payment.id && prior.chargeId === charge.id && prior.amountCents === amountCents,'prepayment_changed',409); return prior; }
   insist(!list(tx.state,'charge').some(c=>c.reversesChargeId===charge.id),'charge_already_reversed',409);
-  insist(payment.amountCents > 0 && charge.amountCents > 0 && charge.packId === pack.id && charge.personId === payment.personId && (!payment.chargeId || payment.chargeId === charge.id),'prepayment_evidence_mismatch',409);
+  insist(charge.packId === pack.id && receiptMatchesCharge(payment,charge),'prepayment_evidence_mismatch',409);
   const allocations = list(tx.state,'contractPrepayment');
   insist(allocations.filter(a => a.paymentId === payment.id).reduce((n,a) => n+a.amountCents,0)+amountCents <= payment.amountCents,'receipt_overallocated',409);
   insist(allocations.filter(a => a.chargeId === charge.id).reduce((n,a) => n+a.amountCents,0)+amountCents <= charge.amountCents,'charge_overallocated',409);

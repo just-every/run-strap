@@ -80,7 +80,7 @@ import { erasePerson, savePerson } from './people';
 import { profileOf as profileOfForDesk, memberProfile, profileSnapshot, saveMemberProfile, saveOwnProfile } from './profiles';
 import { saveStudio, studioSettings } from './studio';
 import { locations, placed, saveLocation } from './locations';
-import { ledgerLocation } from '../location-scope';
+import { ledgerLocation, renewalPackLocations } from '../location-scope';
 import { setPackLocations } from './pack-locations';
 import { acceptPayer, addParticipant, cancelPayerProposal, householdSnapshot, launchPayerAcceptance, leaveGuardianship, linkGuardian, proposePayer, removeContact, removeGuardian, removeParticipant, saveContact, saveHousehold, wardsOf } from './households';
 import { packSummary } from './pack-credits';
@@ -457,12 +457,12 @@ export async function kioskCommand(db: D1Database, kioskId: string, name: 'check
 }
 /** A finance user reads the revenue and collections inputs and nothing else: the owner's view, cut down to them. */
 const financeKeys = ['balances','bookingActions','bookings','charges','packs','payments','studio','version'];
-export async function financeSnapshot(db: D1Database, who: Actor) {
-  const loaded = await load(db,who);
+export async function financeSnapshot(db: D1Database, who: Actor, loaded?: Awaited<ReturnType<typeof load>>) {
+  loaded ??= await load(db,who);
   insist(loaded.who.role === 'finance','owner_required',403);
   const full = await snapshotFor(loaded.state,{...loaded.who,role:'owner',isOwner:true}) as Record<string,unknown>;
   if (loaded.who.staffAccess) {
-    const scope=new Set(loaded.who.locationIds),ledger={classes:full.classes as RecordData[],bookings:full.bookings as RecordData[],packs:full.packs as RecordData[],charges:full.charges as RecordData[]};
+    const ledger={classes:full.classes as RecordData[],bookings:full.bookings as RecordData[],packs:full.packs as RecordData[],charges:full.charges as RecordData[],renewalLocations:renewalPackLocations(loaded.state)};
     for (const key of ['charges','payments','packs']) full[key]=(full[key] as RecordData[]).filter(row=>hasStaffRight(loaded.state,loaded.who,'exports',row.personId,ledgerLocation(row,ledger)));
     const charges=full.charges as RecordData[],payments=full.payments as RecordData[],visible=new Set([...charges,...payments].map(row=>row.personId));
     full.people=(full.people as Person[]).filter(p=>visible.has(p.id));
@@ -476,11 +476,11 @@ export async function financeSnapshot(db: D1Database, who: Actor) {
 /** STUDIO-002: a manager reads the revenue and attendance inputs of their locations only: classes, bookings, sales and receipts
  * attributed to those locations, and balances recomputed from those rows, never a member's whole studio balance. */
 const managerKeys = ['bookingActions','bookings','charges','classes','packs','payments','studio','version'];
-export async function managerSnapshot(db: D1Database, who: Actor) {
-  const loaded = await load(db,who);
+export async function managerSnapshot(db: D1Database, who: Actor, loaded?: Awaited<ReturnType<typeof load>>) {
+  loaded ??= await load(db,who);
   insist(loaded.who.role === 'manager','owner_required',403);
   const full = await snapshotFor(loaded.state,{...loaded.who,role:'owner',isOwner:true}) as unknown as Record<string,any[]>;
-  const scope = new Set(loaded.who.locationIds), ledger = {classes:full.classes,bookings:full.bookings,packs:full.packs,charges:full.charges};
+  const scope = new Set<string|null>(loaded.who.locationIds), ledger = {classes:full.classes,bookings:full.bookings,packs:full.packs,charges:full.charges,renewalLocations:renewalPackLocations(loaded.state)};
   const own = (row: RecordData) => loaded.who.staffAccess ? hasStaffRight(loaded.state,loaded.who,'exports',row.personId,ledgerLocation(row,ledger)) : scope.has(ledgerLocation(row,ledger));
   const classes = full.classes.filter(c => !c.privatePersonId && (loaded.who.staffAccess ? hasStaffRight(loaded.state,loaded.who,'exports',undefined,c.locationId) : scope.has(c.locationId))), classIds = new Set(classes.map(c => c.id));
   const charges = full.charges.filter(own), payments = full.payments.filter(own), packs = full.packs.filter(p => own(p));
@@ -493,8 +493,8 @@ export async function managerSnapshot(db: D1Database, who: Actor) {
   return {actor:loaded.who,people,locations:places,studio,timeClock:timeSnapshot(loaded.state,loaded.who),version:full.version,classes,packs,charges,payments,balances,
     bookings:full.bookings.filter(b => classIds.has(b.classId) && (!loaded.who.staffAccess || hasStaffRight(loaded.state,loaded.who,'exports',b.personId,loaded.state.records.get(b.classId)?.data.locationId ?? 'studio'))),bookingActions:full.bookingActions.filter(a => classIds.has(a.classId) && (!loaded.who.staffAccess || hasStaffRight(loaded.state,loaded.who,'exports',a.personId,loaded.state.records.get(a.classId)?.data.locationId ?? 'studio')))};
 }
-export async function snapshot(db: D1Database, who: Actor, origin?: string, operational = true) {
-  const loaded = await load(db,who);
+export async function snapshot(db: D1Database, who: Actor, origin?: string, operational = true, loaded?: Awaited<ReturnType<typeof load>>) {
+  loaded ??= await load(db,who);
   const connection=await db.prepare("SELECT connection_id,origin FROM st_contract_connections WHERE id='billing'").first<{connection_id:string;origin:string}>();
   return {...await snapshotFor(loaded.state,loaded.who,connection,origin,operational),automation:await automationSnapshot(db,loaded.state,loaded.who),privacy:privacySnapshot(loaded.state,loaded.who),renewalDisclosures:await renewalDisclosuresSnapshot(db,loaded.state,loaded.who)};
 }

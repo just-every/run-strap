@@ -4,7 +4,7 @@ import { hasStaffRight } from './domain/staff-rights'
 import { locations } from './domain/locations'
 import { countsCredits } from './domain/entitlements'
 import { localDate } from './zone'
-import { ledgerLocation, zoneOfLocation } from './location-scope'
+import { ledgerLocation, renewalInvoiceLocation, renewalPackLocations, zoneOfLocation } from './location-scope'
 
 type Row = RecordData
 export const reportPlan = (pack: Row) => `${pack.entitlement?.kind ?? 'credits'}: ${pack.entitlement?.name ?? 'Unnamed'}`
@@ -22,7 +22,7 @@ const canReadRevenueAt = (state: State, who: Actor, personId: string, locationId
 /** Read invoice and allocation evidence from one authorized studio snapshot. */
 export function renewalInvoiceSources(state: State, who: Actor) {
   const places = locations(state), erased = new Set(state.people.filter(p => p.erasedAt).map(p => p.id))
-  const ledger = {classes:list(state,'class'),bookings:list(state,'booking'),packs:list(state,'pack'),charges:list(state,'charge')}
+  const ledger = {classes:list(state,'class'),bookings:list(state,'booking'),packs:list(state,'pack'),charges:list(state,'charge'),renewalLocations:renewalPackLocations(state)}
   const byCharge = (rows: Row[], key: string) => {
     const grouped = new Map<string,Row[]>()
     for (const row of rows) {
@@ -42,10 +42,10 @@ export function renewalInvoiceSources(state: State, who: Actor) {
   return list(state,'recurringInvoice').flatMap(invoice => {
     if (invoice.status !== 'open' || erased.has(invoice.personId)) return []
     const terms = data(invoice.recurringTermsId,'recurringTerms')
-    const pack = data(invoice.packId,'pack'), original = terms && data(terms.packId,'pack')
+    const pack = data(invoice.packId,'pack')
     const charge = data(invoice.chargeId,'charge')
     if (!charge || charge.personId !== invoice.personId || charge.packId !== invoice.packId || terms?.erased) return []
-    const locationId = invoice.locationId ?? charge.locationId ?? pack?.locationId ?? terms?.locationId ?? original?.locationId ?? null
+    const locationId = renewalInvoiceLocation(state,invoice)
     if (!canReadRevenueAt(state,who,invoice.personId,locationId)) return []
     const timeZone = terms?.timeZone ?? places.find(l => l.id === locationId)?.timeZone ?? 'UTC'
     const receipts = (allocations.get(charge.id) ?? []).flatMap(allocation => {
@@ -59,7 +59,8 @@ export function renewalInvoiceSources(state: State, who: Actor) {
     })
     const credits = (adjustments.get(charge.id) ?? []).filter(row => row.personId === invoice.personId && row.amountCents < 0)
       .map(({id,amountCents,createdAt,reason}) => ({id,amountCents,createdAt,reason}))
-    return [{invoice,locationId,timeZone,plan:pack ? reportPlan(pack) : terms ? reportPlan(terms) : 'Unallocated',receipts,credits}]
+    const {id,personId,packId,previousPackId,recurringTermsId,dueAt,termEndAt,amountCents,priceDisclosureId,chargeId,status,collection,createdAt} = invoice
+    return [{invoice:{id,personId,packId,previousPackId,recurringTermsId,dueAt,termEndAt,amountCents,priceDisclosureId,chargeId,status,collection,createdAt},locationId,timeZone,plan:pack ? reportPlan(pack) : terms ? reportPlan(terms) : 'Unallocated',receipts,credits}]
   })
 }
 
@@ -105,7 +106,7 @@ export function revenueReport(s: any, query: URLSearchParams) {
   const unattributed = wanted === 'unattributed'
   const unknown = !!wanted && !unattributed && !chosen && !(!places.length && wanted === (s.studio?.location ?? 'Studio').trim().toLowerCase())
   const location = unattributed ? 'Unattributed' : chosen?.name ?? (unknown ? query.get('location')!.trim() : wanted ? (s.studio?.location ?? 'Studio') : places.length > 1 ? 'All locations' : places[0]?.name ?? s.studio?.location ?? 'Studio')
-  const ledger = {classes:s.classes,bookings:s.bookings,packs:s.packs,charges:s.charges}, place = (row: Row) => ledgerLocation(row,ledger)
+  const ledger = {classes:s.classes,bookings:s.bookings,packs:s.packs,charges:s.charges,renewalLocations:s.renewalLocations}, place = (row: Row) => ledgerLocation(row,ledger)
   for (const name of ['from','to']) {
     const value = query.get(name)
     insist(!value || (/^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value),'invalid_report_date')
@@ -118,14 +119,14 @@ export function revenueReport(s: any, query: URLSearchParams) {
     return byId(s.packs,packId)
   }
   const matchesPlan = (pack?: Row) => !query.get('plan') || (pack ? reportPlan(pack) : 'Unallocated') === query.get('plan')
-  const matchesLocation = (row: Row) => !unknown && !unattributed && (!chosen || place(row) === chosen.id)
+  const matchesLocation = (row: Row) => !unknown && (unattributed ? place(row) === null : !chosen || place(row) === chosen.id)
   const inPeriod = (at: string, zone = timeZone) => {
     const date = localDate(at,zone)
     return at <= generatedAt && (!query.get('from') || date >= query.get('from')!) && (!query.get('to') || date <= query.get('to')!)
   }
   const sources: Row[] = []
   const append = (row: Row,kind: string,at: string,amountCents: number | null,pack?: Row) => {
-    const locationId = kind === 'new-plan' ? row.locationId ?? 'studio' : place(row), zone = zoneOfLocation(places,locationId,timeZone)
+    const locationId = place(row), zone = zoneOfLocation(places,locationId,timeZone)
     if (matchesLocation(row) && matchesPlan(pack) && inPeriod(at,zone)) sources.push({id:row.id,kind,at,date:localDate(at,zone),locationId,timeZone:zone,personId:row.personId,packId:pack?.id ?? null,plan:pack ? reportPlan(pack) : 'Unallocated',amountCents,
       record:row,sourceUrl:`/app/revenue?sourceId=${encodeURIComponent(row.id)}#source-record`,memberUrl:`/app/people?person=${encodeURIComponent(row.personId)}#person`})
   }
@@ -140,7 +141,7 @@ export function revenueReport(s: any, query: URLSearchParams) {
   }
   const agingBuckets = agingBands.map(({label}) => ({label,invoiceCount:0,overdueCents:0}))
   const agingSources: Row[] = []
-  const renewalInvoices: ReturnType<typeof renewalInvoiceSources> = s.renewalInvoiceSources ?? []
+  const renewalInvoices: ReturnType<typeof renewalInvoiceSources> = s.renewalInvoiceSources
   const agingUrl = (sourceId: string) => {
     const filters = new URLSearchParams(query)
     filters.set('sourceId',sourceId)
@@ -165,16 +166,16 @@ export function revenueReport(s: any, query: URLSearchParams) {
       invoicedCents:invoice.amountCents,sourceUrl:agingUrl(invoice.id),record:{...invoice,credits:appliedCredits}})
     for (const receipt of applied) {
       agingSources.push({...common,id:receipt.id,kind:'overdue-receipt',sourceId:receipt.record.payment?.id ?? null,
-        amountCents:null,allocatedCents:receipt.amountCents,sourceUrl:agingUrl(receipt.id),record:receipt.record})
+        amountCents:null,allocatedCents:receipt.amountCents,receiptReference:receipt.record.payment?.reference ?? null,sourceUrl:agingUrl(receipt.id),record:receipt.record})
     }
   }
   sources.push(...agingSources)
   sources.sort((a,b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id))
   const sales = sources.filter(row => row.kind === 'sale'), fees = sources.filter(row => row.kind === 'fee'), receipts = sources.filter(row => row.kind === 'receipt'), refunds = sources.filter(row => row.kind === 'refund')
   const rowsHere = [...s.charges,...s.payments].filter(matchesLocation)
-  const balances: Row[] = unknown || unattributed ? [] : chosen ? [...new Set(rowsHere.map(r => r.personId))].sort().map(personId => ({personId,balanceCents:s.charges.filter((r: Row) => matchesLocation(r) && r.personId === personId).reduce((n: number,r: Row) => n+r.amountCents,0)-s.payments.filter((r: Row) => matchesLocation(r) && r.personId === personId).reduce((n: number,r: Row) => n+r.amountCents,0)})) : s.balances
+  const balances: Row[] = unknown ? [] : chosen || unattributed ? [...new Set(rowsHere.map(r => r.personId))].sort().map(personId => ({personId,balanceCents:s.charges.filter((r: Row) => matchesLocation(r) && r.personId === personId).reduce((n: number,r: Row) => n+r.amountCents,0)-s.payments.filter((r: Row) => matchesLocation(r) && r.personId === personId).reduce((n: number,r: Row) => n+r.amountCents,0)})) : s.balances
   const balanceRows = !query.get('plan') ? balances.map((row: Row) => ({...row,sourceIds:rowsHere.filter((r: Row) => r.personId === row.personId).map((r: Row) => r.id)})) : []
-  const activePacks = s.packs.filter((pack: Row) => !unknown && !unattributed && (!chosen || (pack.locationId ?? 'studio') === chosen.id) && matchesPlan(pack) && pack.createdAt <= generatedAt && pack.expiresAt > generatedAt && (!countsCredits(pack) || pack.remaining > 0))
+  const activePacks = s.packs.filter((pack: Row) => matchesLocation(pack) && matchesPlan(pack) && pack.createdAt <= generatedAt && pack.expiresAt > generatedAt && (!countsCredits(pack) || pack.remaining > 0))
   const activeMemberIds = s.people.filter((p: Row) => p.role === 'member' && p.active && activePacks.some((pack: Row) => pack.personId === p.id)).map((p: Row) => p.id)
   const totals = {grossSalesCents:sum(sales.filter(row => row.amountCents > 0)),salesCreditsCents:sum(sales.filter(row => row.amountCents < 0)),netSalesCents:sum(sales),feesCents:sum(fees),assessedCents:sum(sales)+sum(fees),
     collectionsCents:sum(receipts),refundsCents:0-sum(refunds),netCollectionsCents:sum(receipts)+sum(refunds),newPlans:sources.filter(row => row.kind === 'new-plan').length,bookingCancellations:sources.filter(row => row.kind === 'booking-cancellation').length,activeMembers:activeMemberIds.length,

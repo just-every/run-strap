@@ -557,10 +557,20 @@ test('RPT-001: overdue renewal invoices reconcile aging buckets, allocated recei
     }
     const aging = report => report.sources.filter(row => row.kind === 'overdue-invoice')
     const buckets = report => report.agingBuckets.map(b => [b.label,b.invoiceCount,b.overdueCents])
+    const query = new URLSearchParams({location:west.name,plan:'unlimited: Annual mat',from:'2026-10-04',to:'2026-10-04'})
+    const browser = process.env.CI || process.env.STRAP_PROOF_DIR ? await import('./revenue-browser.mjs') : null
     const before = await read()
     const firstReceipt = await receipt(member,4000,'synthetic-aging-branch-receipt',west.id)
-    const first = await allocate(partial,firstReceipt,3000,'synthetic-aging-branch-allocation')
-    const second = await allocate(partial,await receipt(member,1500,'synthetic-aging-other-location','studio'),1500,'synthetic-aging-other-allocation')
+    const firstReference = 'synthetic-aging-branch-allocation'
+    if (browser) {
+      await browser.invoiceAgingBrowser(h,{query,allocate:{paymentId:firstReceipt.id,reference:firstReference}})
+    } else {
+      await allocate(partial,firstReceipt,3000,firstReference)
+    }
+    const first = (await read(query)).sources.find(row => row.record.reference === firstReference)
+    assert.equal(first.allocatedCents,3000)
+    const secondReceipt = await receipt(member,1500,'synthetic-aging-other-location','studio')
+    const second = await allocate(partial,secondReceipt,1500,'synthetic-aging-other-allocation')
     const after = await read()
     assert.deepEqual(buckets(before),[['1–30 days',1,10000],['31–60 days',1,10000],['61–90 days',1,10000],['91+ days',1,10000]])
     assert.deepEqual(buckets(after),[['1–30 days',1,5500],...buckets(before).slice(1)])
@@ -568,7 +578,6 @@ test('RPT-001: overdue renewal invoices reconcile aging buckets, allocated recei
     assert.deepEqual(new Set(aging(after).map(row => row.id)),new Set([partial.id,invoice(eastId).id,invoice(middleId).id,invoice(oldestId).id]))
     assert.ok(!aging(after).some(row => [paid.id,voided.id,invoice(todayId).id].includes(row.id)))
     assert.equal(after.locationTotals.find(row => row.locationId === west.id).overdueCents,25500)
-    const query = new URLSearchParams({location:west.name,plan:'unlimited: Annual mat',from:'2026-10-04',to:'2026-10-04'})
     const filtered = await read(query)
     assert.deepEqual(aging(filtered).map(row => [row.id,row.date,row.daysPastDue,row.invoicedCents,row.allocatedCents,row.amountCents]),
       [[partial.id,'2026-10-04',30,10000,4500,5500]])
@@ -596,8 +605,24 @@ test('RPT-001: overdue renewal invoices reconcile aging buckets, allocated recei
     const csvInvoices = rows.filter(row => row[columns.indexOf('kind')] === 'overdue-invoice')
     assert.equal(csvInvoices.reduce((sum,row) => sum+row[columns.indexOf('amountCents')],0),filtered.totals.overdueCents)
     assert.equal(csvInvoices[0][columns.indexOf('agingBucket')],'1–30 days')
+    assert.equal(rows.find(row => row[columns.indexOf('id')] === first.id)[columns.indexOf('receiptReference')],firstReceipt.reference)
     const workbook = await readDownload(h,path+'.xlsx?'+query)
     assert.deepEqual(workbook.find(sheet => sheet.sheet === 'Invoice aging').data.slice(1),buckets(filtered))
+    if (browser) await browser.invoiceAgingBrowser(h,{query})
+
+    const exit = await h.send('/api/strap/exit.json',undefined,h.owner)
+    assert.equal(exit.status,200)
+    const exported = id => JSON.parse(exit.value.tables.st_records.find(row => row.id === id).data)
+    assert.deepEqual(exported(partial.id),partial)
+    assert.deepEqual(exported(firstReceipt.id),firstReceipt)
+    const allocation = exported(first.id)
+    assert.deepEqual([allocation.chargeId,allocation.packId,allocation.paymentId,allocation.amountCents],
+      [partial.chargeId,partial.packId,firstReceipt.id,3000])
+    assert.ok(exit.value.manifest.relationships.some(row => row.from === 'st_records.data.chargeId'
+      && row.kind === 'charge' && row.when.includes('kind=contractPrepayment')))
+
+    const westLedger = await read(new URLSearchParams({location:west.name}))
+    assert.ok(westLedger.sources.some(row => row.id === partial.chargeId && row.locationId === west.id))
 
     await h.cmd('staff.access.grant',{personId:finance.id,role:'finance',enabled:true,
       rights:{exports:{enabled:true,scopes:[{memberIds:[member.id],locationIds:[west.id],doors:['all']}]}}})
@@ -615,6 +640,23 @@ test('RPT-001: overdue renewal invoices reconcile aging buckets, allocated recei
     assert.equal(scopedCsv.status,200)
     assert.ok(scopedCsv.text.includes(firstReceipt.id))
     assert.ok(!scopedCsv.text.includes('synthetic-aging-other'))
+
+    const eastFinance = await h.person('AgingEastFinance')
+    await h.cmd('staff.access.grant',{personId:eastFinance.id,role:'finance',enabled:true,
+      rights:{exports:{enabled:true,scopes:[{memberIds:[member.id],locationIds:['studio'],doors:['all']}]}}})
+    await h.enroll(eastFinance.cookie)
+    const east = await read('',eastFinance.cookie)
+    assert.deepEqual(aging(east).map(row => row.id),[invoice(eastId).id])
+    assert.ok(!east.sources.some(row => row.id === partial.chargeId || row.id === partial.packId))
+    assert.ok(east.sources.some(row => row.id === secondReceipt.id))
+    assert.equal((await read('sourceId='+encodeURIComponent(partial.chargeId),eastFinance.cookie)).selectedSource,null)
+    assert.ok(!(await h.send(path+'.csv',undefined,eastFinance.cookie)).text.includes(partial.chargeId))
+    await h.cmd('staff.access.grant',{personId:eastFinance.id,role:'finance',enabled:true,
+      rights:{collection:{enabled:true,scopes:[{memberIds:[member.id],locationIds:['studio'],doors:['all']}]}}})
+    const beforeDenial = (await h.state()).version
+    for (const route of [page,path,path+'.csv',path+'.xlsx']) assert.equal((await h.send(route,undefined,eastFinance.cookie)).status,403)
+    assert.equal((await h.state()).version,beforeDenial)
+
     await h.cmd('staff.access.grant',{personId:finance.id,role:'finance',enabled:false,rights:{}})
     const version = (await h.state()).version
     for (const route of [page,path,path+'.csv',path+'.xlsx']) {

@@ -17,7 +17,7 @@ export function reportDownload(s: any, name: string, format: string, query: URLS
   let aging: Sheet[] = [], generatedAt: string | undefined
   if (name === 'revenue') {
     const report = revenueReport(s,query)
-    rows = table(['id','kind','metric','eventCount','at','date','locationId','timeZone','personId','packId','agreementId','cancellationId','sourceId','plan','amountCents','externalReference','sourceUrl','invoiceId','chargeId','daysPastDue','agingBucket','invoicedCents','allocatedCents','creditedCents'],report.sources.map(row=>({...row,externalReference:row.record.reference ?? null})))
+    rows = table(['id','kind','metric','eventCount','at','date','locationId','timeZone','personId','packId','agreementId','cancellationId','sourceId','plan','amountCents','externalReference','sourceUrl','invoiceId','chargeId','daysPastDue','agingBucket','invoicedCents','allocatedCents','creditedCents','receiptReference'],report.sources.map(row=>({...row,externalReference:row.record.reference ?? null})))
     aging = [{name:'Invoice aging',rows:table(['label','invoiceCount','overdueCents'],report.agingBuckets)}]
     generatedAt = report.generatedAt
     totals = report.totals; definitions = report.definitions; timeZone = report.timeZone
