@@ -40,9 +40,13 @@ function inquiryReviewPanel(s: any) {
   const url = new URL('/inquiry',s.origin).href;
   const pending = s.pipeline.pendingInquiries.map((sources: any[])=>{
     const first = sources[0];
-    return `<article><h3>${h(first.name)}</h3><p>${h(first.email)}</p>${captureHistory(s,sources)}${form('lead.capture.review',path,
+    const target = s.pipeline.pendingInquiryTargets[first.id];
+    const destination = target.personId ? `Link to ${h(person(s,target.personId))}’s member profile.` : 'Create a member profile using these details.';
+    const task = target.leadId ? '<p>The existing lead keeps its assignment, stage and next action.</p>'
+      : taskFields(s,{ownerId:s.actor.id,nextAction:'Review class inquiry',dueAt:new Date().toISOString()});
+    return `<article><h3>${h(first.name)}</h3><p>${h(first.email)}</p>${captureHistory(s,sources)}<p>${destination}</p>${form('lead.capture.review',path,
       request()+hidden('id',first.id)+hidden('captureIds',sources.map(source=>source.id).join(','))
-      +taskFields(s,{ownerId:s.actor.id,nextAction:'Review class inquiry',dueAt:new Date().toISOString()}),
+      +hidden('profileId',target.personId ?? '')+hidden('leadId',target.leadId ?? '')+task,
       'Approve inquiry and link member profile')}</article>`;
   }).join('');
   return panel('Inquiries to review',body(`<p>Link <a href="${h(url)}">${h(url)}</a> from your studio website.</p>`
@@ -73,7 +77,7 @@ export function leadsPage(s: any,query: URLSearchParams) {
     const guestSources=(r.guestSources ?? []).filter((source: any)=>source.leadId===l.id).map((source: any)=>`<li>Guest referrer: ${h(person(s,source.referrerId))} · ${when(s,source.at)} · ${h(source.channel)} · <a href="/app?booking=${encodeURIComponent(source.bookingId)}">Guest reservation</a></li>`).join('')
     const history=r.events.filter((e: any)=>e.leadId===l.id).map((e: any)=>`<li>${when(s,e.at)} · ${h(e.command==='guest.book' && e.actorRole!=='owner' ? 'Member booking' : s.leadOwners.find((o: any)=>o.id===e.actorId)?.name ?? 'Former owner')} · ${h(e.command==='guest.book'?'Guest booking recorded':e.command==='lead.note'?'Conversation recorded':e.command==='lead.create'?'Inquiry recorded':'Follow-up updated')}${e.after?.stage?` · ${h(labels[e.after.stage])}`:''}${e.note?`<p>${h(e.note)}</p>`:''}<details><summary>Recorded change</summary><p>From ${h(labels[e.before?.stage] ?? 'New inquiry')} to ${h(labels[e.after.stage])}. Next action: ${h(e.after.nextAction ?? 'Closed')}${e.after.dueAt?` · ${when(s,e.after.dueAt)}`:''}. Assigned owner: ${h(s.leadOwners.find((o: any)=>o.id===e.after.ownerId)?.name ?? 'Inactive owner')}.</p></details></li>`).join('')
     detail=panel(person(s,l.personId),body(`<p>Inquiry source: ${h(l.source ?? 'Unknown source')}</p><p>Stage: ${h(labels[l.stage])}${l.lostReason?` · Lost reason: ${h(l.lostReason)}`:''}${l.externalMembershipReference?` · Owner-recorded external membership: ${h(l.externalMembershipReference)}`:''}</p>`
-      +(captures.length ? `<p><a href="/app/people?person=${encodeURIComponent(l.personId)}">Open member profile</a></p><h3>Inquiry history</h3>${captureHistory(s,captures)}` : '')
+      +(captures.length ? `<p><a href="/app/people?person=${encodeURIComponent(l.profileId)}">Open member profile</a></p><h3>Inquiry history</h3>${captureHistory(s,captures)}` : '')
       +(purchases.length ? `<h3>Intro purchases</h3><ul>${purchases.map((purchase: any)=>`<li>${h(purchase.offerName)} · ${when(s,purchase.at)}</li>`).join('')}</ul>` : '')
       +(guestSources ? `<p>Recorded from guest bookings; no reward or marketing permission granted.</p><ul>${guestSources}</ul>` : '')
       +form('lead.update',back,hidden('id',l.id)+hidden('version',l.version)+request()+select('stage','Pipeline stage',stages,l.stage)+taskFields(s,l)

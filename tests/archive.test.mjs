@@ -38,6 +38,9 @@ async function checkout(root) {
   for (const name of ['package.json','pnpm-lock.yaml','OPERATIONS.json','RUN-LOCALLY.md','ACCEPTANCE.md','SEED-COMMAND-CONTRACT.md','OPERATIONS.md','.node-version','wrangler.jsonc','deploy.json','rer-setup.json','scripts','src','migrations']) await cp(name, join(root,name), { recursive: true })
   await symlink(resolve('node_modules'), join(root,'node_modules'), 'dir')
 }
+const websiteInquiry = (h,input) => h.mf.dispatchFetch(h.origin+'/inquiry',{method:'POST',headers:{
+  origin:h.origin,'content-type':'application/x-www-form-urlencoded',
+},body:new URLSearchParams(input)})
 // Read the public bundle as an independent receiver: every typed receipt has
 // exact machine-readable evidence and an inert readable copy with verified bytes.
 function assertWaiverDocuments(bundle,packages) {
@@ -185,6 +188,17 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const introOffer=await h.cmd('intro.offer.save',{name:'Archived two-week intro',days:14,credits:2,amountCents:3900,eligibility:'new',limit:'person'});
     const introPreview=await h.cmd('intro.preview',{offerId:introOffer.id,requestId:'synthetic-strap-840'},introMember.cookie);
     const introSale=await h.cmd('intro.purchase',{id:introPreview.id,key:introPreview.key,confirm:true},introMember.cookie);
+    const inquiry={name:introMember.name,email:introMember.email,classInterest:'Intro mat classes',contactAllowed:'true',requestId:'archive-website-inquiry'};
+    assert.equal((await websiteInquiry(h,inquiry)).status,200);
+    await h.cmd('lead.capture.desk',{...inquiry,classInterest:'Weekend intro class',contactAllowed:false,requestId:'archive-desk-inquiry'});
+    const {pipeline,actor}=await h.state();
+    const sources=pipeline.pendingInquiries.find(group=>group[0].email===introMember.email);
+    assert.equal(sources.length,2);
+    const inquiryReview={id:sources[0].id,captureIds:sources.map(source=>source.id).join(','),profileId:introMember.id,
+      ownerId:actor.id,nextAction:'Discuss weekend class options',dueAt:'2099-01-01T13:00:00Z',requestId:'archive-review-inquiry'};
+    const inquiryLead=await h.cmd('lead.capture.review',inquiryReview);
+    assert.equal((await websiteInquiry(h,{...inquiry,email:'archive-pending@studio.example',requestId:'archive-pending-inquiry'})).status,200);
+    const beforeArchive=(await h.state()).pipeline;
     const signingGuardian=await h.person('ArchiveGuardian');
     let signingFamily=await h.cmd('household.save',{name:'Archived signature family'});
     signingFamily=await h.cmd('household.guardian.link',{id:signingFamily.id,guardianId:signingGuardian.id,evidenceReference:'synthetic-strap-archive-authority'});
@@ -310,6 +324,12 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual(restoredDownload.value.manifest.documents.typedAffirmationFiles,portable.manifest.documents.typedAffirmationFiles,'native restore retains stable document relationships and file integrity');
     const restoredReservations=await h.state(restoredOwner)
     assert.deepEqual(restoredReservations.intros.sales.find(r=>r.id===introSale.id),{...introSale,exceptionReason:null,eligibilityFailure:null,exceptionApprovedBy:null});
+    assert.deepEqual(restoredReservations.pipeline.captureSources,beforeArchive.captureSources);
+    assert.deepEqual(restoredReservations.pipeline.pendingInquiries,beforeArchive.pendingInquiries);
+    assert.deepEqual(restoredReservations.pipeline.introPurchases.map(row=>[row.leadId,row.saleId]),[[inquiryLead.id,introSale.id]]);
+    assert.equal((await websiteInquiry(h,inquiry)).status,200);
+    assert.deepEqual(await h.cmd('lead.capture.review',inquiryReview,restoredOwner),inquiryLead);
+    assert.deepEqual((await h.state(restoredOwner)).pipeline.captureSources,beforeArchive.captureSources,'restored requests keep one copy of each original source');
     const introAliasCookie=await h.signIn(introAlias.email);
     assert.equal((await h.cmd('intro.preview',{offerId:introOffer.id,requestId:'synthetic-strap-841'},introAliasCookie,409)).error,'intro_already_used','restored aliases retain the lifetime intro fence');
     assert.equal((await h.state(restoredOwner)).packs.filter(p=>p.introSaleId===introSale.id).length,1);

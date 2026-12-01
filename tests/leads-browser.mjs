@@ -4,6 +4,61 @@ import { join,extname } from 'node:path'
 import { chromium } from '@playwright/test'
 import { existsSync } from 'node:fs'
 const launchOptions={headless:true,...(existsSync('/usr/bin/chromium')?{executablePath:'/usr/bin/chromium'}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']}
+
+export async function inquiryCaptureBrowser(h,deskCookie) {
+  const browser=await chromium.launch(launchOptions)
+  await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})
+  try {
+    const context=await browser.newContext({viewport:{width:390,height:1000}})
+    await context.route(h.origin+'/**',async route=>{
+      const path=new URL(route.request().url()).pathname
+      const types={'.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.ico':'image/x-icon'}
+      if(!path.includes('..')&&types[extname(path)]) return route.fulfill({body:await readFile(join(process.cwd(),'public',path)),contentType:types[extname(path)]})
+      return route.continue()
+    })
+    const page=await context.newPage()
+    const email='inquiry-browser@studio.example'
+    const fill=async(form,interest,permission)=>{
+      await form.getByLabel('Full name').fill('Alex Rivera')
+      await form.getByLabel('Email',{exact:true}).fill(email)
+      await form.getByLabel('Which classes are you interested in?').fill(interest)
+      await form.locator('select[name="contactAllowed"]').selectOption(permission)
+    }
+    const signIn=async cookie=>{
+      const split=cookie.indexOf('=')
+      await context.addCookies([{name:cookie.slice(0,split),value:cookie.slice(split+1),url:h.origin}])
+    }
+    const shot=async name=>{
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+      await page.screenshot({path:join(process.env.STRAP_PROOF_DIR,`LEAD-001-${name}-390.png`),fullPage:true})
+    }
+
+    await page.goto(h.origin+'/inquiry')
+    await fill(page.locator('form[action="/inquiry"]'),'Weekend mat classes','true')
+    await shot('website')
+    await page.getByRole('button',{name:'Send inquiry'}).click()
+    await page.getByRole('heading',{name:'Inquiry received'}).waitFor()
+    await signIn(deskCookie)
+    await page.goto(h.origin+'/app/people')
+    const desk=page.locator('form[action*="name=lead.capture.desk"]')
+    await fill(desk,'Reformer basics','false')
+    await shot('desk')
+    await desk.getByRole('button',{name:'Save desk inquiry'}).click()
+    await page.getByText('Desk inquiry recorded for owner review.').waitFor()
+    await signIn(h.owner)
+    await page.goto(h.origin+'/app/leads')
+    await page.getByText(email,{exact:true}).waitFor()
+    await shot('review')
+    await page.getByRole('button',{name:'Approve inquiry and link member profile'}).click()
+    await page.getByRole('heading',{name:'Inquiry history'}).waitFor()
+    await page.getByRole('link',{name:'Open member profile'}).click()
+    await page.getByText('Unified member history',{exact:true}).click()
+    await page.getByText(/Website inquiry · Weekend mat classes · Email permission given/).waitFor()
+    await page.getByText(/Front desk inquiry · Reformer basics · Email permission declined/).waitFor()
+    await shot('member-profile')
+  } finally { await browser.close() }
+}
+
 export async function leadsBrowser(h,{ana,ownerId,lead}) {
   const browser=await chromium.launch(launchOptions)
   await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})

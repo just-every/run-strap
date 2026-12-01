@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 import { leadsClock } from './leads-clock.mjs'
 
-test('LEAD-001: website and desk inquiries review into one member profile with an intro purchase',{timeout:120000},()=>run(async h=>{
+test('LEAD-001: website and desk inquiries review into one member profile with an intro purchase',{timeout:process.env.STRAP_PROOF_DIR?240000:120000},()=>run(async h=>{
   await h.confirmSetup(h.owner)
   const email='lead-capture@studio.example', interest='Beginner mat Pilates', name='Jamie Park'
   const submitForm=(path,fields,cookie='',origin=h.origin)=>h.mf.dispatchFetch(h.origin+path,{method:'POST',redirect:'manual',
@@ -17,8 +17,9 @@ test('LEAD-001: website and desk inquiries review into one member profile with a
   assert.equal((await submitForm('/inquiry',website,'','https://other.example')).status,403)
   assert.equal((await submitForm('/inquiry',{...website,contactAllowed:''})).status,400)
   assert.equal((await submitForm('/inquiry',{...website,classInterest:'x'.repeat(4100)})).status,413)
-  const submitted=await submitForm('/inquiry',website)
+  const [submitted,duplicate]=await Promise.all([submitForm('/inquiry',website),submitForm('/inquiry',website)])
   assert.equal(submitted.status,200)
+  assert.equal(duplicate.status,200)
   const receipt=await submitted.text()
   assert.match(receipt,/Inquiry received/)
   assert.doesNotMatch(receipt,/Jamie|lead-capture@|Pilates/)
@@ -104,7 +105,7 @@ test('LEAD-001: website and desk inquiries review into one member profile with a
   const later={...website,name:'Jamie P.',requestId:'existing-person-inquiry'}
   assert.equal((await submitForm('/inquiry',later)).status,200)
   const [newSource]=(await h.state()).pipeline.pendingInquiries[0]
-  const linked=await h.cmd('lead.capture.review',{id:newSource.id,captureIds:newSource.id,requestId:'review-existing-member'})
+  const linked=await h.cmd('lead.capture.review',{id:newSource.id,captureIds:newSource.id,profileId:personId,leadId:lead.id,requestId:'review-existing-member'})
   assert.equal(linked.id,lead.id)
   assert.equal(linked.personId,personId)
   assert.equal(linked.nextAction,lead.nextAction)
@@ -123,6 +124,43 @@ test('LEAD-001: website and desk inquiries review into one member profile with a
   assert.equal(afterErasure.pipeline.captureSources.length,0)
   assert.equal(afterErasure.pipeline.leads.length,0)
   assert.equal(afterErasure.charges.find(c=>c.introSaleId===sale.id).amountCents,2500)
+  if(process.env.STRAP_PROOF_DIR) {
+    const browserStaff=await h.person('BrowserDesk')
+    await h.cmd('member.record.grant',{...grant,personId:browserStaff.id,canCreate:true})
+    const deskCookie=await h.signIn(browserStaff.email)
+    await h.enroll(deskCookie)
+    const {inquiryCaptureBrowser}=await import('./leads-browser.mjs')
+    await inquiryCaptureBrowser(h,deskCookie)
+  }
+}))
+
+test('LEAD-001: review follows a confirmed member merge without duplicating the lead',{timeout:120000},()=>run(async h=>{
+  await h.confirmSetup(h.owner)
+  const original=await h.person('LeadOriginal'), current=await h.person('LeadCurrent')
+  const ownerId=(await h.state()).actor.id, nextAction='Follow up on evening classes', dueAt='2099-01-01T13:00:00Z'
+  const lead=await h.cmd('lead.create',{personId:original.id,ownerId,nextAction,dueAt,requestId:'original-merge-lead'})
+  await h.cmd('lead.capture.desk',{name:original.name,email:original.email,classInterest:'Evening classes',contactAllowed:false,requestId:'desk-merge-lead'})
+  const [source]=(await h.state()).pipeline.pendingInquiries[0]
+  const input={id:source.id,captureIds:source.id,profileId:original.id,leadId:lead.id,requestId:'review-merge-lead'}
+  const merge=await h.cmd('member.merge.prepare',{sourceId:original.id,targetId:current.id,reason:'Owner confirmed the two profiles belong to the same member'})
+  await h.cmd('member.merge.confirm',{id:merge.id,key:merge.key})
+  assert.equal((await h.cmd('lead.capture.review',input,h.owner,409)).error,'lead_inquiry_target_changed')
+  const review=await h.send('/app/leads',undefined,h.owner)
+  assert.match(review.text,/existing lead keeps its assignment, stage and next action/)
+  const linked=await h.cmd('lead.capture.review',{...input,profileId:current.id})
+  assert.equal(linked.id,lead.id)
+  assert.equal(linked.nextAction,nextAction)
+
+  await h.cmd('intro.identity.verify',{personId:current.id,householdChecked:true,reason:'Owner verified the current profile'})
+  const offer=await h.cmd('intro.offer.save',{name:'Evening intro',days:7,credits:1,amountCents:1900,eligibility:'new',limit:'person'})
+  const preview=await h.cmd('intro.preview',{offerId:offer.id,requestId:'merged-profile-intro'},current.cookie)
+  const purchase=await h.cmd('intro.purchase',{id:preview.id,key:preview.key,confirm:true},current.cookie)
+  const {pipeline}=await h.state()
+  assert.deepEqual(pipeline.leads.map(row=>row.id),[lead.id])
+  assert.equal(pipeline.captureSources[0].personId,current.id)
+  assert.deepEqual(pipeline.introPurchases.map(row=>[row.leadId,row.saleId]),[[lead.id,purchase.id]])
+  assert.match((await h.send('/app/leads?lead='+encodeURIComponent(lead.id),undefined,h.owner)).text,
+    new RegExp(`href="/app/people\\?person=${current.id}"`))
 }))
 
 test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, external membership outcome and retained stage history through HTTP',{timeout:process.env.STRAP_PROOF_DIR?300000:120000},()=>run(async h=>{
