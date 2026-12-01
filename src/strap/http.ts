@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { errorText } from './ui/errors'
 import { localDate } from './zone'
 import { actionResult, actionResultRedirect } from './action-result'
@@ -43,6 +44,7 @@ import { cancellationsCsv } from './cancellations'
 import { sendWaiverLaunch, waiverLaunchStatuses } from './waiver-launch'
 import { deskRetailSnapshot, commandCatalogue, command, financeSnapshot, managerSnapshot, snapshot, sweep, type Actor } from './domain'
 import { importCommand } from './movein'
+import { memberFileLimit } from './movein/csv'
 import { agentKeys, credentialCommand, fail, principal } from './credentials'
 import { inAppOnly, integrationCommand, integrationKeys } from './integrations'
 import { integrationResponse } from './integration-api'
@@ -184,6 +186,36 @@ async function inputBody(request: Request): Promise<Record<string, unknown>> {
   }
   if (!request.headers.get('content-type')?.includes('application/x-www-form-urlencoded')) fail('Use JSON or a form', 415)
   return Object.fromEntries(new URLSearchParams(raw))
+}
+
+async function importPreviewBody(request: Request): Promise<Record<string, unknown>> {
+  const contentType = request.headers.get('content-type') ?? ''
+  if (contentType.split(';', 1)[0].trim().toLowerCase() !== 'multipart/form-data') return inputBody(request)
+  if (!request.body) return fail('Choose the Mindbody Sales List .xls file to upload', 400)
+  const reader = request.body.getReader(), chunks: Uint8Array[] = []
+  let size = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      size += value.byteLength
+      if (size > memberFileLimit + 8192) fail('Mindbody export is limited to 1 MB', 413)
+      chunks.push(value)
+    }
+  } finally {
+    await reader.cancel()
+    reader.releaseLock()
+  }
+  let fields: FormData
+  try { fields = await new Response(Buffer.concat(chunks), { headers: { 'content-type': contentType } }).formData() }
+  catch { return fail('Choose the Mindbody Sales List .xls file to upload', 400) }
+  const files = fields.getAll('report')
+  const [file] = files
+  if (files.length !== 1 || !file || typeof file === 'string' || !file.name || !file.size) {
+    return fail('Choose the Mindbody Sales List .xls file to upload', 400)
+  }
+  if (file.size > memberFileLimit) fail('Mindbody export is limited to 1 MB', 413)
+  return { report: Buffer.from(await file.arrayBuffer()).toString('base64') }
 }
 
 /** The Cron Trigger: expire unclaimed waitlist offers and move each seat on. */
@@ -410,8 +442,10 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       if (path === '/app/action') {
         const name = url.searchParams.get('name') ?? ''
         await guard(env, who, path, name)
+        if (name === 'import.preview' && who.role !== 'owner') fail('owner_required', 403)
         const current = await state(env, who)
-        const input = formInput(name, await inputBody(request), current.studio?.timeZone, current.locations)
+        const raw = name === 'import.preview' ? await importPreviewBody(request) : await inputBody(request)
+        const input = formInput(name, raw, current.studio?.timeZone, current.locations)
         if (name === 'person.save' && !('active' in input)) input.active = false
         await guard(env, who, path, name, input)
         const selectedBooking=(name==='booking.book'||name==='booking.desk') && typeof input.selection==='string';
@@ -440,7 +474,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         const personalBillingLaunch=name.startsWith('billing.')&&name.endsWith('.launch')
         const freezeLaunch=['freeze.accept.launch','freeze.end.accept.launch'].includes(name)
         if (!personalBillingLaunch && !freezeLaunch && !['billing.setup.start','billing.checkout.start','waiver.tablet.launch','intake.tablet.launch', 'import.preview', 'import.journal', 'booking.bulk.cancel', 'recognition.launch', 'mfa.totp.start', 'mfa.totp.confirm', 'mfa.recovery.renew', 'mfa.reset', 'mfa.remove', 'mfa.step-up'].includes(name)) return new Response(null, { status: 303, headers: { ...headers, location: back } })
-        return renderApp(await appState(env, who, back), back, { message: personalBillingLaunch || ['import.preview','import.journal'].includes(name) ? undefined : 'Saved.', result: name === 'import.preview' ? { ...(result as object), csv: input.csv } : result })
+        return renderApp(await appState(env, who, back), back, { message: personalBillingLaunch || ['import.preview','import.journal'].includes(name) ? undefined : 'Saved.', result: name === 'import.preview' ? { ...(result as object), csv: input.csv, report: input.report } : result })
       }
       if (path === '/api/strap/command' || path === '/api/strap/agent/command') {
         const body = await inputBody(request)

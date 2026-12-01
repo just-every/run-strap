@@ -31,7 +31,7 @@ function* descendants(root: Html.ParentNode): Generator<Html.ChildNode> {
 
 function reportTables(text: string) {
   const tables = []
-  for (const table of descendants(parse(text, { sourceCodeLocationInfo: true }))) {
+  for (const table of descendants(parse(text))) {
     if (!isElement(table) || table.tagName !== 'table') continue
     const rows = table.childNodes.flatMap(section => isElement(section) && ['thead', 'tbody', 'tfoot'].includes(section.tagName)
       ? section.childNodes : [section])
@@ -40,7 +40,7 @@ function reportTables(text: string) {
         const fields = row.childNodes.filter((cell): cell is Html.Element => isElement(cell) && ['td', 'th'].includes(cell.tagName))
         const cells = fields.map(cell => Array.from(descendants(cell), node => 'value' in node ? node.value : '').join('').trim())
         return { cells, merged: fields.some(cell => cell.attrs.some(attr => ['colspan', 'rowspan'].includes(attr.name) && attr.value !== '1')),
-          line: row.sourceCodeLocation?.startLine ?? index + 1 }
+          line: index + 1 }
       })
     const header = rows.findIndex(row => !row.merged && headings.every(aliases =>
       row.cells.some(cell => aliases.includes(headerText(cell)))))
@@ -83,7 +83,7 @@ export function mindbodyReportSource(value: unknown): SourceBundle {
   const artifact = memberArtifact(reportArtifactName, bytes)
   const diagnostics: Diagnostic[] = []
   const warn = (line: number, code: string, reason: string) => diagnostics.push({
-    severity: 'warning', code, message: `Line ${line}: ${reason}`, location: { artifact: artifact.name, row: line },
+    severity: 'warning', code, message: `Report row ${line}: ${reason}`, location: { artifact: artifact.name, row: line },
   })
   const clients = rows.flatMap(({ cells, line, merged }) => {
     if (cells.every(cell => !cell)) return []

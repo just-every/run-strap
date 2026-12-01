@@ -1,6 +1,16 @@
 # Move members into Strap
 
-The first named format is **Mindbody member CSV v1**. This is a documented column mapping, not a verified adapter for a real vendor export. The fixture at `tests/fixtures/members.csv` contains synthetic examples only; it was not exported from Mindbody. Prepare and check your own file against the shape below.
+## Mindbody Mailing Lists export
+
+In Mindbody, go to **Insights → Reports → Clients → Mailing Lists**. Select **Sales List** in the email list dropdown, choose the clients you want to move, click **Generate**, then **Export to Excel**. In Strap, sign in as owner, open **Import** and upload the downloaded `.xls` file. Preview and review it before choosing **Import these members**. The limit is 1,000 client rows and 1 MB per file. [Mindbody report instructions](https://support.mindbodyonline.com/s/article/203256833-Mailing-Lists?language=en_US) · [Mindbody Excel export guidance](https://support.mindbodyonline.com/s/article/203256023-Exporting-reports-to-Excel?language=en_US)
+
+Strap reads the HTML table in the download and creates inactive members from the client ID, first and last names, and email. Preview identifies rows with missing or invalid required values, repeats and conflicting client IDs or emails. A repeat is imported once. Rows with conflicting identities are skipped for you to review in Mindbody. Phone numbers, dates and other report columns stay in the retained original. This report moves member identities. Credits, balances, memberships, bookings, waivers and payment arrangements require separate cutover work.
+
+For a rehearsal, upload the invented fixture at `tests/fixtures/mindbody-sales-list.xls` in the checkout.
+
+## Strap member CSV
+
+You can also use **Paste a Strap member CSV** with the four-column member template. The fixture at `tests/fixtures/members.csv` has example rows.
 
 Use UTF-8 CSV, optionally with a UTF-8 BOM, with exactly these columns in this order:
 
@@ -20,18 +30,18 @@ The limit is 1–1000 member records and 1,000,000 UTF-8 bytes, including the he
 
 ## Review and apply
 
-Sign in as the owner, open Import, paste the file and preview it. Check the member names, counts, diagnostics and conflicts before applying. Apply requires the fingerprint from that exact preview. Any source-byte change, including whitespace or a line ending, requires another preview. Preview changes no member records.
+Check the member names, counts, diagnostics and conflicts before applying. Apply requires the fingerprint from that exact preview. Any source-byte change, including whitespace or a line ending, requires another preview. Preview changes no member records. Uploading the same Sales List again links to its existing import.
 
 On a laptop, scroll the sidebar to reach **Import**, **Agent access**, **Integrations**, **Security**, **Sign-in settings** and **Sign out**. On a phone, open **Menu** and scroll its navigation list.
 
-Each apply or resume request processes at most ten records. Continue with Resume until the job is completed. Resume reads the retained plan and original CSV; it does not replace the source with a new file. The job belongs to the human owner identity that created it, and every transaction rechecks that this owner is still active.
+Each apply or resume request processes at most ten records. Continue with **Resume** until the job is completed. Resume reads the retained plan and original file. The job belongs to the human owner identity that created it, and every transaction rechecks that this owner is still active.
 
 Imports create inactive members only. They grant no access, send no invitation, add no credit and charge or bill nothing. Review and activate members through People, then invite them separately when appropriate. Records for erased identities cannot be imported again.
 
 ## Journal, undo and rollback
 
-The private journal retains the original CSV, reviewed plan, batches, checkpoints and reversal dispositions. It contains personal data and must stay within the owner interface. Use Undo for a completed job and Rollback for an unfinished job, then Resume while a reversal is in progress.
+The private journal retains the original file, reviewed plan, batches, checkpoints and reversal dispositions. It contains personal data and must stay within the owner interface. Use **Undo** for a completed job and **Rollback** for an unfinished job, then **Resume** while a reversal is in progress.
 
-Choose **View journal** beside an import. **Original CSV** shows the retained UTF-8 source as readable, selectable text; select and copy it to save your own CSV. This read-only view does not alter the source. After undo or rollback, open **View journal** again to read the row-by-row **Undo report**, including which records were reversed and which were preserved because of later edits or related work.
+Choose **View journal** beside an import to download the original Mindbody file or copy the original CSV. After undo or rollback, open **View journal** again to read the row-by-row **Undo report**, including which records were reversed and which were preserved because of later edits or related work.
 
-Undo removes untouched imported members. It preserves native edits, activation, invitations, active access and dependent work such as bookings, attendance, credits and billing. Unknown record kinds containing the member ID are conservatively treated as dependent work. The journal explains retained members; an undone job can still have retained members. Undo and rollback retain the original CSV and audit journal and are not personal-data erasure.
+Undo removes untouched imported members. It preserves native edits, activation, invitations, active access and dependent work such as bookings, attendance, credits and billing. Unknown record kinds containing the member ID are conservatively treated as dependent work. The journal explains retained members. Undo and rollback retain the original file and audit journal.

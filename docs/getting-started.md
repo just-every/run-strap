@@ -66,7 +66,7 @@ The first time you open Strap you see **Finish setup**. Check the owner name and
 | Classes | Published classes, repeating timetables, class-week drafts and the current waiver |
 | Packs and payments | Class packs and credits, member balances, payments and balance reminders |
 | People | Members and instructors, invitations and access |
-| Import | Bringing members across from a Mindbody CSV |
+| Import | Bringing members across from a Mindbody Sales List export |
 | Agent access | Keys that let an assistant prepare drafts for you |
 | Studio | Location, time zone, legal studio identity, US address, receipt details and weekly business hours |
 

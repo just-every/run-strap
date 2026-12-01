@@ -4,6 +4,7 @@ import {
 } from '../../modules/import-kit/src/d1/index.ts'
 import type { D1ImportContext, D1Database as KitDatabase, ImportMapping, ImportPlan } from '../../modules/import-kit/src/d1/index.ts'
 import { formatName, namespace, memberSource } from './csv.ts'
+import { mindbodyReportSource, reportFormatName } from './mindbody.ts'
 import { destination, mappingVersion, memberTargets, nativeConflicts } from './targets.ts'
 import { ImportError, requiredText } from './errors.ts'
 export { ImportError } from './errors.ts'
@@ -39,12 +40,20 @@ export async function importCommand(db: D1Database, actor: ImportActor, name: st
   if (!owner) throw new ImportError('owner_required', 403)
   try {
     if (name === 'import.preview' || name === 'import.apply') {
-      const plan = await planD1Import(memberSource(input.csv), mapping, context)
+      const isReport = input.report !== undefined
+      if (isReport && input.csv !== undefined) throw new ImportError('invalid_import_source', 400, 'Submit one member file at a time')
+      const source = isReport ? mindbodyReportSource(input.report) : memberSource(input.csv)
+      const plan = await planD1Import(source, mapping, context)
       const members = memberValues(plan), conflicts = await nativeConflicts(db, members)
-      if (name === 'import.preview') return { format: formatName, fingerprint: plan.fingerprint,
-        counts: plan.counts, diagnostics: plan.diagnostics, members, conflicts }
+      if (name === 'import.preview') {
+        const previous = isReport ? await db.prepare(`SELECT id FROM ik_jobs
+          WHERE destination=? AND namespace=? AND mapping_version=? AND principal_id=? AND fingerprint=?`)
+          .bind(destination, namespace, mappingVersion, actor.id, plan.fingerprint).first<{ id: string }>() : null
+        return { format: isReport ? reportFormatName : formatName, fingerprint: plan.fingerprint,
+          counts: plan.counts, diagnostics: plan.diagnostics, members, conflicts, ...(previous ? { jobId: previous.id } : {}) }
+      }
       const reviewedFingerprint = requiredText(input.fingerprint, 'fingerprint')
-      if (reviewedFingerprint !== plan.fingerprint) throw new ImportError('review_fingerprint_mismatch', 409, 'Preview this exact CSV again before applying')
+      if (reviewedFingerprint !== plan.fingerprint) throw new ImportError('review_fingerprint_mismatch', 409, 'Preview this exact file again before applying')
       if (conflicts.some(c => c.reason === 'erased_identity')) throw new ImportError('erased_identity', 409, 'An erased member identity cannot be imported again')
       const job = await createD1ImportJob(plan, { ...context, reviewedFingerprint })
       return { job: await applyD1ImportBatches(job.id, context) }

@@ -20,8 +20,8 @@ export const personSelect = (s: any, selected: unknown = '', label = 'Member') =
  * A command form posted to /app/action. One with no visible fields is a lone
  * button; `quiet` is the white button for reviewing, undoing and revoking.
  */
-export const form = (command: string, path: string, body: string, button: string, style: 'primary' | 'quiet' = 'primary', size = '') =>
-  `<form${['profile.save','profile.save.staff'].includes(command) ? ' data-profile-save' : ''} class="${/<(label|textarea|select|table)\b/.test(body) ? 'form' : 'inline-form'}" method="post" action="/app/action?name=${encodeURIComponent(command)}&amp;returnTo=${encodeURIComponent(path)}">${body}<button class="${style === 'primary' ? 'btn' : 'btn-quiet'}${size ? ' ' + size : ''}" type="submit">${h(button)}</button>${['profile.save','profile.save.staff'].includes(command) ? '<p data-save-status role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></p>' : ''}</form>`
+export const form = (command: string, path: string, body: string, button: string, style: 'primary' | 'quiet' = 'primary', size = '', enctype?: 'multipart/form-data') =>
+  `<form${['profile.save','profile.save.staff'].includes(command) ? ' data-profile-save' : ''} class="${/<(label|textarea|select|table)\b/.test(body) ? 'form' : 'inline-form'}" method="post"${enctype ? ` enctype="${enctype}"` : ''} action="/app/action?name=${encodeURIComponent(command)}&amp;returnTo=${encodeURIComponent(path)}">${body}<button class="${style === 'primary' ? 'btn' : 'btn-quiet'}${size ? ' ' + size : ''}" type="submit">${h(button)}</button>${['profile.save','profile.save.staff'].includes(command) ? '<p data-save-status role="status" aria-live="polite" aria-atomic="true" tabindex="-1"></p>' : ''}</form>`
 
 /** A white panel with a serif heading, an optional icon, count and right-hand note. */
 export const panel = (title: string, body: string, options: { id?: string; icon?: string; count?: number; note?: string; className?: string } = {}) =>
