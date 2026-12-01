@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { harness } from "./harness.mjs";
+import { parseCsv } from "./report-downloads.mjs";
 const exec = promisify(execFile);
 async function checkout(root) {
   await mkdir(root);
@@ -203,6 +204,24 @@ test(
       const beforeCommissions = await earnings(desk);
       assert.deepEqual(beforeCommissions.map(row => [row.commissionRuleId, row.retailSaleId, row.staffId, row.amountCents]),
         [[commissionRule.id, giftSale.id, deskPerson.id, 188]]);
+      const commissionRecords = async (cookie) => {
+        const response = await h.send("/api/strap/exit.json", undefined, cookie);
+        assert.equal(response.status, 200, response.text);
+        const { tables, csv, manifest } = response.value;
+        const isCommission = row => ["retailCommissionRule", "retailCommission"].includes(row.kind);
+        const records = tables.st_records.filter(isCommission);
+        const [columns, ...cells] = parseCsv(csv["st_records.csv"]);
+        assert.deepEqual(cells.map(values => Object.fromEntries(columns.map((key, i) => [key, values[i]]))).filter(isCommission), records);
+        for (const [field, table] of [["skuId", "st_records"], ["commissionRuleId", "st_records"], ["retailSaleId", "st_records"], ["retailReturnId", "st_records"], ["staffId", "st_people"]]) {
+          assert.ok(manifest.relationships.some(link => link.from === `st_records.data.${field}` && link.to === `${table}.id`));
+        }
+        return records;
+      };
+      const beforeCommissionRecords = await commissionRecords(h.owner);
+      const byId = new Map(beforeCommissionRecords.map(row => [row.id, JSON.parse(row.data)]));
+      assert.equal(byId.size, 2);
+      assert.deepEqual(byId.get(commissionRule.id), commissionRule);
+      assert.deepEqual(byId.get(beforeCommissions[0].id), beforeCommissions[0]);
       const before = (await h.send("/api/strap/retail", undefined, h.owner))
           .value,
         auth = h.auth;
@@ -214,6 +233,7 @@ test(
       const owner = await h.signIn(auth.OWNER_EMAIL);
       await h.confirmSetup(owner);
       await h.enroll(owner);
+      assert.deepEqual(await commissionRecords(owner), beforeCommissionRecords);
       const after = (await h.send("/api/strap/retail", undefined, owner)).value;
       assert.deepEqual(after, before);
       assert.deepEqual(await h.cmd("retail.sell", input, owner), sale);
@@ -244,9 +264,11 @@ test(
           await h.send("/api/strap/time-clock.csv", undefined, owner)
         ).text.includes(shift.id),
       );
-      const returned = await h.cmd("retail.return", {
+      const returnInput = {
         saleId: giftSale.id, quantity: 1, restock: true, reason: "Returned after restore", requestId: "restored-return",
-      }, owner);
+      };
+      const returned = await h.cmd("retail.return", returnInput, owner);
+      assert.deepEqual(await h.cmd("retail.return", returnInput, owner), returned);
       assert.deepEqual((await earnings(restoredDesk)).map(row => [row.retailReturnId, row.amountCents]),
         [[null, 188], [returned.id, -188]]);
     } finally {

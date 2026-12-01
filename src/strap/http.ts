@@ -33,7 +33,7 @@ import { leadReport } from './lead-report'
 import { renewalWorklist } from './domain/renewals'
 import { reconcileReminderFailures } from './domain/class-reminders'
 import { teachingPayFor } from './domain/teaching-pay'
-import { list } from './domain/types'
+import { DomainError, list } from './domain/types'
 import { load, loadSystem, Transaction } from './domain/store'
 import { operatorAuth, runtimeBindings, type Bindings } from '../auth.server'
 import { reportDownload, nativeReportDownload } from './report-exports'
@@ -114,9 +114,16 @@ async function appState(env: Bindings, who: Actor, target: string) {
       if (value === '') query.delete(key);
       else if (value && /^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?$/.test(value)) query.set(key, value + 'Z');
     }
-    const teachingPay = teachingPayFor(loaded.state, loaded.who, query);
+    let teachingPay;
+    try {
+      teachingPay = teachingPayFor(loaded.state, loaded.who, query);
+    } catch (error) {
+      if (!(error instanceof DomainError) || !['invalid_from', 'invalid_to', 'invalid_pay_date_range'].includes(error.message)) throw error;
+      return { ...await state(env, who), teachingPay: null,
+        invalidPayPeriod: { from: query.get('from'), to: query.get('to'), instructorId: query.get('instructorId') } };
+    }
     return { ...await state(env, who), teachingPay,
-      commissionRules: who.role === 'owner' ? list(loaded.state, 'retailCommissionRule') : [] };
+      commissionRules: loaded.who.role === 'owner' ? list(loaded.state, 'retailCommissionRule') : [] };
   }
   if(url.pathname==='/app/payouts')return {...await state(env,who),payoutReconciliation:await payoutReport(env,who)}
   if (url.pathname === '/app/revenue') {

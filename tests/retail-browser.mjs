@@ -91,8 +91,12 @@ export async function retailCommissionBrowser(h, cookie) {
     if (width === 390) await menu.click();
     await page.getByRole("link", { name: "My pay", exact: true }).waitFor();
     if (width === 390) await menu.click();
-    await page.getByLabel("Period start (UTC)").fill("2031-02-01T00:00");
+    await page.getByLabel("Period start (UTC)").fill("2031-03-01T00:00");
     await page.getByLabel("Period end (UTC)").fill("2031-02-28T23:59:59.999");
+    await page.getByRole("button", { name: "Show period" }).click();
+    await page.getByRole("alert").filter({ hasText: "Enter a valid UTC period" }).waitFor();
+    assert.equal(await page.locator("[data-commission]").count(), 0);
+    await page.getByLabel("Period start (UTC)").fill("2031-02-01T00:00");
     await page.getByRole("button", { name: "Show period" }).click();
     await page.getByText("Retail commissions -$2.22", { exact: true }).waitFor();
     assert.equal(await page.locator("[data-commission]").count(), 1);

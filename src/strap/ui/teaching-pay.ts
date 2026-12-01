@@ -49,16 +49,22 @@ function commissionRules(s: any) {
 export function teachingPayPage(s: any) {
   const pay = s.teachingPay, rules = rows(s,'payRules')
   const teaching = owner(s) || s.actor.role === 'instructor';
+  const title = `<div class="page-title"><h1>${teaching ? 'Teaching pay' : 'My pay'}</h1>${owner(s) ? '<p>Review staff earnings here. See <a href="https://github.com/just-every/run-envelope">Envelope</a> for payroll.</p>' : ''}</div>`;
+  const period = s.invalidPayPeriod ?? pay;
+  const filterForm = `<form class="form" action="${path}" method="get">`
+    + (owner(s) && period.instructorId ? hidden('instructorId', period.instructorId) : '')
+    + field('from', 'Period start (UTC)', period.from?.replace(/Z$/, '') ?? '', 'datetime-local', 'step="0.001"')
+    + field('to', 'Period end (UTC)', period.to?.replace(/Z$/, '') ?? '', 'datetime-local', 'step="0.001"')
+    + '<button class="btn-quiet" type="submit">Show period</button></form>';
+  if (s.invalidPayPeriod) {
+    const error = '<p role="alert">Enter a valid UTC period with the start at or before the end.</p>';
+    return `<div class="page single"><div class="page-main">${title}${panel('Pay summary', body(error + filterForm))}</div></div>`;
+  }
   const filters = new URLSearchParams();
   if (owner(s) && pay.instructorId) filters.set('instructorId', pay.instructorId);
   if (pay.from) filters.set('from', pay.from);
   if (pay.to) filters.set('to', pay.to);
   const downloadQuery = filters.size ? '?' + h(filters.toString()) : '';
-  const filterForm = `<form class="form" action="${path}" method="get">`
-    + (owner(s) && pay.instructorId ? hidden('instructorId', pay.instructorId) : '')
-    + field('from', 'Period start (UTC)', pay.from?.slice(0, -1) ?? '', 'datetime-local', 'step="0.001"')
-    + field('to', 'Period end (UTC)', pay.to?.slice(0, -1) ?? '', 'datetime-local', 'step="0.001"')
-    + '<button class="btn-quiet" type="submit">Show period</button></form>';
   const commissions = pay.commissions.map((r: any) => `<tr data-commission="${h(r.id)}">`
     + cell('Retail item', h(itemName(r)) + (owner(s) ? `<small>${h(r.staffId ? person(s, r.staffId) : 'Studio owner')}</small>` : ''))
     + cell('Activity', `${r.kind === 'retail-sale' ? 'Sale' : 'Return'} · ${h(r.quantity)}<small>${when(s, r.createdAt)}</small>`)
@@ -70,7 +76,7 @@ export function teachingPayPage(s: any) {
     + cell('Teaching pay',r.totalCents == null ? 'Unavailable' : money(r.totalCents))
     + cell('Sources',`<a href="/app?class=${encodeURIComponent(r.classId)}#class-${h(r.classId)}">Roster</a>${owner(s) && r.ruleId ? `<details><summary>Reasoned adjustment</summary>${form('pay.adjust',path,hidden('classId',r.classId)+hidden('instructorId',r.instructorId)+hidden('requestId',crypto.randomUUID())+field('adjustment','Adjustment in USD','','text','required inputmode="decimal"')+field('reason','Reason','','text','required maxlength="500"'),'Record adjustment','quiet')}</details>` : ''}`)+'</tr>').join('')
   const history = rules.map(r=>`<p class="meta"><strong>${h(r.instructorId ? person(s,r.instructorId) : 'All instructors')} · ${h(r.service || 'All services')} · version ${h(r.version)}</strong><br>${h(rateText(r))} · minimum ${money(r.minimumCents)} · ${h(cancellationText(r))}<br>Effective ${when(s,r.effectiveAt)}${r.substitute ? '<br>Substitute: '+h(rateText(r.substitute)) : ''}</p>`).join('')
-  return `<div class="page"><div class="page-main"><div class="page-title"><h1>${teaching ? 'Teaching pay' : 'My pay'}</h1>${owner(s) ? '<p>Review staff earnings here. See <a href="https://github.com/just-every/run-envelope">Envelope</a> for payroll.</p>' : ''}</div>`
+  return `<div class="page"><div class="page-main">${title}`
     + panel('Pay summary',body(filterForm
       + (teaching ? `<p>Teaching pay ${pay.totalCents == null ? 'unavailable for some classes' : money(pay.totalCents)}</p>` : '')
       + `<p>Retail commissions ${money(pay.commissionTotalCents)}</p>`

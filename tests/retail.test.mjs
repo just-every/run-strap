@@ -162,6 +162,11 @@ test("STAFF-005: retail earnings follow the seller and reverse once in the retur
     const filteredOwnerPage = await h.send("/app/teaching-pay?" + february.replaceAll("Z", ""), undefined, h.owner);
     assert.equal(filteredOwnerPage.status, 200);
     assert.match(filteredOwnerPage.text, /teaching-pay\.csv\?from=2031-02-01/);
+    const invalidPeriod = "from=2031-03-01T00:00:00Z&to=2031-02-28T23:59:59.999Z";
+    assert.equal((await h.send(path + "?" + invalidPeriod, undefined, desk.cookie)).status, 400);
+    const invalidPage = await h.send("/app/teaching-pay?" + invalidPeriod, undefined, desk.cookie);
+    assert.match(invalidPage.text, /Enter a valid UTC period/);
+    assert.doesNotMatch(invalidPage.text, /data-commission/);
 
     for (const [period, amounts] of [[january, [667]], [february, [-222, 502]]]) {
       const response = await h.send(path + ".csv?" + period, undefined, h.owner);
