@@ -276,6 +276,24 @@
       "name": "0045_widget-signup.sql",
       "sha256": "09d37fd07e65748556fdbed6ca0625dd0b063f022504bd5af118ea6b569c875a",
       "sql": "-- Short-lived invitation requests confer no account or booking authority.\nCREATE TABLE st_widget_signup_requests (\n  selection_hash TEXT PRIMARY KEY REFERENCES st_widget_selections(token_hash) ON DELETE CASCADE,\n  selection_token TEXT NOT NULL,\n  name TEXT NOT NULL,\n  email TEXT NOT NULL,\n  requested_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL,\n  person_id TEXT\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0046_studio-announcements.sql",
+      "sha256": "67146458437b31cf9cd125f6dc82f3727d636a7ff532e4b352c01d6284d630f2",
+      "sql": "-- MSG-009 shares the existing once-only member email reservations.\nCREATE TABLE st_notice_deliveries_next (\n id TEXT PRIMARY KEY, source_kind TEXT NOT NULL CHECK(source_kind IN ('closure','booking','booking_action','confirmation','reminder','announcement')), source_id TEXT NOT NULL, person_id TEXT NOT NULL, booking_ids TEXT NOT NULL CHECK(json_valid(booking_ids)),\n recipient TEXT, subject TEXT NOT NULL, body TEXT NOT NULL,\n status TEXT NOT NULL CHECK(status IN ('queued','sending','accepted','rejected','rate_limited','uncertain','not_configured','no_address','paused','opted_out')),\n provider TEXT, provider_message_id TEXT, code TEXT, created_at INTEGER NOT NULL, attempted_at INTEGER, finished_at INTEGER,\n UNIQUE(source_kind, source_id, person_id)\n);\nINSERT INTO st_notice_deliveries_next(id,source_kind,source_id,person_id,booking_ids,recipient,subject,body,status,provider,provider_message_id,code,created_at,attempted_at,finished_at)\n SELECT id,source_kind,source_id,person_id,booking_ids,recipient,subject,body,status,provider,provider_message_id,code,created_at,attempted_at,finished_at FROM st_notice_deliveries;\nDROP TABLE st_notice_deliveries;\nALTER TABLE st_notice_deliveries_next RENAME TO st_notice_deliveries;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0047_announcement-connection.sql",
+      "sha256": "fd65c199b94786fa67ce836130df82890d0bc6bdae5e2a9178271d7e9a02bee3",
+      "sql": "-- Local delivery authority is excluded from native backups, even at the same origin.\nCREATE TABLE st_announcement_connections (\n id INTEGER PRIMARY KEY CHECK(id=1),\n origin TEXT NOT NULL\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0048_announcement-dispatches.sql",
+      "sha256": "121ac484860132f6dd67930402d6d6ab936e4a522f86eb2df73fb4f69f631b61",
+      "sql": "-- Only this installation may claim its unattempted announcement email.\nCREATE TABLE st_announcement_dispatches (\n id TEXT PRIMARY KEY REFERENCES st_notice_deliveries(id) ON DELETE CASCADE,\n origin TEXT NOT NULL\n);\nCREATE TRIGGER st_announcement_dispatch_claimed\n AFTER UPDATE OF status ON st_notice_deliveries\n WHEN NEW.source_kind='announcement' AND NEW.status<>'queued'\n BEGIN\n DELETE FROM st_announcement_dispatches WHERE id=NEW.id;\n END;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
