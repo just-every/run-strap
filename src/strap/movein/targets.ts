@@ -1,6 +1,7 @@
 import { sha256 } from '../../modules/import-kit/src/d1/index.ts'
 import type { D1Database, D1TargetAdapter, D1UndoDependency } from '../../modules/import-kit/src/d1/index.ts'
 import { ImportError } from './errors.ts'
+import type { WellnessLivingIdentities } from './wellnessliving.ts'
 import { destination, mappingVersion, memberFields, sql, dependencies, invitations, select, scope, target, matches } from './snapshots.ts'
 export { destination, mappingVersion }
 
@@ -62,19 +63,23 @@ export const memberTargets: D1TargetAdapter = {
   },
 }
 
-export async function nativeConflicts(db: Pick<D1Database, 'prepare'>, values: Record<string, any>[]) {
+export async function reviewNativeConflicts(db: D1Database, values: Record<string, any>[], identities?: WellnessLivingIdentities) {
   // Set reads keep a 1000-row preview bounded instead of issuing 2000 lookups.
   const [people, erased, operators] = await Promise.all([
-    db.prepare('SELECT id,email FROM st_people').all(),
+    db.prepare('SELECT id,email,erased_at FROM st_people').all(),
     db.prepare('SELECT identity_hash FROM st_erasure_journal').all(),
     db.prepare("SELECT email FROM oa_operators WHERE status IN ('active','invited')").all(),
   ])
   const ids = new Set(people.results.map(p => p.id)), emails = new Set(people.results.filter(p => typeof p.email === 'string').map(p => p.email.toLowerCase()))
   const erasedHashes = new Set(erased.results.map(p => p.identity_hash)), invited = new Set(operators.results.map(p => p.email.toLowerCase()))
-  return values.flatMap(value => {
-    const reason = erasedHashes.has(sha256(value.email)) ? 'erased_identity'
+  const erasedIds = new Set(people.results.filter(p => p.erased_at !== null).map(p => p.id))
+  const conflicts = values.flatMap(value => {
+    const reason = erasedHashes.has(sha256(value.email)) || erasedIds.has(value.id) ? 'erased_identity'
       : ids.has(value.id) || emails.has(value.email) ? 'existing_member_requires_review'
         : invited.has(value.email) ? 'existing_access_requires_review' : null
     return reason ? [{ memberId: value.id as string, reason }] : []
   })
+  const erasedOriginal = identities !== undefined &&
+    ([...identities.memberIds].some(id => erasedIds.has(id)) || [...identities.emails].some(email => erasedHashes.has(sha256(email))))
+  return { conflicts, erasedOriginal }
 }

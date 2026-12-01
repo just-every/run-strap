@@ -464,8 +464,8 @@ Judged from the code and tests at commit `8245508b82129e433902f4ee84f9c6e7903cbc
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 14 | 0 | 0 | 14 |
-| Target and push further | 49 | 42 | 46 | 137 |
-| All | 63 | 42 | 46 | 151 |
+| Target and push further | 49 | 43 | 45 | 137 |
+| All | 63 | 43 | 45 | 151 |
 
 | Clause | Title | Kind | Status | Evidence | Gap |
 | --- | --- | --- | --- | --- | --- |
@@ -593,7 +593,7 @@ Judged from the code and tests at commit `8245508b82129e433902f4ee84f9c6e7903cbc
 | `API-002` | Scoped integration lifecycle | target | done | `src/strap/integrations.ts`; `src/strap/integration-api.ts`; `src/strap/ui/integrations.ts`; `src/strap/http.ts`; `src/strap/archive-policy.mjs`; `migrations/core/0025_integrations.sql`; `docs/INTEGRATIONS.md`; `tests/integrations.test.mjs`; `tests/integrations-browser.mjs`; `tests/archive.test.mjs` |  |
 | `API-003` | Attendance outcome sharing | target | done | `src/strap/integration-attendance.ts`; `src/strap/integration-api.ts`; `src/strap/integrations.ts`; `src/strap/ui/integrations.ts`; `migrations/core/0026_integration-attendance-ref.sql`; `docs/INTEGRATIONS.md`; `tests/integrations.test.mjs`; `tests/integrations-browser.mjs`; `tests/archive.test.mjs` |  |
 | `MOVE-001` | Mindbody studio migration | target | partial | `src/strap/movein/csv.ts`; `src/strap/movein/index.ts`; `tests/strap.test.mjs` | Only a synthetic four-column member CSV is supported; actual Mindbody exports, billing, balances, bookings, waiver files and shadow renewal are unverified or absent. |
-| `MOVE-002` | WellnessLiving studio migration | target | missing |  | No implemented wellnessliving studio migration workflow or public-door acceptance coverage. |
+| `MOVE-002` | WellnessLiving studio migration | target | partial | `src/strap/movein/wellnessliving.ts`; `docs/MOVE-IN.md`; `tests/wellnessliving-import.test.mjs` | All Clients CSV maps reviewed member identities, identifies columns kept only in the original, and withdraws originals on identity erasure, including skipped client rows. Evidence uses synthetic data. Vendor-export testing, plans, families, balances, attendance, bookings, payments, waivers and cutover reconciliation remain open. |
 | `MOVE-003` | Vagaro studio migration | target | partial | `src/strap/movein/vagaro.ts`; `src/strap/ui/import.ts`; `tests/vagaro-import.mjs`; `docs/MOVE-IN.md` | Customer List workbook preview, inactive member import and reversal are covered with a synthetic workbook based on the documented report. A sanitized real export set, source reconciliation, calendar and attendance, packages and recurring terms, payments, family rights and signed forms remain open. |
 | `MOVE-004` | Momence studio migration | target | missing |  | No implemented momence studio migration workflow or public-door acceptance coverage. |
 | `MOVE-005` | Arketa studio migration | target | missing |  | No implemented arketa studio migration workflow or public-door acceptance coverage. |

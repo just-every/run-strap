@@ -71,28 +71,10 @@ export const vagaro = {
 const text = (cell: unknown) => typeof cell === 'string' ? cell.trim() : ''
 const invalidWorkbook = () => new ImportError('invalid_vagaro_workbook', 422, 'Choose an Excel (.xlsx) workbook from the Vagaro Customer List report')
 
-export async function vagaroUpload(request: Request): Promise<Record<string, unknown>> {
-  if (Number(request.headers.get('content-length')) > maxBytes + 8192) throw workbookTooLarge()
-  const reader = request.body?.getReader()
-  if (!reader) throw invalidWorkbook()
-  const parts: Uint8Array<ArrayBuffer>[] = []
-  let size = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size > maxBytes + 8192) {
-      await reader.cancel()
-      throw workbookTooLarge()
-    }
-    parts.push(value)
-  }
-  let file: FormDataEntryValue | null
-  try {
-    const form = await new Response(new Blob(parts), { headers: { 'content-type': request.headers.get('content-type')! } }).formData()
-    file = form.get('workbook')
-  } catch { throw invalidWorkbook() }
-  if (!file || typeof file === 'string' || !file.size) throw invalidWorkbook()
+export async function vagaroUpload(fields: FormData): Promise<Record<string, unknown>> {
+  const files = fields.getAll('workbook')
+  const file = files[0]
+  if (files.length !== 1 || !file || typeof file === 'string' || !file.size) throw invalidWorkbook()
   if (file.size > maxBytes) throw workbookTooLarge()
   return { format: 'vagaro', workbook: Buffer.from(await file.arrayBuffer()).toString('base64') }
 }

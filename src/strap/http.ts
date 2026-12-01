@@ -42,8 +42,8 @@ import { attendanceReport } from './attendance-report'
 import { cancellationsCsv } from './cancellations'
 import { sendWaiverLaunch, waiverLaunchStatuses } from './waiver-launch'
 import { deskRetailSnapshot, commandCatalogue, command, financeSnapshot, managerSnapshot, snapshot, sweep, type Actor } from './domain'
-import { importCommand, memberImportJobs } from './movein'
-import { vagaroUpload } from './movein/vagaro'
+import { importCommand, listMemberImports } from './movein'
+import { memberUpload } from './movein/upload'
 import { agentKeys, credentialCommand, fail, principal } from './credentials'
 import { inAppOnly, integrationCommand, integrationKeys } from './integrations'
 import { integrationResponse } from './integration-api'
@@ -87,7 +87,7 @@ async function state(env: Bindings, who: Actor, report = false): Promise<Record<
     const operator = await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{ name: string }>()
     return { ...await managerSnapshot(env.DB, who), displayName: operator?.name ?? '', mfa }
   }
-  const importJobs = who.role === 'owner' ? await memberImportJobs(env.DB, who.id) : []
+  const importJobs = await listMemberImports(env.DB, who)
   const operator = await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{ name: string }>()
   const current = await snapshot(env.DB, who, env.AUTH_ORIGIN), deliveries = await noticeDeliveries(env, who.role)
   const actorNames = who.role === 'owner' ? (await env.DB.prepare('SELECT id,display_name AS name FROM oa_operators').all()).results as {id:string;name:string}[] : []
@@ -412,9 +412,9 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         const name = url.searchParams.get('name') ?? ''
         await guard(env, who, path, name)
         const current = await state(env, who)
-        const workbookUpload = name === 'import.preview' && request.headers.get('content-type')?.startsWith('multipart/form-data;')
-        if (workbookUpload && who.role !== 'owner') fail('owner_required', 403)
-        const raw = workbookUpload ? await vagaroUpload(request) : await inputBody(request)
+        const memberFileUpload = name === 'import.preview' && /^multipart\/form-data\b/i.test(request.headers.get('content-type') ?? '')
+        if (memberFileUpload && who.role !== 'owner') fail('owner_required', 403)
+        const raw = memberFileUpload ? await memberUpload(request) : await inputBody(request)
         const input = formInput(name, raw, current.studio?.timeZone, current.locations)
         if (name === 'person.save' && !('active' in input)) input.active = false
         await guard(env, who, path, name, input)
@@ -444,8 +444,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         const personalBillingLaunch=name.startsWith('billing.')&&name.endsWith('.launch')
         const freezeLaunch=['freeze.accept.launch','freeze.end.accept.launch'].includes(name)
         if (!personalBillingLaunch && !freezeLaunch && !['billing.setup.start','billing.checkout.start','waiver.tablet.launch','intake.tablet.launch', 'import.preview', 'import.journal', 'booking.bulk.cancel', 'recognition.launch', 'mfa.totp.start', 'mfa.totp.confirm', 'mfa.recovery.renew', 'mfa.reset', 'mfa.remove', 'mfa.step-up'].includes(name)) return new Response(null, { status: 303, headers: { ...headers, location: back } })
-        const reviewSource = input.format === 'vagaro' ? { workbook: input.workbook } : { csv: input.csv }
-        return renderApp(await appState(env, who, back), back, { message: personalBillingLaunch || ['import.preview','import.journal'].includes(name) ? undefined : 'Saved.', result: name === 'import.preview' ? { ...(result as object), ...reviewSource } : result })
+        return renderApp(await appState(env, who, back), back, { message: personalBillingLaunch || ['import.preview','import.journal'].includes(name) ? undefined : 'Saved.', result: name === 'import.preview' ? { ...(result as object), csv: input.csv, csvBase64: input.csvBase64, formatKey: input.format, workbook: input.workbook } : result })
       }
       if (path === '/api/strap/command' || path === '/api/strap/agent/command') {
         const body = await inputBody(request)

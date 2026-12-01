@@ -5,12 +5,10 @@ import archivePolicy from './archive-policy.mjs';
 import { humanOwner, id, insist, instant, list, now, text, type Person, type RecordData, type State } from './domain/types';
 import type { Transaction } from './domain/store';
 import { hash } from './credentials';
-import { importContext } from './movein';
-import { Buffer } from 'node:buffer';
-import { vagaroArtifact, vagaroOriginalHasIdentity } from './movein/vagaro-workbook';
+import { commitMemberErasure } from './privacy-import-custody';
 import { privacyBillingKinds,retireBilling } from './privacy-billing';
 import { relationshipKinds,redactRelationship } from './privacy-related';
-import { retireD1ImportCustody, type D1Sql } from '../modules/import-kit/src/d1/index';
+import type { D1Sql } from '../modules/import-kit/src/d1/index';
 
 const disposable=new Set('memberCheckin memberProfile memberNote memberMessage memberPreference memberPreferenceEvent messagePreference messagePreferenceEvent messagePreferenceLaunch memberInvitation notice waiverLaunch waiverTabletLaunch intakeResponse intakeTabletLaunch attendanceAvailability attendancePlan renewalFollowup recognition recognitionLaunch recognitionPreference recognitionPreferenceEvent recoveryTask successProposal successTask reminderTask reminderTaskEvent classReminder marketingMessage marketingSuppression marketingSyncPending smsConsentReceipt smsTestSubmission smsTestInbound smsTestStatus privacyReview absencePreview'.split(' '));
 const automationKinds=new Set(['automationTask','automationOutcome','automationEvent','automationDeliveryPreview','automationDelivery','nurtureEnrollment','nurtureTask','nurtureOffer','introPreview']);
@@ -81,27 +79,6 @@ export async function disposeRetention(tx: Transaction, retained: RecordData) {
   tx.sql.push(...await portability.redactionStatements(),...await portability.invalidateTransfersStatements());
   tx.sql.push(tx.statement('DELETE FROM st_records WHERE id=? AND kind=?',retained.id,'privacyRetention'));
 }
-/** Collect Base's own checkpoint SQL without changing its policy or transaction boundary. */
-async function checkpoint(db: D1Database): Promise<D1Sql[]> {
-  const specs=new WeakMap<object,D1Sql>();
-  const prepare=(sql:string,params:unknown[]=[]): any => {
-    const native=params.length?db.prepare(sql).bind(...params):db.prepare(sql);
-    const wrapped=new Proxy(native,{get(target,key) {
-      if(key==='bind')return (...values:unknown[])=>prepare(sql,values);
-      if(key==='privacySql')return {sql,params};
-      const value=(target as any)[key];return typeof value==='function'?value.bind(target):value;
-    }});
-    specs.set(wrapped,{sql,params});return wrapped;
-  };
-  const recording=new Proxy(db,{get(target,key) {
-    if(key==='prepare')return prepare;
-    const value=(target as any)[key];return typeof value==='function'?value.bind(target):value;
-  }});
-  const portability=await createPortability({db:recording,policy:archivePolicy});
-  return [...await portability.redactionStatements(),...await portability.invalidateTransfersStatements()].map(statement=>{
-    const spec=(statement as any).privacySql ?? specs.get(statement);insist(spec,'privacy_checkpoint_unavailable',500);return spec;
-  });
-}
 const auditFields=new Set('id personId action command actorId actorRole staffMade right channel at createdAt changed'.split(' '));
 const privateFields=new Set('name email phone emergencyContact before after result requestBasis reason comment note notes cancelReason suppressionReason body subject recipient text signature url checkoutUrl providerSessionId paymentMethodId customerId'.split(' '));
 const financialReasons=new Set('initiation_fee late_cancel_fee no_show_fee late_move_fee fee_reversal freeze_fee_reversal guest_drop_in guest_drop_in_reversal appointment_price appointment_price_reversal appointment_price_restoration gift_card_issue gift_card_redemption retail_sale retail_return sales_tax sales_tax_reversal empty_place_incentive referral_reward cooling_off_unpaid_void late_cancel no_show attendance_correction cancellation_restored class_cancelled absence absence_restored unpaid_visit_settled private_appointment_move'.split(' '));
@@ -167,10 +144,8 @@ export async function eraseUsedMember(db: D1Database, tx: Transaction, request: 
   sql('DELETE FROM st_widget_signup_requests WHERE person_id=?',member.id);
   sql('DELETE FROM st_import_people_revisions WHERE person_id=?',member.id);
   // Redact every previous identity recorded by the owner, not just the current sign-in.
-  const emailHashes=new Set<string>();
   for(const email of new Set(identities.filter(value=>value.includes(String.fromCharCode(64))))) {
     const emailHash=await hash(email.toLowerCase());
-    emailHashes.add(emailHash);
     sql('DELETE FROM st_widget_signup_requests WHERE lower(email)=lower(?)',email);
     sql('INSERT OR IGNORE INTO st_erasure_journal(identity_hash,erased_at) VALUES(?,?)',emailHash,erasedAt);
     sql('DELETE FROM rer_mail_development_outbox WHERE instr(lower(message),lower(?))>0',email);
@@ -190,18 +165,10 @@ export async function eraseUsedMember(db: D1Database, tx: Transaction, request: 
   put('staffAction',{id:id(),action:'privacy.erase.confirm',command:'privacy.erase.confirm',personId:member.id,actorId:tx.who.id,actorRole:tx.who.role,staffMade:true,right:'privacy',channel:request.channel,at,
     before:{privacy:true,status:'verified',balanceCents:review.balanceCents},after:{privacy:true,status:'erased',receiptId:receipt.id,balanceCents:receipt.balanceAfterCents}});
   sql('UPDATE st_meta SET version=version+1 WHERE id=1');sql('DELETE FROM st_assert');
-  const context=importContext(db,tx.who), targets=context.storage.targets;
-  // Import custody regards a redacted, fenced identity as absent. The stable native ID remains for the ledger.
-  const privacyTargets={...targets,matches(row:any,dest:string,kind:string,key:string) {
-    return row?targets.matches(row,dest,kind,key):{sql:'EXISTS(SELECT 1 FROM st_people WHERE id=? AND erased_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM st_import_people_revisions WHERE person_id=?)',params:[key,key]};
-  }};
   try {
-    await retireD1ImportCustody({target:{kind:'member',id:member.id},values:[...new Set(identities)],related:{
-      original:(bytes,{name})=>name===vagaroArtifact&&vagaroOriginalHasIdentity(bytes,emailHashes),
-    }},native,
-      {...context,storage:{...context.storage,targets:privacyTargets}},await checkpoint(db));
+    await commitMemberErasure(db,tx.who,member.id,identities,native);
   } catch(error) {
-    if(/st_assert|CHECK constraint|IMPORT_ATOMIC_GUARD|IMPORT_FINAL_GUARD/.test(String(error)))insist(false,'privacy_review_changed',409);
+    if(/st_assert|CHECK constraint|IMPORT_ATOMIC_GUARD|IMPORT_FINAL_GUARD|IMPORT_CUSTODY_STATE_CHANGED/.test(String(error)))insist(false,'privacy_review_changed',409);
     throw error;
   }
   return receipt;
