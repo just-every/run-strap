@@ -10,7 +10,7 @@ const steps = (items: [string, string][]) => html`<ol class="steps">${items.map(
 
 export const autopay = html`<section class="band band-plum autopay" aria-labelledby="autopay-title"><div class="wrap">
   ${heading('autopay-title', html`Renewals · Sun Nov 1 ${arrow} Thu Nov 5`, 'The 1st, invoiced.')}
-  <p class="lede">212 memberships renew at 6:00 am. Strap issues each invoice and renews access, then tracks every payment you record until it is paid.</p>
+  <p class="lede">On renewal day, Strap issues invoices and renews access. See each outstanding balance and record payments against the invoice. Here’s an example with 212 memberships.</p>
   <div class="autopay-grid">
     <article class="card pay-card run-card"><header class="pay-head"><span class="pay-ico">${icon.card}</span><span><h3>Renewals <span>· Sun Nov 1</span></h3><p class="pay-sub">212 memberships · $36,608.00</p></span></header>
       <p class="stack" role="img" aria-label="196 paid, 12 part-paid, 4 unpaid, of 212">${runs.map(([k]) => html`<i class="${k}"></i>`)}</p>

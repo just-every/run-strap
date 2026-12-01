@@ -120,10 +120,13 @@ export function recordPayment(tx: Transaction, input: Record<string,unknown>) {
 export function renewalSettlement(state: State, invoice: RecordData, allocations = list(state,'contractPrepayment')) {
   const receipts = allocations.filter(a => a.chargeId === invoice.chargeId).flatMap(a => {
     const payment = state.records.get(a.paymentId);
-    return payment?.kind === 'payment' ? [{id:payment.data.id,reference:payment.data.reference,amountCents:a.amountCents,createdAt:payment.data.createdAt}] : [];
-  });
+    return payment?.kind === 'payment' && payment.data.personId === invoice.personId
+      ? [{id:payment.data.id,reference:payment.data.reference,amountCents:a.amountCents,createdAt:payment.data.createdAt}] : [];
+  }).sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   const paidCents = receipts.reduce((sum,r) => sum+r.amountCents,0);
-  const voidedCents: number = invoice.voidedUnpaidCents ?? 0;
+  const voidedCents = invoice.status === 'void' ? list(state,'charge')
+    .filter(c => c.reversesChargeId === invoice.chargeId && c.reason === 'cooling_off_unpaid_void')
+    .reduce((sum,c) => sum-c.amountCents,0) : 0;
   const outstandingCents = Math.max(0,invoice.amountCents-paidCents-voidedCents);
   const collectionStatus: 'void' | 'paid' | 'part-paid' | 'unpaid' =
     invoice.status === 'void' ? 'void' : outstandingCents === 0 ? 'paid' : paidCents > 0 ? 'part-paid' : 'unpaid';
@@ -131,7 +134,7 @@ export function renewalSettlement(state: State, invoice: RecordData, allocations
 }
 
 function invoiceReminderFacts(state: State, invoice: RecordData) {
-  const member = state.people.find(p => p.id === invoice.personId && p.active && !p.erasedAt);
+  const member = state.people.find(p => p.id === invoice.personId && p.role === 'member' && p.active && !p.erasedAt);
   const {outstandingCents,receipts,collectionStatus} = renewalSettlement(state,invoice);
   if (!member?.email || !outstandingCents || collectionStatus === 'void') return null;
   const studio = studioSettings(state), studioName = studio?.legalName || studio?.location || branding.name;
@@ -144,11 +147,17 @@ function invoiceReminderFacts(state: State, invoice: RecordData) {
     body:`Hello ${member.name},\n\nYour renewal invoice due ${dueDay} has a remaining balance of $${amount}. If you have already paid, please reply with your payment reference so we can match it.\n\nThank you,\n${studioName}`};
 }
 
-/** The invoice and its initial reminder draft commit together in the renewal sweep. */
+/** The initial draft commits with the invoice. An owner can review a fresh draft when the facts change. */
 export function prepareRenewalReminder(tx: Transaction, invoice: RecordData) {
   const facts = invoiceReminderFacts(tx.state,invoice);
-  if (facts) tx.put('draft',{id:id(),type:'reminder',status:'draft',personId:invoice.personId,recurringInvoiceId:invoice.id,
-    ...facts,createdAt:invoice.createdAt,createdBy:'system',createdByRole:'system'});
+  if (!facts) return null;
+  const existing = list(tx.state,'draft').find(d => d.type === 'reminder' && d.recurringInvoiceId === invoice.id
+    && d.basis === facts.basis && d.status !== 'discarded');
+  if (existing) return existing;
+  const draft = {id:id(),type:'reminder',status:'draft',personId:invoice.personId,recurringInvoiceId:invoice.id,
+    ...facts,createdAt:now(),createdBy:tx.who.id,createdByRole:tx.who.role};
+  tx.put('draft',draft);
+  return draft;
 }
 
 export function renewalReminderStale(state: State, draft: RecordData) {
@@ -165,6 +174,13 @@ function reminderBasis(state: State, personId: string) {
     payments:list(state,'payment').filter(r => r.personId === personId).map(r => [r.id,r.amountCents,r.reference])});
 }
 export function prepareReminder(tx: Transaction, input: Record<string,unknown>) {
+  if (input.recurringInvoiceId !== undefined) {
+    humanOwner(tx.who);
+    const invoice = record(tx.state,input.recurringInvoiceId,'recurringInvoice');
+    const draft = prepareRenewalReminder(tx,invoice);
+    insist(draft,'invoice_reminder_unavailable',409);
+    return draft;
+  }
   preparer(tx.who);
   const member = person(tx.state,input.personId,false), balanceCents = balance(tx.state,member.id);
   insist(balanceCents > 0,'nothing_owed',409);

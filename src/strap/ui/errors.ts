@@ -7,6 +7,7 @@ const messages: Record<string,string> = {
   payment_reference_used: 'This payment reference is already recorded. Check Payment history before recording another payment.',
   payment_exceeds_invoice_balance: 'The amount exceeds the renewal invoice’s remaining balance.',
   invoice_nothing_owed: 'This renewal invoice has no balance to pay.',
+  invoice_reminder_unavailable: 'An invoice reminder needs a balance due and an active member with an email address.',
   not_latest_version: 'The studio has published a newer waiver. Read and acknowledge the current version before booking.',
   waiver_acknowledgement_required: 'Read and acknowledge the current waiver on Classes before booking.',
   already_booked: 'You already have a booking or waitlist place for this class. Check your Classes page.',

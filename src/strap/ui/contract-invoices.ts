@@ -2,6 +2,7 @@ import { datePlain, money, when } from './format'
 import { packExpiration } from './pack-history'
 import { field, form, h, hidden, person, select, statusPill, textarea } from './shared'
 import { acceptancePresenceText } from '../domain/contract-sale-context'
+import { locationChoices, manyLocations } from './facts'
 
 const path = '/app/packs#freezes'
 const identity = () => hidden('requestId',crypto.randomUUID())
@@ -13,14 +14,20 @@ const acceptancePresence = () => `<label class="check"><input type="checkbox" na
 function invoiceRecord(s: any, invoice: any, staff: boolean) {
   const receiptList = invoice.receipts.map((receipt: any) =>
     `<li>${money(receipt.amountCents)} · ${h(receipt.reference)} · ${when(s,receipt.createdAt)}</li>`).join('')
-  const recordPayment = staff && invoice.outstandingCents > 0 && invoice.collectionStatus !== 'void' && !invoice.erased
-    ? `<details><summary>Record a payment for this invoice</summary>${form('payment.record',path,
+  const collectible = staff && invoice.outstandingCents > 0 && invoice.collectionStatus !== 'void' && !invoice.erased
+  const recordPayment = collectible
+    ? `<details><summary>Record a payment for this invoice</summary>${form('payment.record','/app/packs#renewal-collections',
       hidden('personId',invoice.personId)+hidden('recurringInvoiceId',invoice.id)
+      +(manyLocations(s) ? select('locationId','Received at',locationChoices(s),'studio','') : '')
       +field('amount','Amount received','','text','required inputmode="decimal"')+field('reference','Payment reference','','text','required maxlength="160"'),
       'Record external payment','quiet')}</details>` : ''
+  const member = s.people?.find((p: any) => p.id === invoice.personId)
+  const currentReminder = s.drafts?.some((d: any) => d.recurringInvoiceId === invoice.id && !d.stale && d.status !== 'discarded')
+  const prepareReminder = collectible && member?.role === 'member' && member.active && member.email && !currentReminder
+    ? form('reminder.prepare','/app/packs#drafts',hidden('recurringInvoiceId',invoice.id),'Prepare invoice reminder','quiet') : ''
   return `<article id="invoice-${h(invoice.id)}" data-recurring-invoice="${h(invoice.id)}"><h3>${staff ? h(person(s,invoice.personId))+' · ' : ''}Renewal invoice · ${statusPill(invoice.collectionStatus)}</h3>
     <p>Due ${when(s,invoice.dueAt,invoice.timeZone)} · ${money(invoice.amountCents)} invoiced · ${money(invoice.paidCents)} recorded · ${money(invoice.outstandingCents)} due.${invoice.voidedCents ? ' '+money(invoice.voidedCents)+' voided.' : ''}</p>
-    ${receiptList ? `<p>Receipts for this invoice</p><ul>${receiptList}</ul>` : ''}${recordPayment}</article>`
+    ${receiptList ? `<p>Receipts for this invoice</p><ul>${receiptList}</ul>` : ''}${recordPayment}${prepareReminder}</article>`
 }
 
 function renewalCollections(s: any, data: any, staff: boolean) {

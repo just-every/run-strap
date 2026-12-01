@@ -127,10 +127,12 @@ payment for this invoice**. Enter the amount received and a unique payment
 reference. Strap applies the receipt only to that invoice. Members can review
 their own invoice balances and receipts in **My packs**.
 
-Each new renewal invoice with a balance creates one draft in **Prepared packs
-and reminders**. Review the recipient and message, then approve the exact
-text to download from **Approval history**. A payment or other change to the
-invoice balance or recipient blocks approval of that draft.
+Each new renewal invoice with a balance and an active member with an email
+address creates one draft in **Prepared packs and reminders**. Review the
+recipient and message, then approve the exact text to download from **Approval
+history**. A payment or other change to the invoice balance or recipient blocks
+approval of that draft. If a balance remains, use **Prepare invoice reminder**
+on the invoice to review the updated amount and recipient.
 
 ## Renewal disclosures and future prices
 
