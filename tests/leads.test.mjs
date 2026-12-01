@@ -234,7 +234,7 @@ test('RPT-005: first-source intro purchases, confirmed conversion, lapse and all
       if(anchor==='source-record') assert.ok(detail.text.includes(decodeURIComponent(url.split('=')[1].split('#')[0])))
     }
   }
-  if(process.env.STRAP_PROOF_DIR) await (await import('./lead-report-browser.mjs')).introConversionBrowser(h,owner,report)
+  if(process.env.STRAP_PROOF_DIR) await (await import('./lead-report-browser.mjs')).introConversionBrowser(h,owner,report,unallocated.id)
 })))
 
 // One public-door journey shares actual elapsed routine sources across recovery

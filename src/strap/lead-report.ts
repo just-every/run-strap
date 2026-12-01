@@ -7,8 +7,8 @@ export const leadReportDefinitions = [
   'Recorded intro bookings and external membership outcomes come only from retained lead events. An intro booking is not an intro purchase. An external membership outcome is not a native membership conversion, collected payment or permission to contact.',
   'Visits are current corrected attended bookings in confirmed status, with class start at or after the first retained inquiry and at or before this report instant. Two or more visits mean repeat attendance. Future check-ins, no-shows, excused and canceled bookings do not count. Corrections can reduce these counts without deleting the recorded pipeline history.',
   'Incomplete follow-up means a current inquiry that is neither membership nor lost; overdue means its recorded due instant is before the report instant. Lost is an owner-recorded pipeline outcome, not an inferred membership lapse. Source filters use the exact recorded source after trimming.',
-  'Intro purchases are confirmed sales since the first inquiry. A confirmed membership conversion is a purchased membership offer linked to that intro or the first issued recurring invoice directly following its pack. Accepted recurring terms awaiting an invoice are shown separately. An intro has lapsed once it expires without a conversion or an accepted agreement awaiting its first invoice.',
-  'Billed is the original amount on the linked intro and conversion charges. Collected is the gross amount of positive receipts explicitly allocated to those charges. Unallocated receipts, refunds and later renewal invoices are outside these totals. Campaign spending and campaign-attributed revenue are unavailable.'
+  'Intro purchases are confirmed sales since the first inquiry. A confirmed membership conversion is a purchased membership offer linked to that intro or a non-void first recurring invoice directly following its pack. Accepted recurring terms awaiting an invoice are shown separately. An intro has lapsed once it expires without a conversion or an accepted agreement awaiting its first invoice.',
+  'Billed is the original amount on the linked intro and conversion charges. Collected is the gross amount of external receipts explicitly allocated to those charges. Unallocated receipts, gift tender, refunds and later renewal invoices are outside these totals. Campaign spending and campaign-attributed revenue are unavailable.'
 ]
 
 const revenueUrl = (id: string) => '/app/revenue?sourceId='+encodeURIComponent(id)+'#source-record'
@@ -18,14 +18,15 @@ type IntroStatus = 'active' | 'awaiting-invoice' | 'lapsed' | 'converted'
 function introEvidence(state: State, asOf: string) {
   const sales = list(state,'introSale').filter(sale => sale.createdAt <= asOf)
   const offers = list(state,'nurtureOffer').filter(offer => offer.status === 'purchased' && offer.purchasedAt <= asOf)
-  const invoices = list(state,'recurringInvoice').filter(invoice => invoice.createdAt <= asOf)
+  const invoices = list(state,'recurringInvoice').filter(invoice => invoice.createdAt <= asOf && invoice.status !== 'void')
   const terms = list(state,'recurringTerms').filter(terms => terms.acceptedAt <= asOf)
   const allocations = list(state,'contractPrepayment').filter(allocation => allocation.createdAt <= asOf)
   const ledger = (charge: RecordData) => {
     const receipts = allocations.filter(allocation => {
       const payment = state.records.get(allocation.paymentId)
       return allocation.chargeId === charge.id && allocation.packId === charge.packId
-        && payment?.kind === 'payment' && payment.data.amountCents > 0 && payment.data.createdAt <= asOf
+        && payment?.kind === 'payment' && payment.data.amountCents > 0 && payment.data.reason !== 'gift_card_redemption'
+        && payment.data.createdAt <= asOf
     }).map(allocation => ({allocationId:allocation.id,paymentId:allocation.paymentId,
       amountCents:Number(allocation.amountCents),url:revenueUrl(allocation.paymentId)}))
     return {chargeId:charge.id,billedCents:Number(charge.amountCents),collectedCents:sumCents(receipts),

@@ -180,11 +180,18 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
       assert.equal((await h.send('/api/strap/command',{name:'mfa.verify',input:{code:'synthetic-strap-1'}},'',{authorization:`Bearer ${token}`})).status,401)
     }
     const introMember=await h.person('ArchiveIntro'),introAlias=await h.person('ArchiveIntroAlias');
+    await h.cmd('lead.create',{personId:introMember.id,ownerId:renewalInput.ownerId,source:'Archive inquiry',
+      requestId:'archive-intro-inquiry',nextAction:'Follow up on the intro',dueAt:'2099-11-01T00:00:00Z'});
     await h.cmd('intro.identity.verify',{personId:introMember.id,householdChecked:true,reason:'Archive identity verified'});
     await h.cmd('intro.identity.verify',{personId:introAlias.id,samePersonAsId:introMember.id,householdChecked:true,reason:'Archive second account verified'});
     const introOffer=await h.cmd('intro.offer.save',{name:'Archived two-week intro',days:14,credits:2,amountCents:3900,eligibility:'new',limit:'person'});
     const introPreview=await h.cmd('intro.preview',{offerId:introOffer.id,requestId:'synthetic-strap-840'},introMember.cookie);
     const introSale=await h.cmd('intro.purchase',{id:introPreview.id,key:introPreview.key,confirm:true},introMember.cookie);
+    const funnelPath='/api/strap/reports/leads?funnelSource=Archive+inquiry';
+    const funnelBefore=await h.send(funnelPath,undefined,h.owner);
+    assert.equal(funnelBefore.status,200);
+    assert.equal(funnelBefore.value.rows[0].introSales[0].id,introSale.id);
+    assert.equal(funnelBefore.value.totals.billedCents,3900);
     const signingGuardian=await h.person('ArchiveGuardian');
     let signingFamily=await h.cmd('household.save',{name:'Archived signature family'});
     signingFamily=await h.cmd('household.guardian.link',{id:signingFamily.id,guardianId:signingGuardian.id,evidenceReference:'synthetic-strap-archive-authority'});
@@ -294,6 +301,9 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const restoredDownload=await h.send('/api/strap/exit.json',undefined,restoredOwner)
     assert.equal(restoredDownload.status,200)
     assert.deepEqual(restoredDownload.value.tables,portable.tables)
+    const funnelAfter=await h.send(funnelPath,undefined,restoredOwner);
+    assert.equal(funnelAfter.status,200);
+    for(const field of ['rows','sources','totals']) assert.deepEqual(funnelAfter.value[field],funnelBefore.value[field]);
     await h.cmd('widget.settings.save',{enabled:true,origins:[widgetOrigin],confirm:true},restoredOwner);
     const widgetRestoredMember=await h.signIn(member.email);
     await h.cmd('booking.book',{classId:timetable.classes[0].id,selection:archivedSelection.token,adultConfirmed:true},widgetRestoredMember,410);

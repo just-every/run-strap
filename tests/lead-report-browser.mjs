@@ -65,8 +65,8 @@ export async function leadReportBrowser(h,{ana,unknown,ownerId}) {
   })
 }
 
-export async function introConversionBrowser(h,owner,report) {
-  await reportViews(h,owner,async({page,funnel,shot})=>{
+export async function introConversionBrowser(h,owner,report,unallocatedId) {
+  await reportViews(h,owner,async({page,funnel,shot,width})=>{
     await page.getByRole('link',{name:'View conversion funnel',exact:true}).click()
     await funnel.getByText('One day of Mat',{exact:true}).first().waitFor()
     await shot('intro-conversions')
@@ -90,5 +90,23 @@ export async function introConversionBrowser(h,owner,report) {
     await page.goBack()
     await row.getByRole('link',{name:'$60.00 allocated receipt',exact:true}).click()
     assert.match(await page.getByLabel('Retained source record',{exact:true}).inputValue(),/MAT-ALLOCATED/)
+
+    if(width===390) {
+      await page.goto(h.origin+sale.url)
+      await page.getByText('Allocate an actual external receipt',{exact:true}).click()
+      const allocation=page.locator('#receipt-allocation')
+      await allocation.getByLabel('Paid plan',{exact:true}).selectOption(sale.packId)
+      await allocation.getByLabel('Existing receipt',{exact:true}).selectOption(unallocatedId)
+      await allocation.getByLabel('Original pack charge',{exact:true}).selectOption(sale.ledger.chargeId)
+      await allocation.getByLabel('Receipt amount allocated',{exact:true}).fill('10.00')
+      await allocation.getByLabel('Allocation reference',{exact:true}).fill('MAT-INTRO-ALLOCATION')
+      await allocation.getByRole('button',{name:'Record receipt allocation',exact:true}).click()
+      await page.goto(h.origin+'/app/leads?funnelSource=Website#lead-funnel')
+      await row.getByRole('link',{name:'$10.00 allocated receipt',exact:true}).waitFor()
+      const updated=await h.send('/api/strap/reports/leads?funnelSource=Website',undefined,owner)
+      assert.equal(updated.status,200)
+      assert.equal(updated.value.totals.collectedCents,source.collectedCents+1000)
+      assert.match(await summary.getByRole('cell').filter({hasText:' billed'}).innerText(),/\$70\.00 collected/)
+    }
   })
 }

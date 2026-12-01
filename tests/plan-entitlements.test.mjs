@@ -598,6 +598,14 @@ test('Intro conversion: expiry alone never renews; member accepts or declines ex
     assert.equal(state.charges.filter(c=>c.personId===p.id).length,1,'no unaccepted renewal charge');
   }
   assert.equal(state.recurring.terms.find(r=>r.id===unanswered.proposal.id).acceptedAt,undefined);
+  const cancellation=await h.cmd('plan.cancellation.statutory',{packId:invoice.packId,reasonCode:'cooling-off',
+    documentedAt:a.acceptedAt,evidenceReference:'Recorded request during the original cooling-off window',requestId:'funnel-cooling-off'},accepted.cookie);
+  assert.equal(cancellation.status,'applied');
+  assert.equal((await h.state()).recurring.invoices.find(i=>i.id===invoice.id).status,'void');
+  const afterVoid=await funnel();
+  assert.equal(afterVoid.totals.nativeMembershipConversions,0,'the void invoice no longer confirms a membership conversion');
+  assert.equal(afterVoid.totals.billedCents,14700,'the conversion charge is excluded while original intro charges remain');
+  assert.deepEqual(afterVoid.rows.find(row=>row.personId===accepted.id).introSales[0].conversions,[]);
 }));
 
 
