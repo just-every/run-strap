@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { run } from './harness.mjs'
 import { fixedClock } from './fixed-clock.mjs'
+import { totp } from './mfa-helpers.mjs'
 import { parseCsv, assertReportDownloads, assertCancellationDownload, assertNativeDownloads } from './report-downloads.mjs'
 
 const hour = 3_600_000
@@ -110,6 +111,11 @@ test('SUCCESS-004: approved class-offer responses follow later visits and alloca
   if (process.env.STRAP_PROOF_DIR || process.env.CI) await (await import('./reports-browser.mjs')).recoveryOutcomesBrowser(h,campaign)
   await h.cmd('preferences.save',{revision:1,requestId:'recovery-opt-out',marketingInApp:false},declined.cookie)
   assert.deepEqual((await read()).cohorts[1].rows,[],'members can leave the report through the existing in-app offer opt-out')
+  await advance(31*24)
+  h.owner = await h.signIn(h.auth.OWNER_EMAIL)
+  await h.cmd('mfa.verify',{code:totp(h.mfaOwner.secret)},h.owner)
+  const mature = (await read()).cohorts[0]
+  assert.deepEqual([mature.status,mature.small,mature.incomplete],['inconclusive',true,false],'a mature small cohort stays inconclusive')
 })))
 
 test('RPT-002 / RPT-006: attendance, usable-seat occupancy and historical member/staff cancellations drill to their public source records', () => run(async h => {
@@ -787,7 +793,7 @@ test('RPT-001 and RPT-003: period churn and native recurring lifecycle reconcile
 }))
 
 
-test('RPT-003: reviewed eighteen-month historical terms join native cutover renewals and terminations with labeled source and payment evidence', () => run(async h => {
+test('RPT-003: reviewed eighteen-month historical terms join native cutover renewals and terminations with labeled source and payment evidence', t => fixedClock(t,import.meta.url,'2026-10-15T16:00:00Z',() => run(async h => {
   await h.confirmSetup(h.owner)
   for(const [code,label] of [['moved-away','Moved away'],['price','Price']])await h.cmd('plan.cancellation.reason.save',{code,label,active:true,revision:0})
   await h.cmd('studio.save',{location:'Brooklyn studio',timeZone:'America/New_York'})
@@ -854,7 +860,7 @@ test('RPT-003: reviewed eighteen-month historical terms join native cutover rene
   assert.deepEqual(values.map(v=>Object.fromEntries(keys.map((k,i)=>[k,v[i]]))),report.rows)
   await assertNativeDownloads(h,path,['','month='+cohort.acquisitionMonth],[member.cookie,coach.cookie,''])
   if(process.env.STRAP_PROOF_DIR)await(await import('./reports-browser.mjs')).retentionHistoryBrowser(h,report,original)
-}))
+})))
 
 test('RPT-004: monthly annual-plan, ten-pack and gift cash, earned value and liabilities reconcile through recorded sales, attendance, partial funding refund and source downloads',async()=>{
   if(process.env.STRAP_FINANCE_TIMING==='1'){await(await import('./finance-timing.mjs')).financeTiming();return}

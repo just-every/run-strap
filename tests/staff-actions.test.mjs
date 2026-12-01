@@ -449,37 +449,41 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
         await refused(h,door,{packId:preview.packId,mode:'renewal',credits:7,amountCents:13000,expiresAt:'2100-07-30T00:00:00.000Z',requestId:randomUUID()},h.owner,409)
       },
     }
-    const prepareDeskOffer=async name=>{
-      const member=await h.person(name);
+    const prepareDeskOffer=async (member,classId,revision=0)=>{
       await h.cmd('waiver.acknowledge',{id:(await h.state()).waiver.id},member.cookie);
       await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:2,amountCents:3000,expiresAt:'2099-12-31T00:00:00Z'})).id});
-      await h.cmd('preferences.save',{revision:0,requestId:randomUUID(),marketingInApp:true,consentStatement:'Member requested studio class offers'},member.cookie);
-      const entry=await publish('Empty desk class',64,2),preview=await h.cmd('lead.empty.prepare',{classId:entry.id,personIds:[member.id],leadMinutes:10080,maxPer30Days:1,incentiveCents:0,budgetCents:0,text:'Open class for this member'});
+      await h.cmd('preferences.save',{revision,requestId:randomUUID(),marketingInApp:true,consentStatement:'Member requested studio class offers'},member.cookie);
+      const offeredClassId=classId??(await publish('Empty desk class',64,2)).id;
+      const preview=await h.cmd('lead.empty.prepare',{classId:offeredClassId,personIds:[member.id],leadMinutes:10080,maxPer30Days:1,incentiveCents:0,budgetCents:0,text:'Open class for this member'});
       await h.cmd('lead.empty.approve',{id:preview.id,key:preview.key});
-      return {member,offer:(await h.state(member.cookie)).emptyPlaces.offers[0]};
+      return (await h.state(member.cookie)).emptyPlaces.offers.find(offer=>offer.campaignId===preview.id);
     };
     actions['lead.empty.accept']=async door=>{
-      const {member,offer}=await prepareDeskOffer('EmptyDeskMember');
-      emptyDeskOffer=offer;const input={id:offer.id,requestId:randomUUID(),channel:'phone'};
+      const member=await h.person('EmptyDeskMember');
+      emptyDeskOffer=await prepareDeskOffer(member);
+      const input={id:emptyDeskOffer.id,requestId:randomUUID(),channel:'phone'};
       const result=await checkAudit(door,input);assert.equal(result.result.status,'booked');assert.equal(result.event.personId,member.id);
       assert.equal((await h.state(member.cookie)).bookings.find(b=>b.id===result.result.id).status,'booked');
       await h.cmd(door,input);assert.equal((await h.state()).staffActions.filter(a=>a.requestId===input.requestId).length,1);
     };
     actions['lead.empty.decline']=async door=>{
-      const {member,offer}=await prepareDeskOffer('EmptyDeskDecline');
-      emptyDeskDecline=offer;
-      const input={id:offer.id,requestId:randomUUID(),channel:'phone'};
+      emptyDeskDecline=await prepareDeskOffer(ben,emptyDeskOffer.classId,1);
+      const input={id:emptyDeskDecline.id,requestId:randomUUID(),channel:'phone'};
       const page=await h.send('/app/leads',undefined,h.owner);
       assert.equal(page.status,200);
       assert.match(page.text,/Record member decline/);
       const {event,result}=await checkAudit(door,input);
-      assert.deepEqual([event.personId,event.before.status,event.after.status],[member.id,'offered','declined']);
-      const memberState=await h.state(member.cookie);
-      assert.equal(memberState.emptyPlaces.offers.find(row=>row.id===offer.id).status,'declined');
-      assert.equal(memberState.bookings.length,0);
+      assert.deepEqual([event.personId,event.before.status,event.after.status],[ben.id,'offered','declined']);
+      const memberState=await h.state(ben.cookie);
+      assert.equal(memberState.emptyPlaces.offers.find(row=>row.id===emptyDeskDecline.id).status,'declined');
+      assert.ok(!memberState.bookings.some(booking=>booking.classId===emptyDeskDecline.classId));
       assert.deepEqual(await h.cmd(door,input),result);
       await refused(h,door,{...input,requestId:randomUUID()},h.owner,409);
       assert.equal((await h.state()).staffActions.filter(a=>a.requestId===input.requestId).length,1);
+      const history=await h.send('/app/people?person='+encodeURIComponent(ben.id)+'&auditCommand='+door,undefined,h.owner);
+      assert.equal(history.status,200);
+      assert.match(history.text,/Record member decline/);
+      assert.match(history.text,/Class offer · Empty desk class · declined/);
     };
     actions['lead.nurture.purchase']=async door=>{
       const member=await h.person('NurtureDeskMember');await h.cmd('waiver.acknowledge',{id:(await h.state()).waiver.id},member.cookie);
