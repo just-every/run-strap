@@ -4710,7 +4710,7 @@
       "executable": false
     },
     "tests/reports.test.mjs": {
-      "sha256": "f65e0a17523eb879f390badb1ff7ee93a9c324140ed8861f964c22ae4a160970",
+      "sha256": "95288b8510926027040e258f95995e4d7e0bedcf261d38b2264c0488a16200ab",
       "executable": false
     },
     "tests/reservations-browser.mjs": {

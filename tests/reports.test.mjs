@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile, rename, writeFile } from 'node:fs/promises'
 import { run } from './harness.mjs'
 import { fixedClock } from './fixed-clock.mjs'
 import { parseCsv, assertReportDownloads, assertCancellationDownload, assertNativeDownloads } from './report-downloads.mjs'
@@ -14,8 +15,8 @@ test('BILL-013: the authorized renewal forecast follows freezes and terminations
   const frozen = await h.person('Frozen'), ending = await h.person('Ending'), westMember = await h.person('WestMember')
   const finance = await h.person('Finance'), instructor = await h.person('Coach','instructor')
   const due = '2027-06-02T02:00:00.000Z'
-  const agreement = async (member,planName,amountCents,locationId,accepted = true) => {
-    const draft = await h.cmd('pack.prepare',{personId:member.id,kind:'unlimited',planName,amountCents,expiresAt:due,locationId})
+  const agreement = async (member,planName,amountCents,locationId,{accepted = true,expiresAt = due} = {}) => {
+    const draft = await h.cmd('pack.prepare',{personId:member.id,kind:'unlimited',planName,amountCents,expiresAt,locationId})
     const pack = await h.cmd('pack.approve',{id:draft.id})
     const proposal = await h.cmd('plan.recurring.prepare',{packId:pack.id,intervalMonths:1,requestId:`forecast-${pack.id}`})
     return accepted ? h.cmd('plan.recurring.accept',{id:proposal.id,key:proposal.key},member.cookie) : proposal
@@ -23,7 +24,7 @@ test('BILL-013: the authorized renewal forecast follows freezes and terminations
   const travel = await agreement(frozen,'Monthly Mat',12000,'studio')
   const cancellation = await agreement(ending,'Monthly Barre',9000,'studio')
   const westTerms = await agreement(westMember,'Monthly Mat',4000,west.id)
-  await agreement(frozen,'Unsigned plan',50000,'studio',false)
+  await agreement(frozen,'Unsigned plan',50000,'studio',{accepted:false})
 
   const api = '/api/strap/reports/renewal-forecast', pagePath = '/app/renewal-forecast'
   const get = async (query = {}, cookie = h.owner) => {
@@ -87,6 +88,26 @@ test('BILL-013: the authorized renewal forecast follows freezes and terminations
   assert.equal((await get({location:west.id},finance.cookie)).totals.expectedCents,0)
   await grant('collection')
   for (const path of [api,pagePath]) assert.equal((await h.send(path,undefined,finance.cookie)).status,403)
+
+  const dueSoon = new Date(Date.now()+120000).toISOString()
+  const imminent = await agreement(frozen,'Studio Membership',5000,'studio',{expiresAt:dueSoon})
+  assert.equal((await get()).rows.find(row => row.agreementId === imminent.id).amountCents,5000)
+  const clock = process.env.STRAP_RECOVERY_CLOCK
+  const offset = Number(await readFile(clock,'utf8'))
+  const afterDue = Math.ceil((Date.parse(dueSoon)+2000-(Date.now()-offset*1000))/1000)
+  await writeFile(clock+'.new',String(afterDue))
+  await rename(clock+'.new',clock)
+  const dueReport = await get()
+  assert.ok(dueReport.generatedAt > dueSoon)
+  assert.equal((await h.send(pagePath,undefined,h.owner)).status,200)
+  const afterDueRead = await h.state()
+  assert.deepEqual(afterDueRead.recurring.invoices,before.recurring.invoices)
+  assert.deepEqual(afterDueRead.payments,before.payments)
+  await (await h.mf.getWorker()).scheduled()
+  const invoiced = await h.state()
+  const issued = invoiced.recurring.invoices.filter(row => row.recurringTermsId === imminent.id)
+  assert.deepEqual(issued.map(row => [row.dueAt,row.amountCents]),[[dueSoon,5000]])
+  assert.deepEqual(invoiced.payments,before.payments)
 })))
 
 test('RPT-002 / RPT-006: attendance, usable-seat occupancy and historical member/staff cancellations drill to their public source records', () => run(async h => {
