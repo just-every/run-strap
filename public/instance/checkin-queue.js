@@ -1,5 +1,5 @@
 (() => {
-  // Keep requests with the open page. They contain only the form's command fields.
+  // Keep requests with the open page, using only the form's command fields.
   const pending = new Map()
   let sending = false
   let retry

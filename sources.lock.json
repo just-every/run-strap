@@ -665,10 +665,6 @@
       "sha256": "5c781f19b878642901420350f506310481a544403dc5f5cacc80c8f792b7cd55",
       "executable": false
     },
-    "public/brand/app/checkin-queue.js": {
-      "sha256": "7e02edee2510fcc197471fe1c91ddf756d22ed18d68f773e10c77ac7c663446f",
-      "executable": false
-    },
     "public/brand/app/intake-tablet.css": {
       "sha256": "63bf19ade11969936ee59b8f26d119c3d289b0a3b0cdb7c0ea968c39551c5348",
       "executable": false
@@ -771,6 +767,10 @@
     },
     "public/fonts/README.md": {
       "sha256": "2665d61930bb8c48a2dee203cd97b3b982a0b500959fdba33d119bec10798dd0",
+      "executable": false
+    },
+    "public/instance/checkin-queue.js": {
+      "sha256": "f34cb3a7c29933a5124a97d1e717c75190f70bdf7232bfeba94f524cf851e69f",
       "executable": false
     },
     "public/instance/profile-save.js": {
@@ -3890,7 +3890,7 @@
       "executable": false
     },
     "src/strap/ui/checkin-queue.ts": {
-      "sha256": "f390d0ae35978c15f4630b2b43e5c83005d22e07dbce19a8a907a5f1fa0d2ccf",
+      "sha256": "59325553dd661fd35e0901d8eab449707603389c7fe06685db828465fabf53fd",
       "executable": false
     },
     "src/strap/ui/checkin.ts": {
