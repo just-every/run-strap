@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "73f677557bdd7c81f6d62b61017200ed79cf04e052742a315ad6a6ab5b3b1c9e",
+      "sha256": "7556df4c48b9054711d1b77e0f6d2f15362c800a523c907f7411736d231457df",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "6a05b2164a334c6aea346b67afd1287dfb8a059d620de3e569bf33590ec2df57",
+      "sha256": "4423723964d3f6bb545bb4f27bda8a676330a1f43a9f6626ef58981613fbc527",
       "executable": false
     },
     "DEMO.md": {
@@ -354,7 +354,7 @@
       "executable": false
     },
     "docs/AGENT-COMMANDS.md": {
-      "sha256": "495133a4de20e12826d68b2513fe38e861935bac770e60998f33ba4cd437aab7",
+      "sha256": "4c1da3aa14b6f492beaf33e51383b2118d71be5502d17bf4d92a3ffb14a992c2",
       "executable": false
     },
     "docs/AUTOMATION.md": {
@@ -370,11 +370,11 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "55f3b9305cf95e74bd13eb10e50756923035227c247491d16250171492eff7ce",
+      "sha256": "5a2a358cb87e4cd5f4eed6b0d8b5bac3916d5861eaa27c6c86b45849e0132d4b",
       "executable": false
     },
     "docs/classes.md": {
-      "sha256": "e4af6b7096168d7bb874b7a9e8ed16ed7c7a6b03a51936374e9b9c9cf1762068",
+      "sha256": "7df47021574fdd624bda86fbb6838d7810a083ab0bb62060aabb2dc6567e4ba2",
       "executable": false
     },
     "docs/COURSES.md": {
@@ -3342,7 +3342,7 @@
       "executable": false
     },
     "src/strap/domain/demand.ts": {
-      "sha256": "3eb7c3fcb0726eb4840eb0c984b614d7ebbd02fc4bb8e5f8ed4cbf112a423184",
+      "sha256": "923db89a1294ef27df83a627a97feb001e52d2a729d69cfdacec261b99199323",
       "executable": false
     },
     "src/strap/domain/desk.ts": {
@@ -3402,7 +3402,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "e4ad841774f574dbf9248e58452cd6d01917686eb2a48578823612c257519822",
+      "sha256": "2f333acd6408f0cf661cfcc92bb18cbaf55f4927f7a4bd595a6a8af653434d5f",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3918,7 +3918,7 @@
       "executable": false
     },
     "src/strap/ui/classes.ts": {
-      "sha256": "80f91b93524c43e3dec429bbb4b40f32c84a8a58ea598de1fc625bcf2bd4be29",
+      "sha256": "90e69c3dafa42da54a9cba9af57ce920ce613815769db3f1d03efd56578e5ec7",
       "executable": false
     },
     "src/strap/ui/client-appointments.ts": {
@@ -3926,7 +3926,7 @@
       "executable": false
     },
     "src/strap/ui/closures.ts": {
-      "sha256": "42a7d2ef43d32f00f3bafce1d8f4d86ae53e3b128b5935a4e347756e27f4d752",
+      "sha256": "b919c46f8fbe751de119d8714760df298cc274d97afe65e0e3e3ffc2e89902e6",
       "executable": false
     },
     "src/strap/ui/contract-cancellations.ts": {
@@ -3946,7 +3946,7 @@
       "executable": false
     },
     "src/strap/ui/demand.ts": {
-      "sha256": "6d08e3782a35d3d833b696e975cc0ec210e3bb8bc6bd569538cc82c0e19485d7",
+      "sha256": "fa890d662d9bdfaa922f63cfd4fb779e9cb366ce5fb6673d22627a26af852583",
       "executable": false
     },
     "src/strap/ui/desk.ts": {
@@ -4434,11 +4434,11 @@
       "executable": false
     },
     "tests/demand-browser.mjs": {
-      "sha256": "f8f0cb7bbe67d1c979059bd8b06886fb982b06bdbaf403abe0b3378177877df6",
+      "sha256": "0a851edd18001d080a7eaf055dba6c5fc081728b11e42865f9c2b01701308777",
       "executable": false
     },
     "tests/demand.test.mjs": {
-      "sha256": "06b7d2c19b31abb378a565894b2e6986525806a5f5442f68e82b00716c35c8ef",
+      "sha256": "13fbf6c50a6318d1270acf3d4183b2689f5da489dfd6543ef13b764a426e76ec",
       "executable": false
     },
     "tests/demo-worker.ts": {
