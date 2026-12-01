@@ -47,7 +47,7 @@ function expire(tx: Transaction, entry: RecordData) {
   for (const booking of list(tx.state,'booking').filter(b => b.classId === entry.id && b.status === 'offered' && b.offer.expiresAt <= at)) {
     tx.reached(booking.offer.expiresAt);
     tx.put('booking',{...booking,status:'cancelled',cancelledAt:at,cancelledBy:'system',cancelledByRole:'system',cancellation:'offer_expired',refunded:false,feeCents:0,offer:{...booking.offer,expiredAt:at}});
-    putNotice(tx,{id:`notice:expired:${booking.id}`,personId:booking.personId,bookingId:booking.id,classId:entry.id,
+    putNotice(tx,{id:`notice:expired:${booking.id}`,personId:booking.guestName ? booking.sponsorId : booking.personId,bookingId:booking.id,classId:entry.id,
       subject:`Offer expired: ${titleOf(entry)}, ${whenText(tx.state,entry.start,entry.timeZone)}`,body:'The spot was not claimed in time, so it went to the next person waiting. You are off the waitlist; no credit was used.'});
   }
 }
@@ -60,7 +60,7 @@ export function promote(tx: Transaction, entry: RecordData) {
   let vacancies = seatCapacity(tx.state,entry,all).onlineOpen;
   for (const candidate of all.filter(b => b.status === 'waitlisted').sort(fifo)) {
     if (vacancies <= 0) break;
-    if (!tx.state.people.some(p => p.id === candidate.personId && p.active && !p.erasedAt) || !acknowledged(tx.state,candidate.personId,entry)) continue;
+    if (!tx.state.people.some(p => p.id === candidate.personId && p.active && !p.erasedAt) || (!candidate.guestName && !acknowledged(tx.state,candidate.personId,entry))) continue;
     if(intakeMissing(tx.state,candidate.personId,[String(entry.service ?? entry.title).split(' · ')[0]]).length) continue;
     const source = candidate.moveFromBookingId ? tx.state.records.get(candidate.moveFromBookingId)?.data : null;
     const sourceEntry = source ? tx.state.records.get(source.classId)?.data : null;
@@ -80,8 +80,8 @@ export function promote(tx: Transaction, entry: RecordData) {
       const offer = {id:id(),sentAt:now(),expiresAt,claimMinutes:policy.claimMinutes,...(source ? {sourceTerms:cancellationEffect(source,sourceEntry!).key} : {}),reason:late && policy.lateWindow === 'offer' ? 'late_window' : 'policy',policyRevision:policy.revision};
       tx.put('booking',{...candidate,status:'offered',offer});
       const body = `A spot opened in ${title} on ${when}. Claim it in Strap by ${whenText(tx.state,expiresAt,entry.timeZone)}; after that it goes to the next person waiting. ${candidate.moveFromBookingId ? source?.packId ? 'Your original seat and credit stay reserved until you confirm the move. Claiming carries that credit; it does not use another.' : 'Your original unpaid visit stays booked until you confirm the move; no credit is used.' : 'A credit is used only when you claim it.'}`;
-      putNotice(tx,{id:`notice:offer:${candidate.id}`,personId:candidate.personId,bookingId:candidate.id,classId:entry.id,subject:`Spot offered: ${title}, ${when}`,body});
-      reserveMail(tx,tx.notices,{id:`mail:offer:${candidate.id}`,category:'waitlist_offer',sourceKind:'booking',sourceId:candidate.id,personId:candidate.personId,bookingIds:[candidate.id],subject:`Spot offered: ${title}, ${when}`,body});
+      putNotice(tx,{id:`notice:offer:${candidate.id}`,personId:candidate.guestName ? candidate.sponsorId : candidate.personId,bookingId:candidate.id,classId:entry.id,subject:`Spot offered: ${title}, ${when}`,body});
+      reserveMail(tx,tx.notices,{id:`mail:offer:${candidate.id}`,category:'waitlist_offer',sourceKind:'booking',sourceId:candidate.id,personId:candidate.guestName ? candidate.sponsorId : candidate.personId,bookingIds:[candidate.id],subject:`Spot offered: ${title}, ${when}`,body});
     } else {
       seat(tx,candidate,entry,pack!);
       const body = `A spot opened in ${title} on ${when} and you moved up from the waitlist. You are booked; one credit from your pack is reserved.`;
@@ -108,7 +108,7 @@ export function acceptOffer(tx: Transaction, input: Record<string,unknown>) {
   insist(current.status === 'offered','no_open_offer',409);
   insist(entry.status === 'published' && entry.start > now(),'class_already_started',409);
   tx.future(current.offer.expiresAt); tx.future(entry.start);
-  insist(acknowledged(tx.state,current.personId,entry),'waiver_acknowledgement_required',409);
+  insist(current.guestName || acknowledged(tx.state,current.personId,entry),'waiver_acknowledgement_required',409);
   if (current.moveFromBookingId) return acceptPendingMove(tx,current,input);
   const pack = eligiblePack(tx.state,current.personId,entry);
   insist(pack,planRefused(tx.state,current.personId,entry)?.code ?? 'eligible_credit_required',409);

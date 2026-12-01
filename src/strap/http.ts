@@ -431,7 +431,8 @@ export async function strapResponse(request: Request, original: Bindings): Promi
           return actionResultRedirect(env, who, target, { result })
         }
         if (name === 'guest.waiver.link') {
-          const handoff = result as {url:string}
+          const handoff = result as {url?:string}
+          if (!handoff.url) return actionResultRedirect(env, who, back, { message: 'This request already issued a link. Get a new link if you need to share it again.' })
           return actionResultRedirect(env, who, back, { result: { guestWaiverUrl: new URL(handoff.url,env.AUTH_ORIGIN).href } })
         }
         if (['agent.create','integration.create','integration.rotate','kiosk.pair'].includes(name)) return actionResultRedirect(env, who, back, { result })

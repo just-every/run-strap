@@ -1,6 +1,8 @@
 import { sha256 } from '../modules/import-kit/src/d1/index';
+import { householdOf } from './domain/households';
 import { classWaivers } from './domain/bookings';
 import { guestWaiversSigned } from './domain/guest-bookings';
+import { requireClassRight } from './domain/staff-command-access';
 import type { Transaction } from './domain/store';
 import { insist, now, person, record, text, type RecordData } from './domain/types';
 import { saveHandoffSignature } from './signing-tablet';
@@ -12,8 +14,10 @@ function signingFacts(tx: Transaction, bookingId: unknown) {
   const booking = record(tx.state,bookingId,'booking');
   const entry = record(tx.state,booking.classId,'class');
   insist(booking.guestName && booking.status === 'booked' && !booking.attendance && !booking.checkedInAt
-    && entry.status === 'published','guest_signing_unavailable',410);
+    && entry.status === 'published' && entry.end > now(),'guest_signing_unavailable',410);
   const member = person(tx.state,booking.personId);
+  const household = householdOf(tx.state,member.id);
+  insist(!household?.participantIds.includes(member.id) || !household.guardianIds.length,'guest_signing_unavailable',410);
   const waivers = classWaivers(tx.state,entry);
   insist(waivers.length,'guest_waiver_required',409);
   const basis = JSON.stringify([entry.id,booking.movedAt ?? null,booking.restoredAt ?? null,waivers.map(w => [w.id,w.documentHash])]);
@@ -22,7 +26,8 @@ function signingFacts(tx: Transaction, bookingId: unknown) {
 
 export function launchGuestSigning(tx: Transaction,input: Record<string,unknown>) {
   const {booking,entry,member,basis} = signingFacts(tx,input.id);
-  insist(tx.who.role === 'owner' && tx.who.isOwner || tx.who.role === 'member' && tx.who.personId === booking.sponsorId,'forbidden',403);
+  if (tx.who.role === 'member') insist(tx.who.personId === booking.sponsorId,'forbidden',403);
+  else requireClassRight(tx,'booking',booking.sponsorId,entry);
   insist(!guestWaiversSigned(tx.state,booking,entry),'already_acknowledged',409);
   person(tx.state,booking.sponsorId);
   const secret = [...crypto.getRandomValues(new Uint8Array(32))].map(byte => byte.toString(16).padStart(2,'0')).join('');
@@ -60,6 +65,7 @@ export async function signGuestWaiver(tx: Transaction,method: string,secret: str
   });
   tx.put('booking',{...booking,guestAuthorization:{classId:entry.id,movedAt:booking.movedAt ?? null,restoredAt:booking.restoredAt ?? null,documents}});
   tx.future(row.expires_at);
+  tx.future(entry.end);
   tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN token_hash=? AND consumed_at IS NULL THEN 1 ELSE 0 END
     FROM st_intake_tablets WHERE id=?`,hash,row.id));
   tx.sql.push(tx.statement('UPDATE st_intake_tablets SET consumed_at=? WHERE id=?',now(),row.id));

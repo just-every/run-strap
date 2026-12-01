@@ -55,7 +55,7 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
     let emptyDeskOffer,nurtureDeskOffer,winbackDeskOffer;
     let contractMember,contractDelegate,contractPack,contractGrant,contractCancel,contractWithdrawal,contractRequest;
     const nativeContract=async(name)=>{const member=await h.person(name),ack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:3,amountCents:9000,expiresAt:'2099-12-31T00:00:00Z'})).id}),proposal=await h.cmd('plan.recurring.prepare',{packId:ack.id,intervalMonths:1,requestId:randomUUID()});await h.cmd('plan.recurring.accept',{id:proposal.id,key:proposal.key},member.cookie);return {member,pack:(await h.state()).packs.find(p=>p.id===ack.id)}};
-    let reservationDraft,reservation,cancellationDraft,seriesMember,guestQuote,guestPack,makeupRelation,makeupOriginal,makeupTarget,makeupCredit,makeupPreview,foreignMakeup,foreignRelation,freezePack,freezeType,freezeMember,freezePreview,freezeScheduled,freezeEnd,withdrawnRequest,invoiceMember,invoicePack,invoiceProposal,invoiceTerms
+    let reservationDraft,reservation,cancellationDraft,seriesMember,guestQuote,guestPack,namedGuestSeat,makeupRelation,makeupOriginal,makeupTarget,makeupCredit,makeupPreview,foreignMakeup,foreignRelation,freezePack,freezeType,freezeMember,freezePreview,freezeScheduled,freezeEnd,withdrawnRequest,invoiceMember,invoicePack,invoiceProposal,invoiceTerms
     let introMember,introDeskMember,introMemberPreview,introStaffPreview;
     let billingMember,billingAgreement,billingSetup;
     const actions={
@@ -575,6 +575,18 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
       assert.equal(revoked.revokedBy,(await h.state(billingMember.cookie)).actor.id);
       assert.equal((await h.send('/api/strap/billing',undefined,billingMember.cookie)).value.methods[0].available,false);
     };
+    actions['guest.waiver.link']=async door=>{
+      const entry=await publish('Named guest class',31)
+      const draft=await h.cmd('guest.preview',{packId:guestPack.id,classId:entry.id,guestName:'Guest for Ben',guestEmail:'named-guest@studio.example'},ben.cookie)
+      namedGuestSeat=await h.cmd('guest.book',{id:draft.id,confirm:true},ben.cookie)
+      const memberLink=await h.cmd('guest.waiver.link',{id:namedGuestSeat.id},ben.cookie)
+      const input={id:namedGuestSeat.id,requestId:randomUUID(),channel:'phone'},r=await checkAudit(door,input)
+      assert.equal(r.result.bookingId,namedGuestSeat.id)
+      assert.ok(r.result.url && r.result.url!==memberLink.url)
+      assert.equal(r.event.after.url,undefined)
+      assert.equal((await h.cmd(door,input)).url,undefined)
+      assert.equal((await h.state()).staffActions.filter(a=>a.requestId===input.requestId).length,1)
+    };
     // Work in actual action order so every pair has a real member state to change.
     for (const name of Object.keys(actions)) {
       const entry=memberCommands.find(c=>c.name===name)
@@ -609,6 +621,7 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
       if (entry.name === 'makeup.book') Object.assign(input,{creditId:foreignMakeup.creditId,classId:makeupTarget.id})
       if (entry.name === 'makeup.guardian.revoke') input.id=foreignRelation.id
       if (entry.name === 'guest.preview') Object.assign(input,{sponsorId:ben.id,guestId:ana.id,packId:guestPack.id})
+      if (entry.name === 'guest.waiver.link') input.id=namedGuestSeat.id
       if (entry.name === 'guest.book') Object.assign(input,{id:guestQuote.id,confirm:true})
       if (entry.name.startsWith('reservation.')) Object.assign(input,{personId:seriesMember.id,classId:reservationDraft.classId,throughDate:reservationDraft.throughDate,reservationId:reservation.id,id:entry.name==='reservation.cancel.confirm'?cancellationDraft.id:reservationDraft.id,key:entry.name==='reservation.cancel.confirm'?cancellationDraft.key:reservationDraft.key})
       // Self-capable shared commands still refuse acting for somebody else.

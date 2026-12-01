@@ -8,27 +8,34 @@ import { acknowledged, classWaivers } from './bookings';
 import { cancelTerms, cancellationEffect, insistBookingOpen } from './booking-policy';
 import { chooseSpot, seatCapacity } from './spots';
 import { guestAllowanceSummary, guestPassRefusal } from './guest-allowances';
+import { householdOf } from './households';
 import { guestConsent, guestPayer, guestSponsor } from './guest-consent';
 import { putNotice, reserveMail, titleOf, whenText } from './notices';
 
-async function namedGuest(tx: Transaction, input: Record<string,unknown>) {
+function namedGuestInput(input: Record<string,unknown>) {
   insist(!input.guestId,'choose_one_guest');
   const name = text(input.guestName,'guest_name',160);
   const email = text(input.guestEmail,'guest_email',254).toLowerCase();
   insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'invalid_guest_email');
-  const identityHash = sha256(email), identity = 'guest-identity:'+identityHash;
-  const existing = tx.state.people.find(p => p.email?.toLowerCase() === email);
-  const prior = tx.state.records.get(identity)?.data;
-  const matched = existing ?? tx.state.people.find(p => p.id === prior?.personId);
-  insist(!matched || matched.active && !matched.erasedAt && matched.role === 'member','guest_unavailable',409);
-  insist(!await tx.db.prepare('SELECT 1 FROM st_erasure_journal WHERE identity_hash=?').bind(identityHash).first(),'guest_unavailable',409);
-  tx.sql.push(tx.statement('INSERT INTO st_assert(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM st_erasure_journal WHERE identity_hash=?) THEN 1 ELSE 0 END',identityHash));
-  return {name,email,identity,matched};
+  return {name,identityHash:sha256(email)};
 }
 
-async function facts(tx: Transaction, input: Record<string,unknown>) {
+async function namedGuest(tx: Transaction, details: ReturnType<typeof namedGuestInput>) {
+  const {name,identityHash} = details, identity = 'guest-identity:'+identityHash;
+  const existing = tx.state.people.find(p => p.email && sha256(p.email.toLowerCase()) === identityHash);
+  const prior = tx.state.records.get(identity)?.data;
+  const matched = existing ?? tx.state.people.find(p => p.id === prior?.personId);
+  const household = matched && householdOf(tx.state,matched.id);
+  insist(!matched || matched.active && !matched.erasedAt && matched.role === 'member'
+    && !(household?.participantIds.includes(matched.id) && household.guardianIds.length),'guest_unavailable',409);
+  insist(!await tx.db.prepare('SELECT 1 FROM st_erasure_journal WHERE identity_hash=?').bind(identityHash).first(),'guest_unavailable',409);
+  tx.sql.push(tx.statement('INSERT INTO st_assert(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM st_erasure_journal WHERE identity_hash=?) THEN 1 ELSE 0 END',identityHash));
+  return {name,identityHash,identity,matched,priorPersonId:prior?.personId};
+}
+
+async function facts(tx: Transaction, input: Record<string,unknown>, details: ReturnType<typeof namedGuestInput> | null) {
   const sponsor = guestSponsor(tx,input), pack = record(tx.state,input.packId,'pack'), entry = record(tx.state,input.classId,'class');
-  const named = input.guestName !== undefined || input.guestEmail !== undefined ? await namedGuest(tx,input) : null;
+  const named = details ? await namedGuest(tx,details) : null;
   const guest = named ? named.matched : person(tx.state,input.guestId);
   insist(!entry.privatePersonId,'private_appointment_desk_review_required',403);
   insist(!cancellationBlocks(tx.state,pack.id,entry.start),'membership_cancelled',409);
@@ -36,14 +43,14 @@ async function facts(tx: Transaction, input: Record<string,unknown>) {
   insist(pack.personId === sponsor.id,'guest_pack_not_owned',403);
   if (named) {
     insist(classWaivers(tx.state,entry).length,'guest_waiver_required',409);
-    insist(named.email !== sponsor.email?.toLowerCase(),'guest_unavailable',409);
+    insist(named.matched?.id !== sponsor.id,'guest_unavailable',409);
     insist(!input.payerId || input.payerId === sponsor.id,'guest_pass_required',409);
   } else {
     insist(guest && guest.id !== sponsor.id && guestConsent(tx.state,sponsor.id,guest.id),'guest_consent_required',403);
     insist(acknowledged(tx.state,guest.id,entry),'waiver_acknowledgement_required',409);
   }
   insist(entry.status === 'published' && entry.start > now(),'class_already_started',409);
-  insist(!list(tx.state,'booking').some(b => b.personId === guest?.id && b.classId === entry.id && b.status !== 'cancelled'),'already_booked',409);
+  insist(!list(tx.state,'booking').some(b => (b.personId === guest?.id || b.personId === named?.priorPersonId) && b.classId === entry.id && b.status !== 'cancelled'),'already_booked',409);
   insistBookingOpen(tx,entry,pack.priorityBooking === true,pack);
   const refusal = guestPassRefusal(tx.state,pack,entry,guest?.id ?? named!.identity);
   insist(!refusal || !named && pack.guestTerms.excess === 'charge',refusal!,409);
@@ -54,8 +61,8 @@ async function facts(tx: Transaction, input: Record<string,unknown>) {
 }
 const basis = (tx: Transaction, f: Awaited<ReturnType<typeof facts>>) => JSON.stringify({sponsor:f.sponsor.id,guest:f.guest?.id ?? null,guestVersion:f.guest?.version ?? null,pack:f.pack,entry:f.entry,amountCents:f.amountCents,payerId:f.payerId,funding:f.funding,cancelTerms:f.cancelTerms,consents:list(tx.state,'guestConsent').filter(g => g.sponsorId === f.sponsor.id && [f.guest?.id,f.payerId].includes(g.personId)),holds:list(tx.state,'booking').filter(b => b.guestPackId || b.classId === f.entry.id).map(b => [b.id,b.classId,b.status,b.personId,b.guestFunding])});
 export async function previewGuestBooking(tx: Transaction, input: Record<string,unknown>) {
-  const f = await facts(tx,input);
-  const draft = {id:id(),...(f.named ? {guestName:f.named.name,guestEmail:f.named.email} : {personId:f.guest!.id}),sponsorId:f.sponsor.id,packId:f.pack.id,classId:f.entry.id,payerId:f.payerId,amountCents:f.amountCents,funding:f.funding,refusal:f.refusal,cancelTerms:f.cancelTerms,basis:basis(tx,f),createdAt:now(),actorId:tx.who.id,status:'preview'};
+  const f = await facts(tx,input,input.guestName !== undefined || input.guestEmail !== undefined ? namedGuestInput(input) : null);
+  const draft = {id:id(),...(f.named ? {guestName:f.named.name,guestIdentityHash:f.named.identityHash} : {personId:f.guest!.id}),sponsorId:f.sponsor.id,packId:f.pack.id,classId:f.entry.id,payerId:f.payerId,amountCents:f.amountCents,funding:f.funding,refusal:f.refusal,cancelTerms:f.cancelTerms,basis:basis(tx,f),createdAt:now(),actorId:tx.who.id,status:'preview'};
   tx.put('guestBookingDraft',draft); return draft;
 }
 export async function bookGuest(tx: Transaction, input: Record<string,unknown>) {
@@ -65,7 +72,7 @@ export async function bookGuest(tx: Transaction, input: Record<string,unknown>) 
     if (!draft.guestName) insist(guestConsent(tx.state,draft.sponsorId,draft.personId),'guest_consent_required',403);
     return record(tx.state,draft.bookingId,'booking');
   }
-  const f = await facts(tx,{...draft,guestId:draft.personId});
+  const f = await facts(tx,{...draft,guestId:draft.personId},draft.guestName ? {name:draft.guestName,identityHash:draft.guestIdentityHash} : null);
   insist(basis(tx,f) === draft.basis,'guest_preview_changed',409);
   insist(input.confirm === true,'explicit_confirmation_required');
   tx.future(f.entry.start); tx.future(f.pack.expiresAt);
@@ -78,9 +85,9 @@ export async function bookGuest(tx: Transaction, input: Record<string,unknown>) 
     tx.put('guestIdentity',{id:f.named.identity,personId:created.id});
     guest = created;
   }
-  const booking = {id:id(),personId:guest!.id,...(f.named ? {guestName:f.named.name} : {}),sponsorId:f.sponsor.id,guestPackId:f.pack.id,guestFunding:f.funding,payerId:f.payerId,guestPriceCents:f.amountCents,classId:f.entry.id,status:'booked',capacityPool:'online',bookingChannel:tx.who.role === 'owner' ? input.channel ?? 'desk' : 'online',cancelTerms:draft.cancelTerms,createdAt:now(),bookedAt:now(),sequence:tx.state.version+1,...(spot ? {spot} : {})};
+  const booking = {id:id(),personId:guest!.id,...(f.named ? {guestName:f.named.name} : {}),sponsorId:f.sponsor.id,guestPackId:f.pack.id,guestFunding:f.funding,payerId:f.payerId,guestPriceCents:f.amountCents,classId:f.entry.id,status:'booked',capacityPool:'online',bookingChannel:tx.who.role === 'member' ? 'online' : input.channel ?? 'desk',cancelTerms:draft.cancelTerms,createdAt:now(),bookedAt:now(),sequence:tx.state.version+1,...(spot ? {spot} : {})};
   tx.put('booking',booking); guestLedger(tx,booking,'reserve');
-  await captureGuestLead(tx,booking);
+  await captureGuestLead(tx,booking,f.named?.priorPersonId);
   if (f.amountCents) tx.put('charge',{id:id(),personId:f.payerId,bookingId:booking.id,classId:f.entry.id,amountCents:f.amountCents,reason:'guest_drop_in',createdAt:now(),createdBy:tx.who.id});
   tx.put('guestBookingDraft',{...draft,status:'booked',bookingId:booking.id});
   const subject = `Guest booking confirmed: ${titleOf(f.entry)}`, body = `${subject}, ${whenText(tx.state,f.entry.start,f.entry.timeZone)}. ${f.funding === 'pass' ? 'One guest pass is reserved; your own credits are unchanged.' : `$${(f.amountCents/100).toFixed(2)} was added to the payer’s studio balance; no payment was collected.`}`;
@@ -94,7 +101,8 @@ export function assertGuestTarget(tx: Transaction, booking: RecordData, entry: R
   const pack = record(tx.state,booking.guestPackId,'pack');
   insist(!cancellationBlocks(tx.state,pack.id,entry.start),'membership_cancelled',409);
   insist(!packFreezeBlocks(tx.state,pack.id,entry.start),'membership_frozen',409);
-  if (!booking.guestName) insist(guestConsent(tx.state,booking.sponsorId,booking.personId),'guest_consent_required',403);
+  if (booking.guestName) insist(classWaivers(tx.state,entry).length,'guest_waiver_required',409);
+  else insist(guestConsent(tx.state,booking.sponsorId,booking.personId),'guest_consent_required',403);
   const refusal = guestPassRefusal(tx.state,pack,entry,booking.personId,booking.id);
   if (booking.guestFunding === 'pass') insist(!refusal,refusal!,409);
   // A paid reservation carries its already-confirmed price; moving it never
@@ -117,8 +125,8 @@ export function restoreGuest(tx: Transaction, booking: RecordData) {
 }
 export function guestPublicResult(who: Actor, booking: RecordData): RecordData {
   if (!booking.guestName) return booking;
-  const {basis,guestEmail,guestAuthorization,...visible} = booking;
-  if (who.role !== 'member' || visible.personId === who.personId) return visible;
+  const {basis,guestIdentityHash,guestAuthorization,...visible} = booking;
+  if (who.role === 'owner' || visible.personId === who.personId) return visible;
   const {personId,...summary} = visible;
   return summary as RecordData;
 }

@@ -21,7 +21,7 @@ function teaches(who: Actor, entry: RecordData) {
  * (no further credit is spent), and a second check-in is refused. */
 export function recordCheckin(tx: Transaction, booking: RecordData, entry: RecordData, how: { channel: string; kioskId?: string }): RecordData {
   insist(guestWaiversSigned(tx.state,booking,entry),'waiver_signature_required',409);
-  insist(acknowledged(tx.state,booking.personId,entry),'waiver_signature_required',409);
+  insist(booking.guestName || acknowledged(tx.state,booking.personId,entry),'waiver_signature_required',409);
   const fundingPack = booking.guestPackId ?? booking.packId;
   insist(!fundingPack || !packFreezeBlocks(tx.state,fundingPack,entry.start),'membership_frozen',409);
   insist(booking.status === 'booked','confirmed_booking_required',409);
@@ -33,7 +33,7 @@ export function recordCheckin(tx: Transaction, booking: RecordData, entry: Recor
 }
 export function checkin(tx: Transaction, input: Record<string,unknown>) {
   const booking = record(tx.state,input.id,'booking'), entry = record(tx.state,booking.classId,'class');
-  if (['front-desk','manager'].includes(tx.who.role)) requireClassRight(tx,'check-in',booking.personId,entry); else teaches(tx.who,entry);
+  if (['front-desk','manager'].includes(tx.who.role)) requireClassRight(tx,'check-in',booking.guestName ? booking.sponsorId : booking.personId,entry); else teaches(tx.who,entry);
   return recordCheckin(tx,booking,entry,{channel:'roster'});
 }
 /** Once the class has started, a seat nobody checked in is a no-show: the credit
@@ -65,6 +65,7 @@ export function correctAttendance(tx: Transaction, input: Record<string,unknown>
   const from = booking.attendance === 'no_show' ? 'no_show' : booking.status === 'cancelled' && booking.cancellation === 'late' ? 'late_cancel' : null;
   insist(from,'nothing_to_correct',409);
   insist(from === 'no_show' ? ['attended','excused'].includes(outcome) : outcome === 'early_cancel','invalid_outcome');
+  if (outcome === 'attended') insist(guestWaiversSigned(tx.state,booking,entry),'waiver_signature_required',409);
   const restore = outcome === 'excused' || (outcome === 'early_cancel' && !booking.refunded);
   if (restore && booking.packId) {
     const pack = record(tx.state,booking.packId,'pack');

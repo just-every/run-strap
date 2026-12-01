@@ -107,3 +107,63 @@ export async function guestsBrowser(h, {host,guest,packId,classId}) {
     }
   } finally { await browser.close(); }
 }
+
+export async function namedGuestBrowser(h,{host,desk,packId,classId}) {
+  const proof = process.env.STRAP_RIGHTS_PROOF_DIR ?? process.env.STRAP_PROOF_DIR;
+  await mkdir(proof,{recursive:true});
+  const browser = await chromium.launch({headless:true,executablePath:process.env.STRAP_CHROMIUM_PATH,args:['--no-sandbox']});
+  try {
+    const context = await browser.newContext({viewport:{width:390,height:850}});
+    const login = async cookie => {
+      await context.clearCookies();
+      const split = cookie.indexOf('=');
+      await context.addCookies([{name:cookie.slice(0,split),value:cookie.slice(split+1),url:h.origin}]);
+    };
+    await context.route(h.origin+'/**',async route=>{
+      const path = new URL(route.request().url()).pathname;
+      const contentType = {'.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.js':'text/javascript'}[extname(path)];
+      if (!path.includes('..') && contentType) return route.fulfill({body:await readFile(join(process.cwd(),'public',path)),contentType});
+      return route.continue();
+    });
+    const page = await context.newPage();
+    const guestName = 'Morgan Guest';
+    await login(host.cookie);
+    await page.goto(h.origin+'/app/packs#guests');
+    const memberPanel = page.locator('#guests');
+    await memberPanel.getByText('Book a guest without an account',{exact:true}).click();
+    await memberPanel.getByLabel('Guest’s full name',{exact:true}).waitFor();
+    await login(desk.cookie);
+    const deskPage = h.origin+'/app/people?person='+host.id+'#staff-guest-bookings';
+    await page.goto(deskPage);
+    const panel = page.locator('#staff-guest-bookings');
+    await panel.getByText('Book a guest without an account',{exact:true}).click();
+    await panel.getByLabel('Guest’s full name',{exact:true}).fill(guestName);
+    await panel.getByLabel('Guest’s email',{exact:true}).fill('morgan-guest@studio.example');
+    await panel.locator('[name=packId]').selectOption(packId);
+    await panel.locator('[name=classId]').selectOption(classId);
+    await panel.getByRole('button',{name:'Preview guest-pass booking',exact:true}).click();
+    const preview = panel.getByRole('article').filter({hasText:guestName});
+    await preview.getByRole('checkbox').check();
+    await preview.getByRole('button',{name:'Confirm guest booking',exact:true}).click();
+    const seat = panel.getByRole('article').filter({hasText:guestName});
+    await seat.getByText('Waiver required',{exact:true}).waitFor();
+    assert.equal(await seat.getByRole('button',{name:'Check in guest'}).count(),0);
+    await seat.getByRole('button',{name:'Get guest waiver link',exact:true}).click();
+    const href = await page.getByRole('link',{name:'Guest waiver link',exact:true}).getAttribute('href');
+    assert.equal(new URL(href).origin,h.origin);
+    await context.clearCookies();
+    await page.goto(href);
+    await page.getByLabel('Your full name',{exact:true}).fill(guestName);
+    for (const checkbox of await page.getByRole('checkbox').all()) await checkbox.check();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await page.getByRole('button',{name:'Sign guest waiver',exact:true}).click();
+    await page.getByRole('heading',{name:'Guest waiver signed',exact:true}).waitFor();
+    await login(desk.cookie);
+    await page.goto(deskPage);
+    await seat.getByRole('button',{name:'Check in guest',exact:true}).click();
+    await seat.getByText('Checked in',{exact:true}).waitFor();
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await panel.scrollIntoViewIfNeeded();
+    await page.screenshot({path:join(proof,'SCHED-012-staff-guest-390.png'),fullPage:false});
+  } finally { await browser.close(); }
+}

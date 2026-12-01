@@ -10,5 +10,5 @@ export function serviceDocuments(s: any, personId: string, back: string, guardia
       hidden('id',w.id)+(guardian?hidden('participantId',personId):'')+hidden('documentHash',w.documentHash)
       + field('signerName','Your full name',person(s,s.actor.personId),'text','required maxlength="160"')
       + `<label class="check"><input type="checkbox" name="confirm" value="yes" required>${guardian?'I personally affirm this document as the recorded guardian. This does not authorize a payment.':'I personally affirm this exact document. This does not authorize a payment.'}</label>`,guardian?`Sign ${w.service} policy for ${person(s,personId)}`:`Sign ${w.service} policy`))
-    + rows(s,'acknowledgements').filter(a=>a.personId===personId && a.waiverId===w.id && a.validUntil).map(a=>`<p>Completion expires ${when(s,a.validUntil)}.</p>`).join('')),{id:'policy-'+w.id})).join('')
+    + rows(s,'acknowledgements').filter(a=>a.personId===personId && a.waiverId===w.id && a.signature?.channel !== 'guest-link' && a.validUntil).map(a=>`<p>Completion expires ${when(s,a.validUntil)}.</p>`).join('')),{id:'policy-'+w.id})).join('')
 }

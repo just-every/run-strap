@@ -1,7 +1,7 @@
 import { body, cell, emptyLine, field, form, h, hidden, owner, panel, person, rows, select, table, textarea } from './shared';
 import { money, when, whenLabel } from './format';
 import { packName } from './facts';
-import { cancellationReason } from './booking-rules';
+import { actionChannel, cancellationReason } from './booking-rules';
 
 export function guestFields() {
   return `<details class="more"><summary>Guest-pass allowance</summary>${body(`<p>Guest passes have their own ledger. Unused passes roll into the next paid period only, up to the limit; they expire with the pack. A freeze extension keeps only the remaining final paid allowance. Guests first sign in and authorize their host.</p>`
@@ -17,6 +17,33 @@ export function guestFields() {
 function guestTermsText(terms: any) {
   return `Cancellation cutoff: ${terms.cutoffHours} hours before class. Any cancellation returns the guest pass or reverses the guest price once. Late cancellation or a late move adds ${money(terms.lateFeeCents)} to the host’s studio balance. A no-show adds ${money(terms.noShowFeeCents)} to the host’s studio balance${terms.noShowGraceMinutes ? ` after a ${terms.noShowGraceMinutes}-minute grace period` : ''}. No payment is collected.`;
 }
+function namedGuestForm(s: any, path: string, packs: [string,string][], classes: any[], staffFields = '') {
+  if (!packs.length || !classes.length) return '';
+  return `<details class="more"><summary>Book a guest without an account</summary>${body(form('guest.preview',path,
+    staffFields+select('packId','Host’s guest allowance',packs)
+    +field('guestName','Guest’s full name','','text','required maxlength="160"')
+    +field('guestEmail','Guest’s email','','email','required maxlength="254"')
+    +select('classId','Guest class',classes.map(c=>[c.id,`${c.title} · ${whenLabel(s,c.start,c.timeZone)}`]))
+    ,'Preview guest-pass booking'))}</details>`;
+}
+
+function guestConfirm(path: string, d: any, title: string, guestName: string, staffFields = '') {
+  const confirmation = d.funding === 'paid' ? 'Confirm this guest seat and exact charge.' : 'Confirm this guest seat and use one guest pass.';
+  return `<article class="record"><h3>Guest booking preview</h3>${body(`<p>${h(guestName)} · ${h(title)} · ${d.funding==='paid' ? money(d.amountCents)+' to the consenting payer’s studio balance' : 'One guest pass; own credits unchanged'}. No payment is collected.</p><p>${h(d.cancelTerms ? guestTermsText(d.cancelTerms) : 'Cancellation terms changed. Prepare a new preview before confirming.')}</p>${form('guest.book',path,hidden('id',d.id)+staffFields+'<label class="check"><input type="checkbox" name="confirm" value="true" required> '+h(confirmation)+'</label>','Confirm guest booking')}`)}</article>`;
+}
+
+export function staffNamedGuests(s: any, hostId: string, path: string) {
+  const guests = s.namedGuestDesk?.find((g: any)=>g.personId===hostId);
+  if (!guests) return '';
+  const staffFields = () => hidden('requestId',crypto.randomUUID())+actionChannel();
+  const prepare = namedGuestForm(s,path,guests.packs.map((p: any)=>[p.id,packName(p)]),guests.classes,hidden('sponsorId',hostId)+staffFields());
+  const drafts = guests.drafts.slice(-5).reverse().map((d: any)=>guestConfirm(path,d,guests.classes.find((c: any)=>c.id===d.classId)?.title,d.guestName,staffFields())).join('');
+  const seats = guests.seats.map((b: any)=>`<article class="record"><h3>${h(b.guestName)} · ${h(b.title)}</h3><p>${b.attended ? 'Checked in' : b.guestWaiverSigned ? 'Waiver signed' : 'Waiver required'}</p>
+    ${!b.attended && b.canBook && !b.guestWaiverSigned ? form('guest.waiver.link',path,hidden('id',b.id)+hidden('requestId',crypto.randomUUID()),'Get guest waiver link','quiet') : ''}
+    ${!b.attended && b.canCheckIn && b.guestWaiverSigned ? form('attendance.checkin',path,hidden('id',b.id)+hidden('requestId',crypto.randomUUID()),'Check in guest','quiet') : ''}</article>`).join('');
+  return prepare || drafts || seats ? panel('Guest bookings',body(prepare)+drafts+seats,{id:'staff-guest-bookings',icon:'users'}) : '';
+}
+
 function guestActionFields(s: any, b: any, staff: boolean) {
   const e = b.cancelEffect;
   if (!e) return '';
@@ -67,14 +94,10 @@ export function guestsPanel(s: any) {
     +select('classId','Guest class',rows(s,'classes').filter(c=>c.status==='published' && c.start>new Date().toISOString()).map(c=>[c.id,`${c.title} · ${whenLabel(s, c.start, c.timeZone)}`]))
     +select('payerId','Payer (for a charged seat)',[['','Host pays'],...consents.filter((c: any)=>c.type==='payer' && c.active).map((c: any)=>[c.personId,c.name] as [string,string])],'',''),'Preview guest booking'))}</details>` : '';
   const upcoming = rows(s,'classes').filter(c=>c.status==='published' && !c.privatePersonId && c.start>new Date().toISOString());
-  const named = packs.length && upcoming.length ? `<details class="more"><summary>Book a guest without an account</summary>${body(form('guest.preview',path,
-    (staff ? select('sponsorId','Host',rows(s,'people').filter(p=>p.role==='member' && p.active).map(p=>[p.id,p.name])) : '')
-    +select('packId','Host’s guest allowance',packs.map(p=>[p.id,(staff ? person(s,p.personId)+' · ' : '')+packName(p)]))
-    +field('guestName','Guest’s full name','','text','required maxlength="160"')
-    +field('guestEmail','Guest’s email','','email','required maxlength="254"')
-    +select('classId','Guest class',upcoming.map(c=>[c.id,`${c.title} · ${whenLabel(s,c.start,c.timeZone)}`]))
-    ,'Preview guest-pass booking'))}</details>` : '';
-  const drafts = g.drafts.filter((d: any)=>d.status==='preview').slice(-5).reverse().map((d: any) => `<article class="record"><h3>Guest booking preview</h3>${body(`<p>${h(d.guestName ?? guestName(d.personId))} · ${h(rows(s,'classes').find(c=>c.id===d.classId)?.title)} · ${d.funding==='pass' ? 'One guest pass; own credits unchanged' : money(d.amountCents)+' to the consenting payer’s studio balance'}. No payment is collected.</p><p>${h(d.cancelTerms ? guestTermsText(d.cancelTerms) : 'Cancellation terms changed. Prepare a new preview before confirming.')}</p>${form('guest.book',path,hidden('id',d.id)+'<label class="check"><input type="checkbox" name="confirm" value="true" required> Confirm this guest seat and exact charge.</label>','Confirm guest booking')}`)}</article>`).join('');
+  const named = namedGuestForm(s,path,packs.map(p=>[p.id,(staff ? person(s,p.personId)+' · ' : '')+packName(p)]),upcoming,
+    staff ? select('sponsorId','Host',rows(s,'people').filter(p=>p.role==='member' && p.active).map(p=>[p.id,p.name])) : '');
+  const drafts = g.drafts.filter((d: any)=>d.status==='preview').slice(-5).reverse().map((d: any)=>
+    guestConfirm(path,d,rows(s,'classes').find(c=>c.id===d.classId)?.title,d.guestName ?? guestName(d.personId))).join('');
   const seats = bookings.length ? `<div class="table-wrap">${table(['Guest','Guest class','Allocation','Status','Manage'],bookings.map((b: any)=>{
     const c = rows(s,'classes').find(c=>c.id===b.classId);
     return `<tr>${cell('Guest',h(b.guestName ?? guestName(b.personId)))}${cell('Guest class',h(c?.title ?? 'Class')+(c ? `<small>${when(s, c.start, c.timeZone)}</small>` : ''))}${cell('Allocation',b.guestFunding==='pass' ? 'Guest pass' : money(b.guestPriceCents)+' · payer balance')}${cell('Status',h(b.status)+(b.guestName && b.status==='booked' && b.attendance!=='attended' ? `<small>${b.guestWaiverSigned ? 'Waiver signed' : 'Waiver required'}</small>` : ''))}${cell('Manage',guestManage(s,b,bookings,staff,path))}</tr>`;

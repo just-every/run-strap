@@ -619,8 +619,13 @@ test('SCHED-012: accountless guests compete for the last pass-funded seat and de
   const coach = await studio(h), host = await h.person('Casey'), outsider = await h.person('Drew');
   const guestTerms = {passes:2,period:'week',rollover:0,services:['Mat'],perGuest:1,windowDays:365,excess:'refuse'};
   const pack = await sell(h,host.id,{credits:10,guestTerms});
+  const secondPack = await sell(h,host.id,{credits:10,guestTerms});
   const date = addDays(today(),1);
-  const classes = await publish(h,coach,[{key:'last',title:'Last guest spot',date,time:'11:00',capacity:1}]);
+  const classes = await publish(h,coach,[
+    {key:'last',title:'Last guest spot',date,time:'11:00',capacity:1},
+    {key:'desk',title:'Desk guest spot',date,time:'12:00',capacity:1},
+    {key:'move',title:'Move guest spot',date,time:'13:00',capacity:1},
+  ]);
   const classId = classes.get('last').id;
   const publishWaiver = text => h.cmd('waiver.publish',{text,requiresSignature:true});
   await publishWaiver('Original studio guest waiver.');
@@ -671,9 +676,65 @@ test('SCHED-012: accountless guests compete for the last pass-funded seat and de
   assert.equal((await sign(current.url)).status,410);
   await publishWaiver('Latest studio guest waiver.');
   assert.equal((await checkin(409)).error,'waiver_signature_required');
+  const expired = await getLink();
+  await h.db.prepare("UPDATE st_intake_tablets SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?").bind(expired.id).run();
+  assert.equal((await guestGet(expired.url)).status,410);
+  assert.equal((await sign(expired.url)).status,410);
   const latest = await getLink();
   const submissions = await Promise.all([sign(latest.url),sign(latest.url)]);
   assert.equal(submissions.filter(r=>r.status===200).length,1);
   assert.equal((await checkin(200)).attendance,'attended');
   assert.deepEqual((await h.state(host.cookie)).guests.events.map(e=>e.type),['reserve','consume']);
+
+  // A privately matched account shares the per-guest limit and its original inquiry.
+  const desk = await h.person('Parker');
+  await h.enroll(desk.cookie);
+  const scoped = {enabled:true,scopes:[{memberIds:[host.id],locationIds:['studio'],doors:['all']}]};
+  const grant = rights => h.cmd('staff.access.grant',{personId:desk.id,role:'front-desk',enabled:true,rights});
+  await grant({'member-record':scoped,'check-in':scoped});
+  const deskClassId = classes.get('desk').id;
+  const deskInput = {sponsorId:host.id,packId:pack.id,classId:deskClassId,guestName:'Desk guest',guestEmail:outsider.email,channel:'phone',requestId:crypto.randomUUID()};
+  assert.equal((await h.cmd('guest.preview',deskInput,desk.cookie,403)).error,'staff_right_required');
+  const rights = {'member-record':scoped,'check-in':scoped,booking:scoped};
+  await grant(rights);
+  assert.equal((await h.cmd('guest.preview',{...deskInput,sponsorId:outsider.id},desk.cookie,403)).error,'staff_scope_required');
+  const staffPreview = await h.cmd('guest.preview',deskInput,desk.cookie);
+  const staffConfirm = {id:staffPreview.id,confirm:true,channel:'phone',requestId:crypto.randomUUID()};
+  const staffSeat = await h.cmd('guest.book',staffConfirm,desk.cookie);
+  assert.equal(staffSeat.personId,undefined);
+  assert.equal((await h.state()).bookings.find(b=>b.id===staffSeat.id).personId,outsider.id);
+  assert.equal((await h.state()).staffActions.filter(a=>a.requestId===staffConfirm.requestId && a.right==='booking').length,1);
+  const duplicate = {...deskInput,packId:secondPack.id,classId:classes.get('move').id,requestId:crypto.randomUUID()};
+  assert.equal((await h.cmd('guest.preview',duplicate,desk.cookie,409)).error,'guest_complimentary_limit');
+  await grant({'member-record':scoped,'check-in':scoped});
+  assert.equal((await h.cmd('guest.book',staffConfirm,desk.cookie,403)).error,'staff_right_required');
+  assert.equal((await h.cmd('guest.waiver.link',{id:staffSeat.id},desk.cookie,403)).error,'staff_right_required');
+  assert.equal((await h.cmd('attendance.checkin',{id:staffSeat.id},desk.cookie,409)).error,'waiver_signature_required');
+  await grant(rights);
+  const staffLink = await h.cmd('guest.waiver.link',{id:staffSeat.id},desk.cookie);
+  assert.equal((await sign(staffLink.url,{signerName:deskInput.guestName})).status,200);
+  assert.match((await h.send('/app',undefined,outsider.cookie)).text,/Acknowledge the studio’s waiver before you book/);
+  await h.cmd('booking.cancel',{id:staffSeat.id},host.cookie);
+  assert.equal((await h.state(host.cookie)).guests.events.filter(e=>e.bookingId===staffSeat.id && e.type==='return').length,1);
+  if (process.env.STRAP_RIGHTS_PROOF_DIR || process.env.STRAP_PROOF_DIR) {
+    const {namedGuestBrowser} = await import('./guests-browser.mjs');
+    await namedGuestBrowser(h,{host,desk,packId:pack.id,classId:deskClassId});
+  }
+
+  const exit = await h.send('/api/strap/exit.json',undefined,h.owner);
+  assert.equal(exit.status,200);
+  assert.equal(exit.value.tables.st_intake_tablets,undefined);
+  assert.equal(exit.text.includes(new URL(latest.url,h.origin).searchParams.get('token')),false);
+  const receipts = exit.value.tables.st_records.filter(r=>r.kind==='acknowledgement').map(r=>JSON.parse(r.data));
+  assert.equal(receipts.filter(r=>r.personId===booking.personId && r.signature?.channel==='guest-link').length,2);
+
+  const moveClassId = classes.get('move').id;
+  const movingDraft = await h.cmd('guest.preview',{...deskInput,packId:secondPack.id,classId:moveClassId},host.cookie);
+  const moving = await h.cmd('guest.book',{id:movingDraft.id,confirm:true},host.cookie);
+  const beforeCancel = await h.cmd('guest.waiver.link',{id:moving.id},host.cookie);
+  await h.cmd('booking.cancel',{id:moving.id},host.cookie);
+  assert.equal((await guestGet(beforeCancel.url)).status,410);
+  await h.cmd('booking.restore',{id:moving.id,reason:'Guest returned to the original class',channel:'desk'});
+  assert.equal((await guestGet(beforeCancel.url)).status,409);
+  assert.equal((await h.cmd('attendance.checkin',{id:moving.id},h.owner,409)).error,'waiver_signature_required');
 }));

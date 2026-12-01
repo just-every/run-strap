@@ -58,7 +58,9 @@ export async function intakeTabletResponse(request: Request,env: Bindings) {
     if (guest) {
       const loaded=await loadSystem(env.DB),tx=new Transaction(env.DB,loaded.state,loaded.who);
       const secret=request.method === 'POST' ? input.token : url.searchParams.get('token') ?? '';
-      return page(await signGuestWaiver(tx,request.method,secret, input),200,'Guest waiver');
+      const response = page(await signGuestWaiver(tx,request.method,secret,input),200,'Guest waiver');
+      response.headers.set('x-robots-tag','noindex, nofollow');
+      return response;
     }
     const secret=path === '/intake/tablet/start' ? request.method === 'POST' ? input.token : url.searchParams.get('token') ?? '' : tokenOf(request);
     insist(/^[0-9a-f]{64}$/.test(secret),'tablet_unavailable',410);
@@ -87,7 +89,10 @@ export async function intakeTabletResponse(request: Request,env: Bindings) {
     ? (error as any).code === 'open_in_signed_out_browser'
       ? '<h1>Open the link in a signed-out browser</h1><p>Use a private browser window to complete the guest waiver.</p>'
       : '<h1>Guest waiver unavailable</h1><p>If the link has expired or the waiver changed, ask your host for a new link. If you entered your name incorrectly, go back and try again.</p>'
-    : '<h1>Tablet locked</h1><p>This form is unavailable or could not be saved. Ask studio staff for a new handoff. No member records are available here.</p>',Number((error as any).status)||500,guest ? 'Guest waiver' : undefined);response.headers.set('x-strap-refusal',(error as any).code ?? 'tablet_unavailable');return response;}
+    : '<h1>Tablet locked</h1><p>This form is unavailable or could not be saved. Ask studio staff for a new handoff. No member records are available here.</p>',Number((error as any).status)||500,guest ? 'Guest waiver' : undefined);response.headers.set('x-strap-refusal',(error as any).code ?? 'tablet_unavailable');
+    if (guest) response.headers.set('referrer-policy','no-referrer');
+    return response;
+  }
 }
 
 async function signingResponse(tx: Transaction,row: RecordData,path: string,method: string,input: Record<string,unknown>,secret: string,url: URL,env: Bindings) {

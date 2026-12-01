@@ -21,7 +21,7 @@ export function currentWaivers(state: State) {
 }
 export const latestWaiver = (state: State) => currentWaivers(state).find(w=>!w.service) ?? null;
 export const currentWaiver = (state: State, documentId: unknown) => currentWaivers(state).find(w=>w.id===documentId) ?? null;
-export const currentWaiverReceipt = (state: State, personId: string, waiver: RecordData) => list(state,'acknowledgement').some(a=>a.personId===personId && a.waiverId===waiver.id && (!waiver.requiresSignature || a.signature?.documentHash===waiver.documentHash) && (!a.validUntil || a.validUntil>now()));
+export const currentWaiverReceipt = (state: State, personId: string, waiver: RecordData) => list(state,'acknowledgement').some(a=>a.personId===personId && a.waiverId===waiver.id && a.signature?.channel !== 'guest-link' && (!waiver.requiresSignature || a.signature?.documentHash===waiver.documentHash) && (!a.validUntil || a.validUntil>now()));
 export function classWaivers(state: State, entry?: RecordData) {
   const service = waiverScope(entry?.service ?? entry?.title?.split(' · ')[0]);
   return currentWaivers(state).filter(w => !w.service || entry && waiverScope(w.service) === service);
