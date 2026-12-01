@@ -600,6 +600,22 @@ export function acceptEmptyPlace(tx: Transaction, input: Record<string,unknown>)
   tx.put('emptyPlaceOffer',{...offer,status:'accepted',bookingId:booking.id,acceptedAt:now(),acceptedBy:tx.who.id,requestId,reservedCents:offer.incentiveCents});
   return booking;
 }
+export function declineEmptyPlace(tx: Transaction, input: Record<string,unknown>) {
+  if(tx.who.role !== 'member') humanOwner(tx.who);
+  const offer=record(tx.state,input.id,'emptyPlaceOffer');
+  if(tx.who.role === 'member') insist(tx.who.personId === offer.personId,'emptyPlaceOffer_not_found',404);
+  const requestId=text(input.requestId,'requestId',100);
+  if(offer.status === 'declined') {
+    insist(offer.declinedBy === tx.who.id && offer.requestId === requestId,'offer_already_declined',409);
+    return offer;
+  }
+  const at=now();
+  insist(offer.status === 'offered' && offer.expiresAt > at,'empty_place_offer_closed',409);
+  tx.future(offer.expiresAt);
+  const declined={...offer,status:'declined',declinedAt:at,declinedBy:tx.who.id,requestId};
+  tx.put('emptyPlaceOffer',declined);
+  return declined;
+}
 export function settleEmptyPlace(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   const offer=record(tx.state,input.id,'emptyPlaceOffer'),booking=record(tx.state,offer.bookingId,'booking'),entry=record(tx.state,offer.classId,'class');
@@ -613,7 +629,7 @@ export function emptyPlaceSnapshot(state: State, who: Actor) {
   return {campaigns:owner ? list(state,'emptyPlaceCampaign') : [],offers:list(state,'emptyPlaceOffer').filter(o=>owner || who.role === 'member' && o.personId === who.personId).map(o=>{
     const entry=state.records.get(o.classId)?.data;
     const reason=o.status === 'offered' ? o.expiresAt <= now() || entry?.status !== 'published' ? 'class_closed' : emptyPlaceRefusal(state,o.personId,entry!) : null;
-    return {...o,available:!reason && o.status === 'offered',unavailableReason:reason};
+    return {...o,available:!reason && o.status === 'offered',canDecline:o.status === 'offered' && o.expiresAt > now(),unavailableReason:reason};
   })};
 }
 
