@@ -111,6 +111,7 @@ test('MSG-003 / MSG-005 / MOVE-011: native restore retains reminder identities a
     assert.equal((await h.send('/app', undefined, memberCookie)).status, 200, 'member recovers only through native sign-in')
     assert.equal((await h.state(memberCookie)).messagePreference.optedOut, false)
     assert.deepEqual((await h.state(owner)).announcements, [completedAnnouncement, scheduledAnnouncement])
+    assert.equal(await h.db.prepare('SELECT origin FROM st_announcement_connections').first(), null, 'delivery authority stays out of the native archive')
     assert.match((await h.send('/app/leads', undefined, owner)).text, /Scheduled delivery is paused/)
     assert.deepEqual(await h.cmd('announcement.confirm', { id: completedAnnouncement.id }, owner), completedAnnouncement)
     assert.deepEqual(await records(h, owner), originalRecords, 'rules, issued reminders, tasks, templates and member choices survive exactly')

@@ -49,7 +49,7 @@ export function leadsPage(s: any,query: URLSearchParams) {
 function announcementPanel(s: any) {
   if (s.actor.role !== 'owner') return ''
   const back = path + '#announcements', locations = rows(s,'locations')
-  const paused = s.memberMail && s.memberMail.origin !== s.origin
+  const paused = s.announcementDeliveryPaused
   const composer = locations.length ? form('announcement.preview',back,request()
     +select('locationId','Announcement location',locations.map(l => [l.id,`${l.name} · ${zoneName(l.timeZone)}`]),locations[0].id)
     +field('subject','Subject','','text','required maxlength="120"')
@@ -73,7 +73,8 @@ function announcementPanel(s: any) {
         +`<p>${h(a.recipientCount)} eligible in-app recipients · ${h(a.emailCount)} eligible emails when previewed.</p>${status}`)+'</details>'
   }).join('')
   return panel('Studio announcements',body('<p>Preview active members with a pack or plan valid at the selected location at send time. Members need in-app marketing permission to receive the announcement and email marketing permission to get a copy. Eligibility and consent are checked again before delivery.</p>'
-    +(paused ? '<p><a href="/app/studio#member-mail">Review and reconnect member delivery</a> to resume scheduled announcements after restore.</p>' : '')+composer)+announcements,{id:'announcements'})
+    +(paused ? '<p>Review the scheduled announcements below before reconnecting member delivery to this installation.</p>'
+      +form('mail.connect',back,'','Reconnect announcements and member email','quiet') : '')+composer)+announcements,{id:'announcements'})
 }
 
 function recoveryPanel(s: any) {

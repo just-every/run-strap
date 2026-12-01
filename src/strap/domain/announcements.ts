@@ -1,13 +1,37 @@
 import { planStart } from './entitlements';
 import { locationById, packLocationEligible } from './locations';
-import { memberMail, putNotice, reserveMail } from './notices';
+import { connectMemberMail, memberMail, putNotice, reserveMail, type NoticeContext } from './notices';
 import { permission, preferencesOf, type MarketingChannel } from './preferences';
 import { wallStart } from './series-model';
 import type { Transaction } from './store';
-import { humanOwner, id, insist, list, now, record, text, type RecordData, type State } from './types';
+import { humanOwner, id, insist, list, now, record, text, type Actor, type RecordData, type State } from './types';
 
 const kind = 'studioAnnouncement';
 const recipientKind = 'announcementRecipient';
+
+const connectedOrigin = (db: D1Database) => db.prepare('SELECT origin FROM st_announcement_connections WHERE id=1').first<string>('origin');
+
+function connectAnnouncements(tx: Transaction, origin: string) {
+  tx.sql.push(tx.statement('INSERT INTO st_announcement_connections(id,origin) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET origin=excluded.origin',origin));
+}
+
+export function connectMemberDelivery(tx: Transaction, input: Record<string,unknown>, context: NoticeContext) {
+  const connection = connectMemberMail(tx,input,context);
+  if (context.origin) connectAnnouncements(tx,context.origin);
+  return connection;
+}
+
+async function deliveryPaused(db: D1Database, state: State, origin?: string) {
+  const connection = memberMail(state);
+  if (connection && connection.origin !== origin) return true;
+  return list(state,kind).some(a => a.confirmedAt) && (await connectedOrigin(db)) !== origin;
+}
+
+export async function announcementSnapshot(db: D1Database, state: State, who: Actor, origin?: string) {
+  if (who.role !== 'owner') return {announcements:[],announcementDeliveryPaused:false};
+  const announcements = list(state,kind).sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  return {announcements,announcementDeliveryPaused:await deliveryPaused(db,state,origin)};
+}
 
 function currentMembers(state: State, locationId: string, at: string) {
   const time = Date.parse(at);
@@ -23,7 +47,7 @@ function allows(state: State, personId: string, channel: MarketingChannel) {
   return !permission(state,personId,channel) && preferencesOf(state,personId).contactChannels[channel] === true;
 }
 
-export function previewAnnouncement(tx: Transaction, input: Record<string,unknown>) {
+export async function previewAnnouncement(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   const requestId = text(input.requestId,'requestId',100);
   const subject = text(input.subject,'subject',120), body = text(input.body,'body',4000);
@@ -46,8 +70,7 @@ export function previewAnnouncement(tx: Transaction, input: Record<string,unknow
     tx.future(sendAt);
   }
   const members = currentMembers(tx.state,locationId,sendAt ?? at), announcementId = id();
-  const connection = memberMail(tx.state);
-  const emailAvailable = tx.notices.mailConfigured && (!connection || connection.origin === tx.notices.origin);
+  const emailAvailable = tx.notices.mailConfigured && !await deliveryPaused(tx.db,tx.state,tx.notices.origin);
   const audience = members.filter(p => allows(tx.state,p.id,'inApp'))
     .map(p => ({id:`announcement-recipient:${announcementId}:${p.id}`,announcementId,personId:p.id,
       email:!!(emailAvailable && p.email && allows(tx.state,p.id,'email'))}));
@@ -59,7 +82,7 @@ export function previewAnnouncement(tx: Transaction, input: Record<string,unknow
   return preview;
 }
 
-export function confirmAnnouncement(tx: Transaction, input: Record<string,unknown>) {
+export async function confirmAnnouncement(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   const preview = record(tx.state,input.id,kind);
   insist(preview.createdBy === tx.who.id,'announcement_owner_required',403);
@@ -67,7 +90,7 @@ export function confirmAnnouncement(tx: Transaction, input: Record<string,unknow
   const origin = tx.notices.origin;
   insist(origin && preview.origin === origin,'announcement_preview_other_installation',409);
   const connection = memberMail(tx.state), at = now();
-  insist(!connection || connection.origin === origin,'member_delivery_reconnection_required',409);
+  insist(!await deliveryPaused(tx.db,tx.state,origin),'member_delivery_reconnection_required',409);
   insist(preview.recipientCount > 0,'announcement_no_recipients',409);
   if (preview.sendAt) {
     insist(preview.sendAt > at,'announcement_time_must_be_future',409);
@@ -75,6 +98,7 @@ export function confirmAnnouncement(tx: Transaction, input: Record<string,unknow
   }
   // Bind scheduled in-app delivery as well as email to the native reconnect door.
   if (!connection) tx.put('mailConnection',{id:'member-mail',origin,connectedAt:at,connectedBy:tx.who.id});
+  connectAnnouncements(tx,origin);
   const scheduled = {...preview,status:'scheduled',confirmedAt:at,confirmedBy:tx.who.id,dueAt:preview.sendAt ?? at};
   if (!preview.sendAt) return deliverAnnouncement(tx,scheduled,at);
   tx.put(kind,scheduled);
@@ -102,10 +126,9 @@ function deliverAnnouncement(tx: Transaction, announcement: RecordData, at: stri
   return completed;
 }
 
-export function processAnnouncements(tx: Transaction) {
+export async function processAnnouncements(tx: Transaction) {
   const origin = tx.notices.origin, at = now();
-  if (!origin || memberMail(tx.state)?.origin !== origin) return;
-  for (const announcement of list(tx.state,kind)) {
-    if (announcement.status === 'scheduled' && announcement.dueAt <= at) deliverAnnouncement(tx,announcement,at);
-  }
+  const due = list(tx.state,kind).filter(a => a.status === 'scheduled' && a.dueAt <= at);
+  if (!due.length || !origin || memberMail(tx.state)?.origin !== origin || await connectedOrigin(tx.db) !== origin) return;
+  for (const announcement of due) deliverAnnouncement(tx,announcement,at);
 }

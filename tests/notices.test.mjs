@@ -279,7 +279,14 @@ test('MSG-009: the Leads composer previews a location audience, sends at its loc
 
     await preference(ben,1,{marketingInApp:false})
     await preference(ana,1,{marketingEmail:false})
+    // A restore drops local authority even when the portable origin matches.
+    await h.db.prepare('DELETE FROM st_announcement_connections').run()
     await jump('2026-10-15T16:07:00Z')
+    await tick()
+    assert.equal((await state()).find(a=>a.id===later.id).status,'scheduled')
+    assert.deepEqual(await noticeIds(ana),[preview.id],'matching origin cannot release a restored schedule')
+    assert.match(await page('/app/leads'),/Scheduled delivery is paused/)
+    await h.cmd('mail.connect',{})
     await tick()
     await h.cmd('announcement.confirm',{id:preview.id})
     await h.cmd('announcement.confirm',{id:later.id})
