@@ -65,9 +65,15 @@ test('native invitations, role isolation, CSRF, input validation and immediate r
 
 test('published week, atomic credit booking, FIFO waitlist promotion and attendance', () => run(async h => {
   const alex = await h.person('Alex'), sam = await h.person('Sam'), coach = await h.person('Priya', 'instructor'), other = await h.person('Taylor', 'instructor')
-  await pack(h, alex.id); await pack(h, sam.id)
+  await pack(h, alex.id, 1); await pack(h, sam.id)
   const session = await timetable(h, coach.id)
-  const booked = await h.cmd('booking.book', { classId: session.id }, alex.cookie)
+  const book = () => h.send('/api/strap/command', { name: 'booking.book', input: { classId: session.id } }, alex.cookie)
+  const attempts = await Promise.all([book(), book()])
+  assert.deepEqual(attempts.map(response => response.status).sort(), [200, 409])
+  const booked = attempts.find(response => response.status === 200).value
+  let s = await h.state()
+  assert.deepEqual(s.bookings.filter(b => b.classId === session.id && b.status === 'booked').map(b => b.id), [booked.id])
+  assert.equal(s.packs.find(p => p.personId === alex.id).remaining, 0)
   const joined = await h.mf.dispatchFetch(h.origin + '/app/action?name=booking.book&returnTo=%2Fapp', {method:'POST',headers:{origin:h.origin,cookie:sam.cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({classId:session.id}),redirect:'manual'})
   assert.equal(joined.status,303)
   const waiting = (await h.state(sam.cookie)).bookings.find(b => b.classId === session.id)
@@ -79,15 +85,15 @@ test('published week, atomic credit booking, FIFO waitlist promotion and attenda
   const otherPage = await h.send(target.pathname+target.search,undefined,alex.cookie)
   assert.doesNotMatch(otherPage.text, /data-app-notice[^>]*role="status"/)
   assert.equal((await h.state()).bookings.filter(b => b.id === waiting.id).length,1)
-  let s = await h.state()
+  s = await h.state()
   assert.equal(s.bookings.find(b => b.id === waiting.id).status, 'waitlisted')
-  assert.equal(s.packs.find(p => p.personId === alex.id).remaining, 4)
+  assert.equal(s.packs.find(p => p.personId === alex.id).remaining, 0)
   assert.equal(s.packs.find(p => p.personId === sam.id).remaining, 5)
   await h.cmd('booking.cancel', { id: booked.id }, sam.cookie, 403)
   await h.cmd('booking.cancel', { id: booked.id }, alex.cookie)
   s = await h.state()
   assert.equal(s.bookings.find(b => b.id === waiting.id).status, 'booked')
-  assert.equal(s.packs.find(p => p.personId === alex.id).remaining, 5)
+  assert.equal(s.packs.find(p => p.personId === alex.id).remaining, 1)
   assert.equal(s.packs.find(p => p.personId === sam.id).remaining, 4)
   await h.cmd('attendance.checkin', { id: waiting.id }, other.cookie, 403)
   await h.cmd('attendance.checkin', { id: waiting.id }, sam.cookie, 403)
@@ -95,17 +101,6 @@ test('published week, atomic credit booking, FIFO waitlist promotion and attenda
   const before = (await h.state()).packs.find(p => p.personId === sam.id).remaining
   await h.cmd('attendance.checkin', { id: waiting.id }, coach.cookie, 409)
   assert.equal((await h.state()).packs.find(p => p.personId === sam.id).remaining, before)
-}))
-
-test('capacity and credit cannot be overspent by concurrent public requests', () => run(async h => {
-  const alex = await h.person('Alex'), coach = await h.person('Priya', 'instructor')
-  await pack(h, alex.id, 1)
-  const session = await timetable(h, coach.id)
-  const results = await Promise.all([1, 2].map(() => h.send('/api/strap/command', { name: 'booking.book', input: { classId: session.id } }, alex.cookie)))
-  assert.ok(results.some(r => r.status === 200))
-  const s = await h.state()
-  assert.equal(s.bookings.filter(b => b.status === 'booked').length, 1)
-  assert.equal(s.packs.find(p => p.personId === alex.id).remaining, 0)
 }))
 
 test('approved pack charges and once-only external payment references keep balances', () => run(async h => {
