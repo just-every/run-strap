@@ -260,6 +260,14 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
     const rate = mode === 'tiered' ? {tiers:String(input.tiers ?? '').split(/\r?\n/).filter(line=>line.trim()).map(line=>{const [limit,amount,...extra]=line.split(',');if(extra.length || !amount) fail('Enter one inclusive limit and USD amount per tier'); return {upTo:limit.trim()==='*'?null:Number(limit.trim()),rateCents:cents(amount,'the tier rate')}})} : {rateCents:cents(input.rate,'the teaching rate')}
     return {instructorId:input.instructorId,service:input.service,effectiveAt:String(input.effectiveAt)+'Z',mode,...rate,minimumCents:cents(input.minimum,'the guaranteed minimum'),cancellation,...(String(input.substituteRate ?? '').trim() ? {substitute:{mode:'flat-class',rateCents:cents(input.substituteRate,'the substitute rate'),minimumCents:0}} : {})}
   }
+  if (name === 'pay.commission.rule.save') {
+    const { skuId, mode } = input, effectiveAt = String(input.effectiveAt) + 'Z';
+    if (mode === 'flat') return { skuId, mode, effectiveAt, amountCents: cents(input.rate, 'the flat commission') };
+    const rate = String(input.rate ?? '').trim();
+    if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(rate)) fail('Enter a percentage with up to two decimal places');
+    const [whole, fraction = ''] = rate.split('.');
+    return { skuId, mode, effectiveAt, basisPoints: Number(whole) * 100 + Number(fraction.padEnd(2, '0')) };
+  }
   if (name === 'pay.adjust') {
     const amount=String(input.adjustment ?? '').trim(), negative=amount.startsWith('-')
     return {...input,amountCents:cents(negative?amount.slice(1):amount,'the teaching-pay adjustment')*(negative?-1:1)}

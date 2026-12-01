@@ -57,6 +57,7 @@ import { createLead, updateLead, appendLeadNote, leadSnapshot, saveSuccessRule, 
 import { saveMilestone, saveRecognitionPreference, processRecognition, completeRecognition, recognitionSnapshot } from './recognition';
 import { launchRecognition } from './recognition-launch';
 import { savePayRule, adjustTeachingPay, teachingPay } from './teaching-pay';
+import { saveRetailCommissionRule } from './retail-commissions';
 import { defineCommand } from './command-catalogue';
 import { dismissForMember, launchWaiver, priorStaffRequest, retainStaffAction, staffActions, staffBefore } from './staff-actions';
 import { load, loadKiosk, loadSystem, Transaction } from './store';
@@ -278,6 +279,7 @@ export const handlers = {
   'recognition.process':defineCommand((tx) => { insist(tx.who.role === 'owner' && tx.who.isOwner,'owner_required',403); return processRecognition(tx); suppressNurture(tx); suppressWinback(tx); },['owner']),
   'recognition.complete':defineCommand(completeRecognition,['owner']),
   'pay.rule.save':defineCommand(savePayRule,['owner']),
+  'pay.commission.rule.save':defineCommand(saveRetailCommissionRule,['owner']),
   'pay.adjust':defineCommand(adjustTeachingPay,['owner']),
   'person.save':defineCommand(savePerson,['owner']),
   'person.erase':defineCommand(erasePerson,['owner']),
