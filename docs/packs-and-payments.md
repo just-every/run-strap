@@ -116,6 +116,24 @@ The value is unused receipt-allocated prepaid access under the existing elapsed-
 Create one assigned internal follow-up per pack, or preview and approve a native renewal sequence, then enroll a currently permitted row once. Changed source facts refuse enrollment. Explicit queue review rechecks permission, source eligibility and pause, and holds marketing SMS during the member's quiet hours. It may record one native in-app message. SMS and email remain held as provider delivery unavailable; no external dispatch or automatic sequence runs. Opt-out suppresses queued work and a new rule cannot bypass permission. These foundations do not claim full AUTO-001 or provider-autopay behavior.
 
 
+## Renewal collections
+
+Open **Packs and payments → Renewal collections**. Strap groups invoices by the
+due date on the clock agreed with each member. The invoiced total includes the
+unpaid and part-paid balances, recorded payments and any voided amount.
+
+After receiving money externally, open the invoice and choose **Record a
+payment for this invoice**. Enter the amount received and a unique payment
+reference. Strap applies the receipt only to that invoice. Members can review
+their own invoice balances and receipts in **My packs**.
+
+Each new renewal invoice with a balance and an active member with an email
+address creates one draft in **Prepared packs and reminders**. Review the
+recipient and message, then approve the exact text to download from **Approval
+history**. A payment or other change to the invoice balance or recipient blocks
+approval of that draft. If a balance remains, use **Prepare invoice reminder**
+on the invoice to review the updated amount and recipient.
+
 ## Renewal disclosures and future prices
 
 In **Packs and payments**, the owner opens **Schedule renewal disclosure** under an

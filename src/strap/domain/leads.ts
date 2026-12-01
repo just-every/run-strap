@@ -11,14 +11,21 @@ import { channels, permission as marketingPermission, preferencesOf, type Market
 import { sha256 } from '../../modules/import-kit/src/d1/index';
 import { promote } from './waitlist';
 import { confirmBooking } from './notices';
-import { contractNotice } from './contract-billing';
-import { requireMemberRecord, memberRecordGrant } from './member-records';
-import { staffChannel } from './staff-actions';
+import { acceptIntroMonthly, contractNotice, introMonthlyQuote, recurringProposalConnection } from './contract-billing';
+import { linkedMemberIds, requireMemberRecord, memberRecordGrant } from './member-records';
+import { retainStaffAction, staffChannel } from './staff-actions';
+import { savePerson } from './people';
 import { debtorOf } from './households';
+import { attendancePlanDraft } from './attendance-plan';
+import { placed } from './locations';
+import { customization } from '../customization';
 
 export const leadStages = ['inquiry','intro-booked','first-visit','offer','membership','lost'] as const;
 const open = (stage: string) => stage !== 'membership' && stage !== 'lost';
 export const externalOutcomeLabel = 'Owner-recorded external outcome only';
+export const inquiryContactStatement = 'The studio may email me about this inquiry.';
+const captureSource = {website:'Website',desk:'Front desk'} as const;
+const captureOrder = (a: RecordData,b: RecordData) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id);
 
 /** Request identity is shared by all lead commands for this native actor. */
 async function request(tx: Transaction, input: Record<string,unknown>, command: string) {
@@ -57,6 +64,14 @@ function nextTask(input: Record<string,unknown>, stage: string, before?: RecordD
   return {nextAction:text(input.nextAction ?? before?.nextAction,'nextAction',500),dueAt:instant(input.dueAt ?? before?.dueAt,'dueAt')};
 }
 
+function inquiryCategory(value: unknown, previous?: string): string | undefined {
+  if (value === undefined || value === previous) return previous;
+  if (value === null || value === '') return undefined;
+  const option = customization.inquiries.category?.options.find(option => option.id === value);
+  insist(option,'invalid_lead_category');
+  return option.id;
+}
+
 function linkedBooking(tx: Transaction, personId: string, bookingId: unknown, attended: boolean) {
   const booking = record(tx.state,bookingId,'booking');
   insist(booking.personId === personId,'lead_booking_member_mismatch',409);
@@ -78,7 +93,7 @@ function save(tx: Transaction, command: string, req: Awaited<ReturnType<typeof r
   return after;
 }
 
-/** LEAD-001 capture and identities remain separate: use an existing member. */
+/** Record a pipeline entry for a known member. */
 export async function createLead(tx: Transaction, input: Record<string,unknown>) {
   const req = await request(tx,input,'lead.create');
   if (req.prior) return req.prior;
@@ -87,20 +102,114 @@ export async function createLead(tx: Transaction, input: Record<string,unknown>)
   const personId = member(tx,input.personId), ownerId = await assignment(tx,input.ownerId);
   const at = now(), note = input.note === undefined ? null : text(input.note,'note',4000);
   const source = input.source === undefined || input.source === '' ? null : text(input.source,'source',100);
+  const category = inquiryCategory(input.category);
   const lead = {id:req.key.replace('lead-event:','lead:'),personId,ownerId,stage:'inquiry',version:1,
-    source,
-    ...nextTask(input,'inquiry'),bookingId:null,lostReason:null,externalMembershipReference:null,externalMembershipNote:null,externalOutcomeLabel:null,
+    source,...(category === undefined ? {} : {category}),
+    ...nextTask({...input,nextAction:input.nextAction ?? customization.inquiries.defaultNextAction},'inquiry'),
+    bookingId:null,lostReason:null,externalMembershipReference:null,externalMembershipNote:null,externalOutcomeLabel:null,
     createdAt:at,createdBy:tx.who.id,updatedAt:at,updatedBy:tx.who.id};
   insist(!tx.state.records.has(lead.id),'lead_exists',409);
   return save(tx,'lead.create',req,null,lead,note);
 }
 
+function inquiryData(input: Record<string,unknown>, channel: keyof typeof captureSource, actor?: Actor) {
+  const requestId = text(input.requestId,'requestId',100);
+  const name = text(input.name,'name',160), email = text(input.email,'email',254).toLowerCase();
+  insist(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),'invalid_email');
+  const classInterest = text(input.classInterest,'classInterest',160);
+  insist(typeof input.contactAllowed === 'boolean','invalid_contactAllowed');
+  const contactPermission = {allowed:input.contactAllowed,channel:'email',statement:inquiryContactStatement};
+  const actorId = actor?.id ?? null;
+  const id = `lead-capture:${sha256(JSON.stringify([channel,actorId,requestId]))}`;
+  const requestBasis = sha256(JSON.stringify([name,email,classInterest,contactPermission.allowed]));
+  return {id,name,email,classInterest,contactPermission,channel,actorId,actorRole:actor?.role ?? 'visitor',
+    requestBasis,at:now(),leadId:null,personId:null,reviewedAt:null,reviewedBy:null};
+}
+
+export async function submitWebsiteInquiry(db: D1Database, input: Record<string,unknown>) {
+  const inquiry = inquiryData(input,'website');
+  // Keep anonymous writes off the domain snapshot while still fencing any open review.
+  const results = await db.batch<{basis:string}>([
+    db.prepare(`INSERT INTO st_records(id,kind,data,version)
+      SELECT ?,'leadCapture',?,version+1 FROM st_meta WHERE id=1
+      AND NOT EXISTS(SELECT 1 FROM st_erasure_journal WHERE identity_hash=?)
+      ON CONFLICT(id) DO NOTHING`).bind(inquiry.id,JSON.stringify(inquiry),sha256(inquiry.email)),
+    db.prepare(`UPDATE st_meta SET version=version+1 WHERE id=1
+      AND EXISTS(SELECT 1 FROM st_records WHERE id=? AND version=st_meta.version+1)`).bind(inquiry.id),
+    db.prepare("SELECT json_extract(data,'$.requestBasis') AS basis FROM st_records WHERE id=?").bind(inquiry.id),
+  ]);
+  const prior = results[2].results[0];
+  // Erased addresses get the same receipt without creating a record.
+  insist(!prior || prior.basis === inquiry.requestBasis,'lead_request_changed',409);
+}
+
+export async function captureDeskInquiry(tx: Transaction, input: Record<string,unknown>) {
+  if (tx.who.role === 'front-desk') {
+    requireMemberRecord(tx.state,tx.who);
+    insist(memberRecordGrant(tx.state,tx.who)?.canCreate,'member_record_create_right_required',403);
+  } else humanOwner(tx.who);
+  const inquiry = inquiryData(input,'desk',tx.who);
+  const prior = tx.state.records.get(inquiry.id)?.data;
+  if (prior) {
+    insist(prior.requestBasis === inquiry.requestBasis,'lead_request_changed',409);
+    return {received:true};
+  }
+  const identityHash = sha256(inquiry.email);
+  // A receipt never reveals whether the submitted address is already known or erased.
+  if (await tx.db.prepare('SELECT 1 FROM st_erasure_journal WHERE identity_hash=?').bind(identityHash).first()) return {received:true};
+  tx.sql.push(tx.statement('INSERT INTO st_assert(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM st_erasure_journal WHERE identity_hash=?) THEN 1 ELSE 0 END',identityHash));
+  tx.put('leadCapture',inquiry);
+  return {received:true};
+}
+
+function pendingInquiries(state: State) {
+  const groups = new Map<string,RecordData[]>();
+  for (const source of list(state,'leadCapture').sort(captureOrder)) {
+    if (source.leadId) continue;
+    const sources = groups.get(source.email) ?? [];
+    sources.push(source);
+    groups.set(source.email,sources);
+  }
+  return groups;
+}
+
+function inquiryTarget(state: State, email: string) {
+  const match = state.people.find(p => !p.erasedAt && p.email?.toLowerCase() === email);
+  if (!match) return {personId:null,leadId:null};
+  const [personId,...aliases] = linkedMemberIds(state,match.id);
+  const leads = list(state,'lead');
+  const lead = leads.find(row => row.personId === personId) ?? leads.find(row => aliases.includes(row.personId));
+  return {personId,leadId:lead?.id ?? null};
+}
+
+export async function reviewInquiry(tx: Transaction, input: Record<string,unknown>) {
+  const req = await request(tx,input,'lead.capture.review');
+  if (req.prior) return req.prior;
+  const selected = record(tx.state,input.id,'leadCapture');
+  const sources = pendingInquiries(tx.state).get(selected.email);
+  insist(!selected.leadId && sources && sources.map(source => source.id).join(',') === input.captureIds,'lead_inquiries_changed',409);
+  const target = inquiryTarget(tx.state,selected.email);
+  insist((input.profileId ?? '') === (target.personId ?? '') && (input.leadId ?? '') === (target.leadId ?? ''),'lead_inquiry_target_changed',409);
+  const profile = target.personId ? person(tx.state,target.personId,false)
+    : await savePerson(tx,{name:sources[0].name,email:selected.email,role:'member',active:true});
+  insist(profile.role === 'member','member_required');
+  const before = target.leadId ? record(tx.state,target.leadId,'lead') : null;
+  const at = now(), updated = {updatedAt:at,updatedBy:tx.who.id};
+  const after = before ? {...before,...updated,version:before.version+1} : {
+    id:req.key.replace('lead-event:','lead:'),personId:profile.id,ownerId:await assignment(tx,input.ownerId),stage:'inquiry',version:1,
+    source:captureSource[sources[0].channel as keyof typeof captureSource],...nextTask(input,'inquiry'),bookingId:null,lostReason:null,
+    externalMembershipReference:null,externalMembershipNote:null,externalOutcomeLabel:null,createdAt:at,createdBy:tx.who.id,...updated,
+  };
+  for (const source of sources) tx.put('leadCapture',{...source,personId:profile.id,leadId:after.id,reviewedAt:at,reviewedBy:tx.who.id});
+  return save(tx,'lead.capture.review',req,before ?? null,after,null);
+}
+
 /** A committed guest reservation records its source privately, without a reward,
  * marketing permission, external message or change to an existing inquiry. */
-export async function captureGuestLead(tx: Transaction, booking: RecordData) {
+export async function captureGuestLead(tx: Transaction, booking: RecordData, priorPersonId?: string) {
   const sourceId = `guest-lead-source:${booking.id}`;
   if (tx.state.records.has(sourceId)) return;
-  let lead = list(tx.state,'lead').find(l => l.personId === booking.personId);
+  let lead = list(tx.state,'lead').find(l => l.personId === booking.personId || l.personId === priorPersonId);
   const at = now();
   if (!lead) {
     const owner = await tx.db.prepare("SELECT id,version FROM oa_operators WHERE role='owner' AND status='active' ORDER BY id LIMIT 1").first<{id:string;version:number}>();
@@ -127,6 +236,7 @@ export async function updateLead(tx: Transaction, input: Record<string,unknown>)
   insist(before.version === integer(input.version,'version',1,Number.MAX_SAFE_INTEGER),'lead_changed',409);
   insist(input.personId === undefined || input.personId === before.personId,'lead_member_cannot_change');
   insist(input.source === undefined || input.source === before.source,'lead_source_cannot_change',409);
+  const category = inquiryCategory(input.category,before.category);
   member(tx,before.personId);
   const stage = text(input.stage ?? before.stage,'stage',30);
   insist((leadStages as readonly string[]).includes(stage),'invalid_lead_stage');
@@ -146,9 +256,11 @@ export async function updateLead(tx: Transaction, input: Record<string,unknown>)
   } else insist(input.externalMembershipReference === undefined,'lead_membership_reference_not_applicable');
   const changedStage = stage !== before.stage;
   if (changedStage && open(stage)) { text(input.nextAction,'nextAction',500); instant(input.dueAt,'dueAt'); }
-  const after = {...before,ownerId,stage,bookingId,lostReason,...nextTask(input,stage,before),
+  const after: RecordData = {...before,ownerId,stage,bookingId,lostReason,...nextTask(input,stage,before),
     externalMembershipReference:reference,externalMembershipNote:membershipNote,externalOutcomeLabel:stage === 'membership' ? externalOutcomeLabel : null,
     version:before.version+1,updatedAt:now(),updatedBy:tx.who.id};
+  if (category === undefined) delete after.category;
+  else after.category = category;
   // PLAN-001/BILL-014 must replace this external outcome with native conversion
   // integration. This command grants no plan, entitlement, payment or consent.
   return save(tx,'lead.update',req,before,after,note);
@@ -168,12 +280,28 @@ export async function appendLeadNote(tx: Transaction, input: Record<string,unkno
 export function leadSnapshot(state: State, who: Actor) {
   humanOwner(who);
   const asOf = now();
+  const merges = new Map(list(state,'memberMerge').map(link => [link.sourceId,link.targetId]));
+  const canonicalId = (personId: string) => merges.get(personId) ?? personId;
   const leads = list(state,'lead').map((lead): RecordData & {overdue:boolean} => ({...lead,overdue:open(lead.stage) && Date.parse(lead.dueAt) < Date.parse(asOf)}))
     .sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   const queue = leads.filter(lead => open(lead.stage)).sort((a,b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
   const events = list(state,'leadEvent').sort((a,b) => a.at.localeCompare(b.at) || a.after.version-b.after.version || a.id.localeCompare(b.id));
   const stages = leadStages.map(stage => ({stage,count:leads.filter(lead => lead.stage === stage).length,overdue:leads.filter(lead => lead.stage === stage && lead.overdue).length}));
-  return {asOf,leads,events,guestSources:list(state,'guestLeadSource'),queue,overdue:queue.filter(lead => lead.overdue),stages,recoveryRule:state.records.get('recovery-rule')?.data ?? null,recoveryTasks:list(state,'recoveryTask'),successRule:state.records.get('success-rule')?.data ?? null,successProposals:list(state,'successProposal'),successTasks:list(state,'successTask')};
+  const captureSources = list(state,'leadCapture').filter(source => source.leadId).sort(captureOrder);
+  const captureProfiles = Object.fromEntries(captureSources.map(source => [source.leadId,canonicalId(source.personId)]));
+  const pending = pendingInquiries(state);
+  const pendingInquiryTargets = Object.fromEntries([...pending].map(([email,sources]) => [sources[0].id,inquiryTarget(state,email)]));
+  const leadsByMember = new Map<string,string>();
+  for (const source of captureSources) {
+    const profileId = canonicalId(source.personId);
+    if (!leadsByMember.has(profileId)) leadsByMember.set(profileId,source.leadId);
+  }
+  const introPurchases = list(state,'introSale').flatMap(sale => {
+    const leadId = leadsByMember.get(canonicalId(sale.personId));
+    return leadId ? [{leadId,saleId:sale.id,personId:sale.personId,offerName:sale.offerName,at:sale.createdAt}] : [];
+  });
+  const successTasks=list(state,'successTask').map(task=>({...task,offer:state.records.get(task.offerId)?.data ?? null}));
+  return {asOf,leads,events,guestSources:list(state,'guestLeadSource'),captureSources,captureProfiles,pendingInquiries:[...pending.values()],pendingInquiryTargets,introPurchases,queue,overdue:queue.filter(lead => lead.overdue),stages,recoveryRule:state.records.get('recovery-rule')?.data ?? null,recoveryTasks:list(state,'recoveryTask'),successRule:state.records.get('success-rule')?.data ?? null,successProposals:list(state,'successProposal'),successTasks};
 }
 
 // Recovery uses studio-local weekly slots, not a duration since an arbitrary
@@ -361,6 +489,57 @@ export function confirmSuccess(tx: Transaction, input: Record<string,unknown>) {
   tx.put('successTask',task);tx.put('successProposal',{...proposal,status:'queued',taskId:task.id,confirmedAt:at,confirmedBy:tx.who.id,requestId,note});return task;
 }
 
+const recoveryMessageText='If you’d like to come back to class, here are available times that fit your preferences. Choose a class below to book with an eligible credit.';
+
+function recoveryOfferDraft(tx: Transaction, task: RecordData) {
+  const rule=tx.state.records.get('success-rule')?.data;
+  insist(rule?.enabled,'success_review_paused',409);
+  insist(task.permission.channel==='inApp' && !marketingPermission(tx.state,task.personId,'inApp'),'success_permission_required',409);
+  const evidence=recoveryEvidence(tx.state,true).find(e=>e.personId===task.personId && e.patternKey===task.patternKey
+    && e.lastBookingId===task.lastBookingId);
+  insist(evidence,'success_no_longer_justified',409);
+  const since=new Date(Date.parse(now())-30*86400000).toISOString();
+  insist(list(tx.state,'attendancePlan').filter(o=>o.source==='recovery' && o.personId===task.personId
+    && o.sentAt>since).length<rule.maxPer30Days,'success_frequency_cap',409);
+  const draft=attendancePlanDraft(tx,{personId:task.personId});
+  insist(draft.choices.length,'recovery_no_class_choices',409);
+  const choices=draft.choices.map(choice=>({...choice,...placed(tx.state,record(tx.state,choice.classId,'class'))}));
+  const {visits,opportunities,excluded,ruleVersion}=successEvidence(tx.state,evidence,'inApp');
+  const reviewBasis=sha256(JSON.stringify([rule.version,ruleVersion,visits,opportunities,excluded]));
+  return {...draft,choices,reviewBasis};
+}
+
+export function prepareRecoveryOffer(tx: Transaction, input: Record<string,unknown>) {
+  humanOwner(tx.who);
+  const task=record(tx.state,input.id,'successTask');
+  const previous=task.offerId ? record(tx.state,task.offerId,'attendancePlan') : null;
+  insist(!previous || previous.status==='draft','recovery_offer_already_sent',409);
+  const draft=recoveryOfferDraft(tx,task);
+  const offer={...draft,id:previous?.id ?? draft.id,source:'recovery',status:'draft',reviewKey:crypto.randomUUID(),
+    permissionRevision:preferencesOf(tx.state,task.personId).revision,messageText:recoveryMessageText};
+  tx.put('attendancePlan',offer);
+  if(!previous) tx.put('successTask',{...task,offerId:offer.id});
+  return offer;
+}
+
+export function sendRecoveryOffer(tx: Transaction, input: Record<string,unknown>) {
+  humanOwner(tx.who);
+  const task=record(tx.state,input.id,'successTask');
+  const offer=record(tx.state,task.offerId,'attendancePlan');
+  insist(offer.source==='recovery' && typeof offer.reviewKey==='string' && input.key===offer.reviewKey,'recovery_offer_preview_changed',409);
+  const messageId='recovery-offer-message:'+offer.id;
+  if(offer.sentAt) return record(tx.state,messageId,'memberMessage');
+  const draft=recoveryOfferDraft(tx,task);
+  insist(offer.reviewBasis===draft.reviewBasis && offer.permissionRevision===preferencesOf(tx.state,task.personId).revision
+    && offer.availabilityVersion===draft.availabilityVersion && JSON.stringify(offer.choices)===JSON.stringify(draft.choices),
+    'recovery_offer_preview_changed',409);
+  const at=now(),message={id:messageId,personId:task.personId,text:offer.messageText,at,actorId:tx.who.id,
+    actorRole:'owner',channel:'in-app-marketing',staffMade:true,attendancePlanId:offer.id};
+  tx.put('attendancePlan',{...offer,status:'offered',sentAt:at,sentBy:tx.who.id});
+  tx.put('memberMessage',message);
+  return message;
+}
+
 /** An offer is an invitation, never a reservation ahead of the waitlist. */
 export function emptyPlaceRefusal(state: State, personId: string, entry: RecordData) {
   const denied = marketingPermission(state,personId,'inApp');
@@ -435,6 +614,22 @@ export function acceptEmptyPlace(tx: Transaction, input: Record<string,unknown>)
   tx.put('emptyPlaceOffer',{...offer,status:'accepted',bookingId:booking.id,acceptedAt:now(),acceptedBy:tx.who.id,requestId,reservedCents:offer.incentiveCents});
   return booking;
 }
+export function declineEmptyPlace(tx: Transaction, input: Record<string,unknown>) {
+  if(tx.who.role !== 'member') humanOwner(tx.who);
+  const offer=record(tx.state,input.id,'emptyPlaceOffer');
+  if(tx.who.role === 'member') insist(tx.who.personId === offer.personId,'emptyPlaceOffer_not_found',404);
+  const requestId=text(input.requestId,'requestId',100);
+  if(offer.status === 'declined') {
+    insist(offer.declinedBy === tx.who.id && offer.requestId === requestId,'offer_already_declined',409);
+    return offer;
+  }
+  const at=now();
+  insist(offer.status === 'offered' && offer.expiresAt > at,'empty_place_offer_closed',409);
+  tx.future(offer.expiresAt);
+  const declined={...offer,status:'declined',declinedAt:at,declinedBy:tx.who.id,requestId};
+  tx.put('emptyPlaceOffer',declined);
+  return declined;
+}
 export function settleEmptyPlace(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   const offer=record(tx.state,input.id,'emptyPlaceOffer'),booking=record(tx.state,offer.bookingId,'booking'),entry=record(tx.state,offer.classId,'class');
@@ -448,25 +643,32 @@ export function emptyPlaceSnapshot(state: State, who: Actor) {
   return {campaigns:owner ? list(state,'emptyPlaceCampaign') : [],offers:list(state,'emptyPlaceOffer').filter(o=>owner || who.role === 'member' && o.personId === who.personId).map(o=>{
     const entry=state.records.get(o.classId)?.data;
     const reason=o.status === 'offered' ? o.expiresAt <= now() || entry?.status !== 'published' ? 'class_closed' : emptyPlaceRefusal(state,o.personId,entry!) : null;
-    return {...o,available:!reason && o.status === 'offered',unavailableReason:reason};
+    return {...o,available:!reason && o.status === 'offered',canDecline:o.status === 'offered' && o.expiresAt > now(),unavailableReason:reason};
   })};
 }
 
-/** Approved native finite-membership terms shared by lifecycle offers. */
+function lifecyclePlan(input: Record<string,unknown>, services: string[]) {
+  return {name:text(input.planName,'planName',80),amountCents:integer(input.amountCents,'amountCents',0,100000000),
+    eligibleServices:services,locationId:'studio',eligibleLocations:['studio'],collection:'studio-balance-only'};
+}
 function finiteTerms(input: Record<string,unknown>, services: string[]) {
-  return {name:text(input.planName,'planName',80),days:integer(input.days,'days',1,366),amountCents:integer(input.amountCents,'amountCents',0,100000000),
-    eligibleServices:services,locationId:'studio',eligibleLocations:['studio'],renewsAutomatically:false,collection:'studio-balance-only'};
+  return {...lifecyclePlan(input,services),days:integer(input.days,'days',1,366),renewsAutomatically:false};
 }
 function nativeMembership(state: State, personId: string, since: string) {
   return list(state,'pack').find(p=>p.personId === personId && !p.introSaleId && p.entitlement && p.createdAt >= since);
 }
-export function saveNurtureSequence(tx: Transaction, input: Record<string,unknown>) {
+export async function saveNurtureSequence(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   const intro=record(tx.state,input.introOfferId,'introOffer');
   insist(intro.active,'intro_offer_closed',409);
   insist(!list(tx.state,'nurtureSequence').some(s=>s.introOfferId === intro.id && s.enabled),'nurture_sequence_already_active',409);
+  const membershipType=input.membershipType ?? 'finite';
+  insist(membershipType === 'finite' || membershipType === 'monthly','invalid_membershipType');
+  const terms=membershipType === 'monthly' ? {...lifecyclePlan(input,intro.eligibleServices),renewsAutomatically:true} : finiteTerms(input,intro.eligibleServices);
+  const connection=membershipType === 'monthly' ? await recurringProposalConnection(tx) : null;
   const saved={id:crypto.randomUUID(),introOfferId:intro.id,enabled:true,welcome:text(input.welcome,'welcome',1500),guidance:text(input.guidance,'guidance',1500),
-    offerText:text(input.offerText,'offerText',1000),terms:finiteTerms(input,intro.eligibleServices),approvedAt:now(),approvedBy:tx.who.id};
+    offerText:text(input.offerText,'offerText',1000),terms,approvedAt:now(),approvedBy:tx.who.id,
+    ...(connection ? {connectionId:connection.connection_id,proposalOrigin:connection.origin} : {})};
   tx.put('nurtureSequence',saved);return saved;
 }
 export function pauseNurtureSequence(tx: Transaction, input: Record<string,unknown>) {
@@ -479,6 +681,7 @@ function nurtureStopReason(state: State, enrollment: RecordData) {
   if(!sequence?.enabled)return 'sequence_paused';
   if(marketingPermission(state,enrollment.personId,'inApp'))return 'marketing_permission_withdrawn';
   if(nativeMembership(state,enrollment.personId,sale.createdAt))return 'membership_purchased';
+  if(sequence.terms.renewsAutomatically && debtorOf(state,enrollment.personId) !== enrollment.personId)return 'personal_studio_balance_required';
   if(list(state,'memberMessage').some(m=>m.personId === enrollment.personId && m.actorRole === 'member' && m.at >= sale.createdAt))return 'member_replied';
   return null;
 }
@@ -531,9 +734,14 @@ export function reviewNurtureSource(tx: Transaction, saleId: string, sequenceId:
   if(!tx.state.records.has(taskId))tx.put('nurtureTask',{id:taskId,enrollmentId:enrollment.id,personId:sale.personId,introSaleId:sale.id,status:'open',nextAction:'Review the member’s first-class preparation and questions',createdAt:now(),createdBy:tx.who.id});
   const visit=introVisit(tx.state,enrollment);
   if(visit && !list(tx.state,'nurtureOffer').some(o=>o.enrollmentId === enrollment!.id)) {
-    const offer={id:crypto.randomUUID(),personId:sale.personId,enrollmentId:enrollment.id,introSaleId:sale.id,bookingId:visit.id,sequenceId:sequence.id,
-      terms:sequence.terms,text:sequence.offerText,key:crypto.randomUUID(),status:'offered',createdAt:now(),approvedBy:sequence.approvedBy,reviewedBy:tx.who.id,expiresAt:sale.expiresAt};
+    const monthly=sequence.terms.renewsAutomatically === true;
+    const offerId=monthly ? 'nurture-offer:'+sale.id : crypto.randomUUID();
+    const terms=monthly ? introMonthlyQuote(tx.state,sale,offerId,sequence.terms) : sequence.terms;
+    const offer={id:offerId,personId:sale.personId,enrollmentId:enrollment.id,introSaleId:sale.id,bookingId:visit.id,sequenceId:sequence.id,
+      terms,text:sequence.offerText,key:crypto.randomUUID(),status:'offered',createdAt:now(),approvedBy:sequence.approvedBy,reviewedBy:tx.who.id,expiresAt:sale.expiresAt,
+      ...(monthly ? {connectionId:sequence.connectionId,proposalOrigin:sequence.proposalOrigin} : {})};
     tx.put('nurtureOffer',offer);
+    if(monthly)retainStaffAction(tx,'lead.nurture.review','membership-sale',{channel:'inbox'},offer,null);
     tx.put('memberMessage',{id:'nurture-offer-message:'+offer.id,personId:sale.personId,nurtureEnrollmentId:enrollment.id,nurtureOfferId:offer.id,step:'membership-offer',text:offer.text,at:now(),actorId:tx.who.id,actorRole:'owner',channel:'in-app-marketing'});
   }
 }
@@ -550,10 +758,12 @@ function purchaseFiniteMembership(tx: Transaction, offer: RecordData, kind: stri
   contractNotice(tx,'membership-notice:'+offer.id,offer.personId,'Finite membership purchased',`${terms.name}: unlimited eligible visits for ${terms.days} days, $${(terms.amountCents/100).toFixed(2)} added to ${debtor === offer.personId ? 'your studio balance' : 'the studio balance of your previously accepted household payer'}. Valid at the studio location for ${terms.eligibleServices.join(', ') || 'all services'}. No payment collected, stored method, automatic renewal or future invoice agreement. Ends ${pack.expiresAt}.`);
   return record(tx.state,pack.id,'pack');
 }
-export function purchaseNurture(tx: Transaction, input: Record<string,unknown>) {
+export async function purchaseNurture(tx: Transaction, input: Record<string,unknown>) {
   if(tx.who.role !== 'member')humanOwner(tx.who);
   const offer=record(tx.state,input.id,'nurtureOffer');
   if(tx.who.role === 'member')insist(offer.personId === tx.who.personId,'nurtureOffer_not_found',404);
+  const monthly=offer.terms?.renewsAutomatically === true;
+  if(monthly)insist(tx.who.role === 'member','member_acceptance_required',403);
   person(tx.state,offer.personId);
   insist(input.confirm === true && input.key === offer.key,'exact_membership_confirmation_required',409);
   text(input.requestId,'requestId',100);
@@ -561,6 +771,11 @@ export function purchaseNurture(tx: Transaction, input: Record<string,unknown>) 
   const enrollment=record(tx.state,offer.enrollmentId,'nurtureEnrollment');
   insist(offer.status === 'offered' && enrollment.status === 'active' && !nurtureStopReason(tx.state,enrollment) && introVisit(tx.state,enrollment),'nurture_offer_no_longer_eligible',409);
   tx.future(offer.expiresAt);
+  if(monthly) {
+    const pack=await acceptIntroMonthly(tx,offer);
+    tx.put('nurtureOffer',{...offer,status:'purchased',packId:pack.id,purchasedAt:pack.createdAt,purchasedBy:tx.who.id});
+    return pack;
+  }
   return purchaseFiniteMembership(tx,offer,'nurture');
 }
 export function nurtureSnapshot(state: State, who: Actor) {

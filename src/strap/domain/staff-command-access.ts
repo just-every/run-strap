@@ -10,6 +10,7 @@ const delegated = new Map<string,StaffRight>([
   ...['course.withdraw.prepare','course.withdraw.confirm'].map(name=>[name,'contract-change'] as [string,StaffRight]),
   ...['booking.desk','booking.cancel','booking.move','booking.restore','booking.spot.staff','booking.offer.accept.staff','reservation.prepare','reservation.confirm','reservation.cancel.prepare','reservation.cancel.confirm'].map(name => [name,'booking'] as [string,StaffRight]),
   ['booking.waitlist.position','override'],
+  ...['guest.preview','guest.book','guest.waiver.link'].map(name => [name,'booking'] as [string,StaffRight]),
   ['attendance.checkin','check-in'],
   ['plan.recurring.prepare','membership-sale'],
   ...['plan.cancellation.prepare','plan.cancellation.confirm','plan.cancellation.withdraw.prepare','plan.cancellation.withdraw.confirm'].map(name=>[name,'contract-change'] as [string,StaffRight]),
@@ -29,10 +30,16 @@ export function authorizeStaffCommand(tx: Transaction, name: string, input: Reco
   if(name.startsWith('course.'))return authorizeCourse(tx,name,input);
   if(name.startsWith('freeze.'))return authorizeFreezeCommand(tx,name,input);
   requireStaffRight(tx.state,tx.who,right);
+  if (name.startsWith('guest.')) {
+    insist(['front-desk','manager'].includes(tx.who.role),'staff_right_required',403);
+    const target = name === 'guest.preview' ? input : record(tx.state,input.id,name === 'guest.book' ? 'guestBookingDraft' : 'booking');
+    insist(target.guestName,'named_guest_required',403);
+    return requireClassRight(tx,right,String(target.sponsorId),record(tx.state,target.classId,'class'));
+  }
   const target = input.id ? tx.state.records.get(String(input.id)) : null;
   const reservation = input.reservationId ? tx.state.records.get(String(input.reservationId))?.data : null;
   const pack = input.packId ? record(tx.state,input.packId,'pack') : target?.data.packId ? record(tx.state,target.data.packId,'pack') : null;
-  const personId = String(target?.data.personId ?? reservation?.personId ?? pack?.personId ?? input.personId ?? '');
+  const personId = String((target?.data.guestName ? target.data.sponsorId : target?.data.personId) ?? reservation?.personId ?? pack?.personId ?? input.personId ?? '');
   const classId = target?.kind === 'booking' ? target.data.classId : input.classId;
   if (name.startsWith('reservation.')) {
     const source = target?.data ?? reservation;

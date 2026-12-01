@@ -73,6 +73,11 @@ When someone cancels, Strap offers the spot to the waitlist in the order people 
 still active, has acknowledged the current waiver and holds a valid credit gets the spot, and that credit is spent in
 the same step. Their booking changes from **Waitlisted** to **Booked**.
 
+When your agent proposes an extra class, open the recommendation under **Classes → Prepared class weeks**.
+Expand **Review member notices** to see the message and who can book the new class. Approving publishes the
+class and sends one in-app notice per eligible member, even if they are on several of the cited waitlists.
+Members can follow **Book the added class** from their notice. Their original waitlist positions stay in place.
+
 ## Check people in
 
 The class's instructor or the owner opens **Today**, opens the class's roster and presses **Check in** beside each

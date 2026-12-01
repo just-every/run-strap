@@ -1,4 +1,4 @@
-import { saveWidgetSettings, publishWidgetClass, publishWidgetInstructor, validateWidgetBooking, approveWidgetSignup } from './booking-widget';
+import { saveWidgetSettings, publishWidgetClass, publishWidgetInstructor, validateWidgetCommand, approveWidgetSignup } from './booking-widget';
 import { previewAutomationDelivery, confirmAutomationDelivery, prepareAutomation, enableAutomation, setAutomation, previewAutomationResume, resumeAutomation, evaluateAutomation, completeAutomationTask, sweepAutomation, suppressAutomation, automationSnapshot } from './automation';
 import { deliverClientAppointment, acceptClientAppointment, authorizeClientAppointment, recordAppointmentDeposit, clientAppointmentSnapshot } from './client-appointments';
 import { prepareClientAppointmentChange, confirmClientAppointmentChange } from './client-appointment-changes';
@@ -8,7 +8,7 @@ import { staffDeskSnapshot } from './staff-snapshot';
 import { privacySnapshot } from '../privacy';
 import { studioAudit } from '../studio-audit';
 import { grantStaffAccess, staffAccess, legacyStaffGrants, legacyStaffGrant, hasStaffRight } from './staff-rights';
-import { delegatedCommandRight, authorizeStaffCommand } from './staff-command-access';
+import { delegatedCommandRight, authorizeStaffCommand, classRightVisible } from './staff-command-access';
 import { currentWaivers, assertSigningEnrollments } from './bookings';
 import { requireSigningLaunch, grantSigningLaunch } from './signing-access';
 import { launchSigningTablet } from '../signing-tablet';
@@ -29,7 +29,8 @@ import { publishIntakeForm, submitIntake, grantSensitiveIntake, intakeSnapshot, 
 import { saveFamilyTuition, previewFamilyBill, launchFamilyAcceptance, acceptFamilyBill, withdrawFamilyParticipant, familyTuitionSnapshot } from './family-tuition';
 import { prepareRenewalSequence, approveRenewalSequence, setRenewalSequence, enrollRenewalSequence, reviewRenewalQueue } from './renewal-sequences';
 import { preferencesOf, preferenceExport, saveOwnPreferences, saveStaffPreferences } from './preferences';
-import { sendMemberMessage, addMemberNote, createDeskMember, grantMemberRecord, memberHistory, memberRecordGrant, requireMemberRecord, prepareMemberMerge, confirmMemberMerge } from './member-records';
+import { prepareReply, replyPreparations, replyReviewQueue, sendInquiryReply, submitInquiry } from './member-replies';
+import { memberConversation, sendMemberMessage, addMemberNote, createDeskMember, grantMemberRecord, memberHistory, memberRecordGrant, requireMemberRecord, prepareMemberMerge, confirmMemberMerge } from './member-records';
 import { verifyIntroIdentity, saveIntroOffer, closeIntroOffer, previewIntro, purchaseIntro, introSnapshot } from './intro-offers';
 import { recordCoolingServiceValue } from './cooling-refunds';
 import { recordContractDelivery, saveContractRegion } from './contract-copies';
@@ -43,20 +44,23 @@ import { requestFreeze, prepareFreeze, confirmFreeze, prepareEndFreeze, confirmE
 import { prepareRecurringTerms, acceptRecurringTerms, stopRecurringTerms, reconnectRecurringBilling, applyDueRecurringInvoices, recurringSnapshot, recurringForPack } from './contract-billing';
 import { saveMakeupGuardian, acceptMakeupGuardian, revokeMakeupGuardian, launchMakeupGuardian } from './makeup-authority';
 import { saveAbsencePolicy, previewAbsence, reportAbsence, bookMakeup, makeupSnapshot } from './makeups';
-import { previewGuestBooking, bookGuest, guestSnapshot } from './guest-bookings';
+import { previewGuestBooking, bookGuest, guestPublicResult, guestSnapshot, guestWaiversSigned } from './guest-bookings';
+import { launchGuestSigning } from '../guest-signing';
 import { saveGuestConsent, revokeGuestConsent, launchGuestConsent } from './guest-consent';
 import { createRenewalFollowup } from './renewals';
 import { prepareReservations, confirmReservations, prepareReservationCancellation, confirmReservationCancellation, reservationSnapshot } from './reservations';
 import { processClassReminders, saveReminderRule, completeReminderTask } from './class-reminders';
 import { messagePreference, messageTemplates, saveMessagePreference, saveMessageTemplates, launchMessagePreference } from './message-settings';
-import { demandEvidence, demandAvailability, prepareRecommendation, approveRecommendation, recommendationStale } from './demand';
+import { demandEvidence, demandAvailability, prepareRecommendation, approveRecommendation, recommendationReview } from './demand';
 import { collectFee, waiveFee, fees } from './fees';
-import { saveQualification, requestSubstitution, prepareSubstitution, approveSubstitution, substitutionSnapshot } from './substitutions';
+import { saveQualification, requestSubstitution, inviteSubstitute, respondToSubstitution, prepareSubstitution, approveSubstitution, substitutionSnapshot } from './substitutions';
 import { requestPlanChange, preparePlanChange, acceptPlanChange, applyDuePlanChanges, planChangeSnapshot } from './plan-changes';
-import { createLead, updateLead, appendLeadNote, leadSnapshot, saveSuccessRule, prepareSuccess, confirmSuccess, saveRecoveryRule, processRecovery, completeRecovery, prepareEmptyPlaces, approveEmptyPlaces, acceptEmptyPlace, settleEmptyPlace, emptyPlaceSnapshot, saveNurtureSequence, pauseNurtureSequence, reviewNurture, purchaseNurture, suppressNurture, nurtureSnapshot, recordReferral, prepareWinback, approveWinback, purchaseWinback, reviewReferralReward, suppressWinback, winbackSnapshot } from './leads';
+import { createLead, updateLead, appendLeadNote, leadSnapshot, saveSuccessRule, prepareSuccess, confirmSuccess, prepareRecoveryOffer, sendRecoveryOffer, saveRecoveryRule, processRecovery, completeRecovery, prepareEmptyPlaces, approveEmptyPlaces, acceptEmptyPlace, declineEmptyPlace, settleEmptyPlace, emptyPlaceSnapshot, saveNurtureSequence, pauseNurtureSequence, reviewNurture, purchaseNurture, suppressNurture, nurtureSnapshot, recordReferral, prepareWinback, approveWinback, purchaseWinback, reviewReferralReward, suppressWinback, winbackSnapshot } from './leads';
+import { captureDeskInquiry, reviewInquiry } from './leads';
 import { saveMilestone, saveRecognitionPreference, processRecognition, completeRecognition, recognitionSnapshot } from './recognition';
 import { launchRecognition } from './recognition-launch';
 import { savePayRule, adjustTeachingPay, teachingPay } from './teaching-pay';
+import { saveRetailCommissionRule } from './retail-commissions';
 import { defineCommand } from './command-catalogue';
 import { dismissForMember, launchWaiver, priorStaffRequest, retainStaffAction, staffActions, staffBefore } from './staff-actions';
 import { load, loadKiosk, loadSystem, Transaction } from './store';
@@ -69,13 +73,13 @@ import { acknowledgeWaiver, book, bookingPack, cancel, latestWaiver, planRefused
 import { moveBooking, restoreBooking, positionWaiter } from './booking-actions';
 import { bookingActions, cancellationReasons, saveCancellationReasons } from './booking-history';
 import { prepareBookingChange, approveBookingChange } from './booking-drafts';
-import { deskBook } from './desk';
-import { checkin, correctAttendance, markNoShow } from './attendance';
+import { authorizeDeskCart, deskBook, runDeskCart } from './desk';
+import { authorizeCheckin, checkin, checkinBookingVersion, correctAttendance, markNoShow } from './attendance';
 import { closureImpact, dismissNotice } from './closures';
 import { confirmBooking, connectMemberMail, memberMail, type NoticeContext } from './notices';
 import { acceptOffer, promoteAll, saveWaitlistPolicy, waitlistPolicy } from './waitlist';
 import { checkinAlerts, staffCode, inWindow, kioskCheckin, kioskLookup, memberCheckin, ownCode, rotateCode, scanCheckin, selfCheckin } from './checkin';
-import { adjustPack, approvePack, approveReminder, balance, discardReminder, preparePack, prepareReminder, recordPayment } from './money';
+import { adjustPack, approvePack, approveReminder, balance, discardReminder, preparePack, prepareReminder, recordPayment, renewalReminderStale } from './money';
 import { erasePerson, savePerson } from './people';
 import { profileOf as profileOfForDesk, memberProfile, profileSnapshot, saveMemberProfile, saveOwnProfile } from './profiles';
 import { saveStudio, studioSettings } from './studio';
@@ -134,6 +138,8 @@ export const handlers = {
   'retail.receive':defineCommand(receiveStock,['owner']),
   'retail.count':defineCommand(countStock,['owner']),
   'retail.transfer':defineCommand(transferStock,['owner']),
+  'retail.cart.preview':defineCommand((tx,input) => runDeskCart(tx,input,true),['owner','front-desk','manager']),
+  'retail.cart.checkout':defineCommand((tx,input) => runDeskCart(tx,input,false),['owner','front-desk','manager'],{staffRight:'sale'}),
   'retail.sell':defineCommand(sellRetail,['owner','front-desk'],{staffRight:'sale'}),
   'retail.return':defineCommand(returnRetail,['owner','front-desk'],{staffRight:'refund'}),
   'drawer.open':defineCommand(openDrawer,['owner']),
@@ -158,8 +164,11 @@ export const handlers = {
   'renewal.queue.review':defineCommand(tx=>reviewRenewalQueue(tx),['owner']),
   'preferences.save':defineCommand(saveOwnPreferences,['member'],{member:{staff:'preferences.save.staff',right:'member-record'}}),
   'preferences.save.staff':defineCommand(saveStaffPreferences,['owner','front-desk'],{staffRight:'member-record'}),
-  'member.message.send':defineCommand((tx,input) => { insist(tx.who.role === 'member','member_required',403);return sendMemberMessage(tx,input); },['member'],{member:{staff:'member.message.send.staff',right:'member-record'}}),
+  'member.message.send':defineCommand(submitInquiry,['member'],{member:{staff:'member.message.send.staff',right:'member-record'}}),
   'member.message.send.staff':defineCommand((tx,input) => { requireMemberRecord(tx.state,tx.who,input.personId);return sendMemberMessage(tx,input); },['owner','front-desk'],{staffRight:'member-record'}),
+  'member.reply.prepare':defineCommand((tx,input) => prepareReply(tx,input),['agent']),
+  'member.reply.handoff':defineCommand((tx,input) => prepareReply(tx,input,true),['agent']),
+  'member.reply.send':defineCommand(sendInquiryReply,['owner']),
   'member.record.grant':defineCommand(grantMemberRecord,['owner']),
   'member.record.invite':defineCommand(() => { throw new DomainError('native_invitation_door_required',403); },['owner','front-desk'],{staffRight:'member-record'}),
   'member.record.create':defineCommand(createDeskMember,['owner','front-desk'],{staffRight:'member-record'}),
@@ -223,8 +232,9 @@ export const handlers = {
   'guest.consent.save':defineCommand(saveGuestConsent,['member'],{member:{staff:'guest.consent.launch',right:'booking',ownStep:true}}),
   'guest.consent.revoke':defineCommand(revokeGuestConsent,['member'],{member:{staff:'guest.consent.launch',right:'booking',ownStep:true}}),
   'guest.consent.launch':defineCommand(launchGuestConsent,['owner'],{staffRight:'booking'}),
-  'guest.preview':defineCommand(previewGuestBooking,['owner','member'],{member:{staff:'guest.preview',right:'booking'},staffRight:'booking'}),
-  'guest.book':defineCommand(bookGuest,['owner','member'],{member:{staff:'guest.book',right:'booking'},staffRight:'booking'}),
+  'guest.preview':defineCommand(previewGuestBooking,['owner','member','front-desk','manager'],{member:{staff:'guest.preview',right:'booking'},staffRight:'booking'}),
+  'guest.waiver.link':defineCommand(launchGuestSigning,['owner','member','front-desk','manager'],{member:{staff:'guest.waiver.link',right:'booking'},staffRight:'booking'}),
+  'guest.book':defineCommand(bookGuest,['owner','member','front-desk','manager'],{member:{staff:'guest.book',right:'booking'},staffRight:'booking'}),
   'renewal.followup.create':defineCommand(createRenewalFollowup,['owner']),
   'reservation.prepare':defineCommand(prepareReservations,['owner','member'],{member:{staff:'reservation.prepare',right:'booking'},staffRight:'booking'}),
   'reservation.confirm':defineCommand(confirmReservations,['owner','member'],{member:{staff:'reservation.confirm',right:'booking'},staffRight:'booking'}),
@@ -239,6 +249,8 @@ export const handlers = {
   'recommendation.approve':defineCommand(approveRecommendation,['owner']),
   'substitution.qualification.save':defineCommand(saveQualification,['owner']),
   'substitution.request':defineCommand(requestSubstitution,['owner','instructor']),
+  'substitution.invite':defineCommand(inviteSubstitute,['owner']),
+  'substitution.respond':defineCommand(respondToSubstitution,['instructor'],{denial:'substitution_invitee_required'}),
   'substitution.prepare':defineCommand(prepareSubstitution,['owner']),
   'substitution.approve':defineCommand(approveSubstitution,['owner']),
   'attendance.availability.save':defineCommand(saveAttendanceAvailability,['member'],{member:{staff:'attendance.availability.launch',right:'member-record',ownStep:true}}),
@@ -253,12 +265,15 @@ export const handlers = {
   'lead.success.rule.save':defineCommand(saveSuccessRule,['owner']),
   'lead.success.prepare':defineCommand(prepareSuccess,['owner','agent']),
   'lead.success.confirm':defineCommand(confirmSuccess,['owner']),
+  'lead.success.offer.prepare':defineCommand(prepareRecoveryOffer,['owner']),
+  'lead.success.offer.send':defineCommand(sendRecoveryOffer,['owner']),
   'lead.recovery.rule.save':defineCommand(saveRecoveryRule,['owner']),
   'lead.recovery.process':defineCommand(processRecovery,['owner']),
   'lead.recovery.complete':defineCommand(completeRecovery,['owner']),
   'lead.empty.prepare':defineCommand(prepareEmptyPlaces,['owner']),
   'lead.empty.approve':defineCommand(approveEmptyPlaces,['owner']),
   'lead.empty.accept':defineCommand(acceptEmptyPlace,['owner','member'],{member:{staff:'lead.empty.accept',right:'booking'},staffRight:'booking'}),
+  'lead.empty.decline':defineCommand(declineEmptyPlace,['owner','member'],{member:{staff:'lead.empty.decline',right:'booking'},staffRight:'booking'}),
   'lead.empty.settle':defineCommand(settleEmptyPlace,['owner'],{staffRight:'price'}),
   'lead.nurture.save':defineCommand(saveNurtureSequence,['owner']),
   'lead.nurture.pause':defineCommand(pauseNurtureSequence,['owner']),
@@ -270,6 +285,8 @@ export const handlers = {
   'lead.winback.purchase':defineCommand(purchaseWinback,['owner','member'],{member:{staff:'lead.winback.purchase',right:'membership-sale'},staffRight:'membership-sale'}),
   'lead.winback.reward':defineCommand(reviewReferralReward,['owner'],{staffRight:'price'}),
   'lead.create':defineCommand(createLead,['owner']),
+  'lead.capture.desk':defineCommand(captureDeskInquiry,['owner','front-desk']),
+  'lead.capture.review':defineCommand(reviewInquiry,['owner']),
   'lead.update':defineCommand(updateLead,['owner']),
   'lead.note':defineCommand(appendLeadNote,['owner']),
   'recognition.milestone.save':defineCommand(saveMilestone,['owner']),
@@ -278,6 +295,7 @@ export const handlers = {
   'recognition.process':defineCommand((tx) => { insist(tx.who.role === 'owner' && tx.who.isOwner,'owner_required',403); return processRecognition(tx); suppressNurture(tx); suppressWinback(tx); },['owner']),
   'recognition.complete':defineCommand(completeRecognition,['owner']),
   'pay.rule.save':defineCommand(savePayRule,['owner']),
+  'pay.commission.rule.save':defineCommand(saveRetailCommissionRule,['owner']),
   'pay.adjust':defineCommand(adjustTeachingPay,['owner']),
   'person.save':defineCommand(savePerson,['owner']),
   'person.erase':defineCommand(erasePerson,['owner']),
@@ -375,9 +393,9 @@ export const commandCatalogue = () => Object.entries(handlers).map(([name,spec])
 
 export async function command(db: D1Database, who: Actor, name: string, input: Record<string,unknown>, context: NoticeContext = {}) {
   insist(input && typeof input === 'object' && !Array.isArray(input),'invalid_input');
-  const loaded = await load(db,who), tx = new Transaction(db,loaded.state,loaded.who);
-  tx.notices = context;
-  if (who.role === 'agent') insist(['plan.cancellation.prepare','lead.success.prepare','attendance.plan.prepare','recommendation.prepare','classes.prepare','pack.prepare','reminder.prepare','booking.change.prepare','series.prepare','series.change.prepare'].includes(name),'agents_can_only_prepare',403);
+  const loaded = await load(db,who), tx = new Transaction(db,loaded.state,loaded.who,name==='person.erase');
+  if (who.role === 'agent' && who.agentScope === 'member-replies') insist(replyPreparations.includes(name),'reply_agent_scope_required',403);
+  else if (who.role === 'agent') insist(['plan.cancellation.prepare','lead.success.prepare','attendance.plan.prepare','recommendation.prepare','classes.prepare','pack.prepare','reminder.prepare','booking.change.prepare','series.prepare','series.change.prepare'].includes(name),'agents_can_only_prepare',403);
   const spec = Object.hasOwn(handlers, name) ? handlers[name as keyof typeof handlers] : undefined;
   if (name.startsWith('booking.')) {
     const target = tx.state.records.get(String(input.id))?.data;
@@ -386,6 +404,15 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
     insist(!entry?.privatePersonId && !source?.privatePersonId,'private_appointment_desk_review_required',403);
   }
   if (!spec) throw new DomainError('unknown_command',404);
+  const enrollmentBasis = intakeEnrollmentBasis(tx.state);
+  const signingEnrollmentBasis = new Set(list(tx.state,'pack').map(p => p.id));
+  if (name === 'retail.cart.preview') {
+    const review = spec.run(tx,input,context);
+    assertIntakeEnrollments(tx.state,enrollmentBasis);
+    assertSigningEnrollments(tx.state,signingEnrollmentBasis);
+    return review;
+  }
+  tx.notices = context;
   const delegatedRight = delegatedCommandRight(name), commonAccess = staffAccess(tx.state,tx.who);
   const delegatedStaff = !!delegatedRight && !!commonAccess && who.role !== 'member';
   if (delegatedStaff) authorizeStaffCommand(tx,name,input,delegatedRight!);
@@ -402,9 +429,8 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   }
   const staff = !!spec.staffRight && (['owner','front-desk','manager'].includes(tx.who.role) || (tx.who.staffAccess && tx.who.role === 'instructor') || (name === 'attendance.checkin' && tx.who.role === 'instructor'));
   if(name === 'intake.submit.staff') authorizeIntakeSubmission(tx,input);
-  const enrollmentBasis = intakeEnrollmentBasis(tx.state);
-  const signingEnrollmentBasis=new Set(list(tx.state,'pack').map(p=>p.id));
-  if (name.startsWith('retail.') && who.role !== 'owner') requireRetail(tx, name === 'retail.sell' ? 'sale' : name.slice(7), input);
+  if (name === 'retail.cart.checkout') authorizeDeskCart(tx,input);
+  else if (name.startsWith('retail.') && who.role !== 'owner') requireRetail(tx, name === 'retail.sell' ? 'sale' : name.slice(7), input);
   if (name.startsWith('appointment.client.')) authorizeClientAppointment(tx,name,input);
   if (name.startsWith('appointment.') && !name.startsWith('appointment.client.') && !name.includes('.offer.') && !['appointment.booking.grant','appointment.price.save'].includes(name)) authorizeAppointmentCommand(tx,input);
   if(tx.who.role==='front-desk' && name.startsWith('attendance.') && !delegatedStaff) {const offer=tx.state.records.get(String(input.id))?.data,personId=String(input.personId ?? offer?.personId ?? '');const grant=legacyStaffGrant(tx.state,tx.who,'attendance-plan');const entry=tx.state.records.get(String(input.classId))?.data;requireAttendanceBooking(tx,personId,entry?[entry.locationId ?? 'studio']:grant?.locationIds ?? []);}
@@ -413,12 +439,14 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
     authorizeFreezeCommand(tx,name,input);
     checkFreezeLaunch(tx,input,name.startsWith('freeze.end.'));
   }
-  await validateWidgetBooking(tx,name,input);
+  await validateWidgetCommand(tx,name,input);
+  if (name === 'attendance.checkin') authorizeCheckin(tx,input);
   const replay = staff ? priorStaffRequest(tx,name,input) : null;
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }
-  if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : replay;
+  if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : guestPublicResult(tx.who,replay);
   const before = staff ? staffBefore(tx,name,input) : null, priorIds = new Set([...list(tx.state,'bookingAction'),...list(tx.state,'profileChange')].map(a => a.id));
-  const privatePreparation = name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
+  const memberMessage = name === 'member.message.send';
+  const privatePreparation = name === 'guest.waiver.link' || memberMessage || name.startsWith('member.reply.') || name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || name.startsWith('lead.capture.') || name==='lead.empty.decline' || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview','substitution.invite','substitution.respond'].includes(name);
   // Private preparations and reviews must not execute unrelated due billing, notices or entitlements.
   if (!privatePreparation && !name.startsWith('appointment.')) {
     applyDueCancellations(tx); applyDueFreezes(tx); await deliverRenewalDisclosures(tx); if(!['plan.recurring.stop','plan.cancellation.stop','plan.cancellation.statutory'].includes(name)) await applyDueRecurringInvoices(tx); applyDuePlanChanges(tx);
@@ -434,7 +462,8 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   const introException = (name === 'intro.preview' || name === 'intro.purchase') && !!result.exceptionReason;
   if (staff && !clientReplay) retainStaffAction(tx,name,introException ? 'price' : spec.staffRight!,input,result,before,priorIds);
   if (!privatePreparation && !name.startsWith('appointment.')) { processRecognition(tx); suppressNurture(tx); suppressWinback(tx); suppressAutomation(tx); }
-  await tx.commit(); return name.startsWith('course.') ? coursePublicResult(tx.who,result) : name.startsWith('freeze.') ? freezePublicResult(tx.who,result) : result;
+  else if (memberMessage) { suppressNurture(tx); suppressAutomation(tx); }
+  await tx.commit(); return name.startsWith('course.') ? coursePublicResult(tx.who,result) : name.startsWith('freeze.') ? freezePublicResult(tx.who,result) : guestPublicResult(tx.who,result);
 }
 /** Runs every minute (Cron Trigger): expires unclaimed MSG-004 offers and
  * moves each freed seat on. Returns the emails it reserved, to send after commit. */
@@ -515,13 +544,15 @@ async function snapshotFor(state: State, who: Actor, connection?: {connection_id
   const classes = (owner || who.role === 'member' ? allClasses : allClasses.filter(c => c.instructorId === who.personId)).filter(c => !c.privatePersonId || who.role === 'owner' || c.privatePersonId === who.personId || (who.role === 'instructor' && c.instructorId === who.personId));
   const assigned = new Set(classes.map(c => c.id));
   const classOf = new Map(allClasses.map(c => [c.id,c])), at = new Date().toISOString();
+  const instructorAccess = who.role === 'instructor' ? staffAccess(state,who) : null;
   // MEM-002: a guardian reaches the participants they book and sign for, and nothing else of the household.
   const wards = who.role === 'member' ? wardsOf(state,who.personId) : new Set<string>();
   // The cancellation effect is shown to the member and to staff, never to an instructor.
   const bookings = list(state,'booking').filter(b=>who.role !== 'agent' || !classOf.get(b.classId)?.privatePersonId).filter(b => owner || b.personId === who.personId || wards.has(b.personId) || (who.role === 'instructor' && assigned.has(b.classId)))
     .map(b => b.status !== 'cancelled' && (owner || b.personId === who.personId || wards.has(b.personId)) && classOf.get(b.classId)?.start > at ? {...b,cancelEffect:cancellationEffect(b,classOf.get(b.classId)!,at)} : b)
     .map(b => b.moveFromBookingId && b.status === 'offered' ? {...b,moveEffect:state.records.get(b.moveFromBookingId)?.data.status === 'booked' ? cancellationEffect(state.records.get(b.moveFromBookingId)!.data,classOf.get(state.records.get(b.moveFromBookingId)!.data.classId)!,at) : null} : b)
-    .map(b => b.status !== 'booked' ? b : {...b,checkinOpen:inWindow(state,classOf.get(b.classId)!),...(who.role === 'owner' || who.role === 'instructor' ? {alerts:checkinAlerts(state,b,who)} : {})});
+    .map(b => b.status !== 'booked' ? b : {...b,...(b.guestName ? {guestWaiverSigned:guestWaiversSigned(state,b,classOf.get(b.classId)!)} : {}),checkinOpen:inWindow(state,classOf.get(b.classId)!),...(who.role === 'owner' || who.role === 'instructor' ? {alerts:checkinAlerts(state,b,who),checkinVersion:checkinBookingVersion(b)} : {}),
+      ...(instructorAccess ? {canCheckIn:classRightVisible(state,who,'check-in',b.guestName ? b.sponsorId : b.personId,classOf.get(b.classId)!)} : {})});
   const visibleIds = new Set([who.personId,...wards,...(who.role === 'instructor' ? bookings.map(b => b.personId) : [])]);
   const people = state.people.filter(p => !p.erasedAt && (owner || visibleIds.has(p.id))).map(p =>
     owner || p.id === who.personId ? {...p,phone:memberCheckin(state,p.id)?.phone ?? null,emergencyContact:memberProfile(state,p.id)?.emergencyContact ?? null,profileRevision:memberProfile(state,p.id)?.revision ?? 0} : {id:p.id,name:p.name,role:p.role,active:p.active});
@@ -530,8 +561,8 @@ async function snapshotFor(state: State, who: Actor, connection?: {connection_id
   const timetableBasis = owner ? await seriesBasis(state) : null;
   const timetableDraft = (d: any) => ({...d,stale:d.status === 'draft' && d.basis !== timetableBasis});
   const pay = who.role === 'owner' || who.role === 'instructor' ? teachingPay(state,who.role === 'instructor' ? who.personId : undefined) : null;
-  return {productCatalog:owner ? productCatalog(state) : null,studioAudit:who.role==='owner'?studioAudit(state):[],courseTuition:coursesSnapshot(state,who),staffAccessGrants:who.role==='owner'?list(state,'staffAccess'):[],attendanceBookingGrants:who.role==='owner'?legacyStaffGrants(state,'attendanceBookingGrant'):[],attendancePlans:attendancePlanSnapshot(state,who),timeClock:timeSnapshot(state,who),gifts:who.role==='owner' ? giftSnapshot(state) : null,retail:who.role==='owner' ? inventorySnapshot(state) : null,drawers:who.role==='owner' ? drawerSnapshot(state) : null,intake:intakeSnapshot(state,who),familyTuition:familyTuitionSnapshot(state,who),renewalSequences:who.role === 'owner' ? list(state,'renewalSequence') : [],renewalSequencePreviews:who.role === 'owner' ? list(state,'renewalSequencePreview') : [],marketingMessages:who.role === 'owner' ? list(state,'marketingMessage') : [],memberPreferences:who.role === 'member' ? preferenceExport(state,who,who.personId!) : null,memberMessages:who.role === 'member' ? list(state,'memberMessage').filter(m => m.personId === who.personId) : [],memberRecords:who.role === 'owner' ? state.people.filter(p => p.role === 'member' && !p.erasedAt).map(p => memberHistory(state,who,p.id)) : [],memberRecordGrants:who.role === 'owner' ? legacyStaffGrants(state,'memberRecordGrant') : [],memberMergePreviews:who.role === 'owner' ? list(state,'memberMergePreview') : [],intros:introSnapshot(state,who),cancellations:await cancellationsSnapshot(state,who),freezes:frozen,recurring:recurringSnapshot(state,who,connection,origin),makeups:makeupSnapshot(state,who),guests:guestSnapshot(state,who),...reservationSnapshot(state,who),...appointmentSnapshot(state,who),...clientAppointmentSnapshot(state,who),profileChanges:profileSnapshot(state,who),classReminderRules:who.role === 'owner' ? list(state,'classReminderRule') : [],reminderTasks:who.role === 'owner' ? list(state,'reminderTask') : [],messagePreferenceLaunches:who.role === 'owner' ? list(state,'messagePreferenceLaunch') : [],messagePreference:who.role === 'member' ? messagePreference(state,who.personId!) : null,messageTemplates:who.role === 'owner' ? messageTemplates(state) : null,planChanges:planChangeSnapshot(state,who),substitutions:substitutionSnapshot(state,who),winback:winbackSnapshot(state,who),nurture:nurtureSnapshot(state,who),emptyPlaces:emptyPlaceSnapshot(state,who),pipeline:who.role === 'owner' ? leadSnapshot(state,who) : null,recognition:recognitionSnapshot(state,who),teachingPay:pay,payRules:who.role === 'owner' ? list(state,'payRule') : who.role === 'instructor' ? list(state,'payRule').filter(r => pay?.rows.some(row => row.ruleId === r.id)) : [],series:owner ? list(state,'series') : [],seriesChanges:owner ? list(state,'draft').filter(d => ['series','series-change'].includes(d.type)).map(timetableDraft) : [],seriesCancellations:who.role === 'owner' ? list(state,'seriesCancellation').map(timetableDraft) : [],staffActions:who.role === 'owner' ? staffActions(state) : [],staffNotices:who.role === 'owner' ? list(state,'notice') : [],waiverLaunches:who.role === 'owner' ? list(state,'waiverLaunch') : [],bookingActions:who.role === 'owner' ? bookingActions(state) : [],cancellationReasons:who.role === 'owner' ? cancellationReasons(state) : [],actor:who,version:state.version,people,classes:classes.map(c => ({...c,...placed(state,c),occupancy:seatCapacity(state,c),spots:classSpots(state,c),bookingWindow:bookingWindow(state,c,who.personId && !owner ? bookingPack(state,who.personId,c) ?? planRefused(state,who.personId,c)?.pack : null)})),bookingRules:bookingRules(state),waitlistPolicy:waitlistPolicy(state),memberMail:who.role === 'owner' ? memberMail(state) : null,bookings,packs:withWards('pack').map(pack => ({...pack,summary:packSummary(state,pack)})),packCreditEvents:withWards('packCreditEvent').filter(e=>who.role !== 'agent' || !classOf.get(e.classId)?.privatePersonId),fees:fees(state).filter(f => owner || f.personId === who.personId),payments:own('payment'),charges:own('charge'),
-    demand:owner ? {classes:demandEvidence(state),availability:demandAvailability(state)} : null,drafts:owner?await Promise.all(list(state,'draft').map(async (d): Promise<RecordData> => ({...d,...(d.recommendation ? {stale:await recommendationStale(state,d)} : {})}))):[],approvals:owner?list(state,'approval'):[],unavailability:who.role === 'owner'?list(state,'unavailability'):[],spotLayouts:who.role === 'owner'?spotLayouts(state):[],waiver:latestWaiver(state),waivers:currentWaivers(state),studio:studioSettings(state),households:householdSnapshot(state,who),householdPayerChanges:who.role === 'owner' ? list(state,'householdPayerChange') : [],locations:locations(state),packLocationChanges:who.role === 'owner' ? list(state,'packLocationChange') : [],acknowledgements:withWards('acknowledgement').map(a=>who.role==='agent'||who.role==='instructor'?{id:a.id,personId:a.personId,waiverId:a.waiverId,createdAt:a.createdAt}:a),
+  return {productCatalog:owner ? productCatalog(state) : null,studioAudit:who.role==='owner'?studioAudit(state):[],courseTuition:coursesSnapshot(state,who),staffAccessGrants:who.role==='owner'?list(state,'staffAccess'):[],attendanceBookingGrants:who.role==='owner'?legacyStaffGrants(state,'attendanceBookingGrant'):[],attendancePlans:attendancePlanSnapshot(state,who),timeClock:timeSnapshot(state,who),gifts:who.role==='owner' ? giftSnapshot(state) : null,retail:who.role==='owner' ? inventorySnapshot(state) : null,drawers:who.role==='owner' ? drawerSnapshot(state) : null,intake:intakeSnapshot(state,who),familyTuition:familyTuitionSnapshot(state,who),renewalSequences:who.role === 'owner' ? list(state,'renewalSequence') : [],renewalSequencePreviews:who.role === 'owner' ? list(state,'renewalSequencePreview') : [],marketingMessages:who.role === 'owner' ? list(state,'marketingMessage') : [],memberPreferences:who.role === 'member' ? preferenceExport(state,who,who.personId!) : null,memberMessages:who.role === 'member' ? memberConversation(state,who.personId!) : [],memberReplyQueue:who.role === 'owner' ? replyReviewQueue(state) : [],memberRecords:who.role === 'owner' ? state.people.filter(p => p.role === 'member' && !p.erasedAt).map(p => memberHistory(state,who,p.id)) : [],memberRecordGrants:who.role === 'owner' ? legacyStaffGrants(state,'memberRecordGrant') : [],memberMergePreviews:who.role === 'owner' ? list(state,'memberMergePreview') : [],intros:introSnapshot(state,who),cancellations:await cancellationsSnapshot(state,who),freezes:frozen,recurring:recurringSnapshot(state,who,connection,origin),makeups:makeupSnapshot(state,who),guests:guestSnapshot(state,who),...reservationSnapshot(state,who),...appointmentSnapshot(state,who),...clientAppointmentSnapshot(state,who),profileChanges:profileSnapshot(state,who),classReminderRules:who.role === 'owner' ? list(state,'classReminderRule') : [],reminderTasks:who.role === 'owner' ? list(state,'reminderTask') : [],messagePreferenceLaunches:who.role === 'owner' ? list(state,'messagePreferenceLaunch') : [],messagePreference:who.role === 'member' ? messagePreference(state,who.personId!) : null,messageTemplates:who.role === 'owner' ? messageTemplates(state) : null,planChanges:planChangeSnapshot(state,who),substitutions:substitutionSnapshot(state,who),winback:winbackSnapshot(state,who),nurture:nurtureSnapshot(state,who),emptyPlaces:emptyPlaceSnapshot(state,who),pipeline:who.role === 'owner' ? leadSnapshot(state,who) : null,recognition:recognitionSnapshot(state,who),teachingPay:pay,payRules:who.role === 'owner' ? list(state,'payRule') : who.role === 'instructor' ? list(state,'payRule').filter(r => pay?.rows.some(row => row.ruleId === r.id)) : [],series:owner ? list(state,'series') : [],seriesChanges:owner ? list(state,'draft').filter(d => ['series','series-change'].includes(d.type)).map(timetableDraft) : [],seriesCancellations:who.role === 'owner' ? list(state,'seriesCancellation').map(timetableDraft) : [],staffActions:who.role === 'owner' ? staffActions(state) : [],staffNotices:who.role === 'owner' ? list(state,'notice') : [],waiverLaunches:who.role === 'owner' ? list(state,'waiverLaunch') : [],bookingActions:who.role === 'owner' ? bookingActions(state) : [],cancellationReasons:who.role === 'owner' ? cancellationReasons(state) : [],actor:who,version:state.version,people,classes:classes.map(c => ({...c,...placed(state,c),occupancy:seatCapacity(state,c),spots:classSpots(state,c),bookingWindow:bookingWindow(state,c,who.personId && !owner ? bookingPack(state,who.personId,c) ?? planRefused(state,who.personId,c)?.pack : null)})),bookingRules:bookingRules(state),waitlistPolicy:waitlistPolicy(state),memberMail:who.role === 'owner' ? memberMail(state) : null,bookings,packs:withWards('pack').map(pack => ({...pack,summary:packSummary(state,pack)})),packCreditEvents:withWards('packCreditEvent').filter(e=>who.role !== 'agent' || !classOf.get(e.classId)?.privatePersonId),fees:fees(state).filter(f => owner || f.personId === who.personId),payments:own('payment'),charges:own('charge'),
+    demand:owner ? {classes:demandEvidence(state),availability:demandAvailability(state)} : null,drafts:owner?await Promise.all(list(state,'draft').map(async (d): Promise<RecordData> => ({...d,...(d.recommendation ? await recommendationReview(state,d,who.role === 'owner') : d.type === 'reminder' && d.recurringInvoiceId && d.status !== 'discarded' ? {stale:renewalReminderStale(state,d)} : {})}))):[],approvals:owner?list(state,'approval'):[],unavailability:who.role === 'owner'?list(state,'unavailability'):[],spotLayouts:who.role === 'owner'?spotLayouts(state):[],waiver:latestWaiver(state),waivers:currentWaivers(state),studio:studioSettings(state),households:householdSnapshot(state,who),householdPayerChanges:who.role === 'owner' ? list(state,'householdPayerChange') : [],locations:locations(state),packLocationChanges:who.role === 'owner' ? list(state,'packLocationChange') : [],acknowledgements:withWards('acknowledgement').map(a=>who.role==='agent'||who.role==='instructor'?{id:a.id,personId:a.personId,waiverId:a.waiverId,createdAt:a.createdAt}:a),
     closures:who.role === 'owner' ? list(state,'closure').map(c => c.status === 'draft' ? {...c,stale:closureImpact(state,c).key !== c.impact.key} : c) : [],notices:who.role === 'member' || who.role === 'instructor' ? withWards('notice') : [],
     checkinCodes:who.role === 'owner' || who.role === 'member' ? own('memberCheckin').filter(r => r.code).map(r => ({personId:r.personId,code:r.code,codeRevision:r.codeRevision,codeIssuedAt:r.codeIssuedAt})) : [],
     balances:state.people.filter(p => !p.erasedAt && (owner || p.id === who.personId)).map(p => ({personId:p.id,balanceCents:balance(state,p.id)}))};
@@ -559,6 +590,7 @@ export function deskRetailSnapshot(state: State, who: Actor) {
     return {...c,canReturn};
   });
   const retail = {...inventory,suppliers:[],receipts:[],returns:inventory.returns.filter(r=>sales.some(s=>s.id===r.saleId)),movements:[],actions:[],sales,
+    cartReceipts:inventory.cartReceipts.filter(c=>hasStaffRight(state,who,'sale',c.personId,c.locationId,'class')),
     stock:inventory.stock.filter(c => places.some(l=>l.id===c.locationId))};
   const sessions = drawerSnapshot(state).sessions.filter(c=>c.status==='open' && places.some(l=>l.id===c.locationId)).map(c=>({id:c.id,register:c.register,locationId:c.locationId,status:c.status,entries:[]}));
   return {saleGrant:grant,retailPermissions:{sale,refund,merchandiseSale:hasStaffRight(state,who,'sale'),merchandiseRefund:hasStaffRight(state,who,'refund')},

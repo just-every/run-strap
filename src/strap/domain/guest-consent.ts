@@ -26,6 +26,7 @@ export function revokeGuestConsent(tx: Transaction, input: Record<string,unknown
 export const guestConsent = (state: State, sponsorId: string, guestId: string) => list(state,'guestConsent').find(g => g.active && g.type === 'guest' && g.personId === guestId && g.sponsorId === sponsorId);
 export function guestSponsor(tx: Transaction, input: Record<string,unknown>) {
   if (tx.who.role === 'owner') { humanOwner(tx.who); return person(tx.state,input.sponsorId); }
+  if (['front-desk','manager'].includes(tx.who.role)) return person(tx.state,input.sponsorId);
   insist(tx.who.role === 'member' && tx.who.personId,'member_required',403); return person(tx.state,tx.who.personId);
 }
 export function guestPayer(state: State, sponsorId: string, payerId: string, amountCents: number, requiresConsent = false) {
@@ -35,7 +36,7 @@ export function guestPayer(state: State, sponsorId: string, payerId: string, amo
   insist(consent && consent.maxChargeCents >= amountCents,'guest_payer_consent_required',403);
 }
 export function canManageGuest(state: State, who: Actor, booking: RecordData) {
-  return who.role === 'owner' || who.personId === booking.personId || (who.role === 'member' && who.personId === booking.sponsorId && !!guestConsent(state,booking.sponsorId,booking.personId));
+  return who.role === 'owner' || who.personId === booking.personId || (who.role === 'member' && who.personId === booking.sponsorId && (!!booking.guestName || !!guestConsent(state,booking.sponsorId,booking.personId)));
 }
 
 export function launchGuestConsent(tx: Transaction, input: Record<string,unknown>) {

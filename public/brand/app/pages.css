@@ -56,6 +56,7 @@ details.more > .panel-body { padding-top: 0; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 18px; margin: 0; font-size: 14px; }
 .facts dt { color: var(--strap-quiet); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+.inquiry-details, .people-page { overflow-wrap: anywhere; }
 .letter { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--strap-line); border-radius: 10px; background: var(--strap-wash); white-space: pre-wrap; font: 400 14px/1.55 var(--rer-font-body); }
 .token { margin: 0; padding: 12px 14px; border: 1px solid var(--strap-line); border-radius: 10px; background: var(--strap-wash); font: 400 13px/1.5 var(--rer-font-mono); overflow-wrap: anywhere; }
 code { padding: 1px 5px; border-radius: 6px; background: var(--strap-wash); font: 400 .9em/1.4 var(--rer-font-mono); overflow-wrap: anywhere; }

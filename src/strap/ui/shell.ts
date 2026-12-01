@@ -1,6 +1,8 @@
+import { customization } from '../customization'
 // The app's frame (pick F): sidebar with the mark, location and navigation, the
 // account at its foot, and the top bar with the day, search and the desk's actions.
-import branding from '../../branding.json'
+import { branding, themePath } from '../brand'
+import { scheduleCopy } from '../profile'
 import { fontHead } from '../../base/font-head'
 import { icon, sprite } from './icons'
 import { avatar, h, owner, rows } from './shared'
@@ -10,13 +12,14 @@ export interface Tab { href: string; label: string; glyph: string; count?: numbe
 export function tabs(s: any): Tab[] {
   const courseTab: Tab = {href:'/app/courses',label:'Courses',glyph:'calendar'}
   const security: Tab = { href: '/app/security', label: 'Security', glyph: 'key' }
-  if (s.actor.role === 'front-desk') return [courseTab,...(s.saleGrant?.enabled ? [{href:'/app/retail',label:'Retail sales',glyph:'card'}] : []),{href:'/app/referrals',label:'Referrals',glyph:'users'},{href:'/app/intake',label:'Intake forms',glyph:'report'},{href:'/app/people',label:'Member records',glyph:'users'},security]
-  if (s.actor.role === 'manager') return [...(s.saleGrant?.enabled ? [{href:'/app/retail',label:'Retail sales',glyph:'card'}] : []),...(s.actor.staffAccess ? [courseTab] : []),...(s.actor.staffAccess ? [{href:'/app/people',label:'Member records',glyph:'users'}] : []),{ href: '/app/time-clock', label: 'Time clock', glyph: 'today' }, { href: '/app/revenue', label: 'Revenue reports', glyph: 'report' }, { href: '/app/reports', label: 'Attendance reports', glyph: 'report' }, security]
+  const ownPay: Tab = { href: '/app/teaching-pay', label: 'My pay', glyph: 'report' }
+  if (s.actor.role === 'front-desk') return [courseTab,...(s.saleGrant?.enabled ? [{href:'/app/retail',label:'Retail sales',glyph:'card'}] : []),{href:'/app/referrals',label:'Referrals',glyph:'users'},{href:'/app/intake',label:'Intake forms',glyph:'report'},{href:'/app/people',label:'Member records',glyph:'users'},ownPay,security]
+  if (s.actor.role === 'manager') return [...(s.saleGrant?.enabled ? [{href:'/app/retail',label:'Retail sales',glyph:'card'}] : []),...(s.actor.staffAccess ? [courseTab] : []),...(s.actor.staffAccess ? [{href:'/app/people',label:'Member records',glyph:'users'}] : []),{ href: '/app/time-clock', label: 'Time clock', glyph: 'today' }, { href: '/app/revenue', label: 'Revenue reports', glyph: 'report' }, { href: '/app/reports', label: 'Attendance reports', glyph: 'report' }, ownPay, security]
   if (s.actor.role === 'finance') return [...(s.payoutAccessAvailable?[{href:'/app/payouts',label:'Payment reconciliation',glyph:'report'}]:[]),{ href: '/app/revenue', label: 'Revenue reports', glyph: 'report' }, security]
   const waiting = (types: string[]) => rows(s, 'drafts').filter(d => d.status === 'draft' && types.includes(d.type)).length
   if (owner(s)) return [
     { href: '/app', label: 'Today', glyph: 'today' },
-    { href: '/app/classes', label: 'Classes', glyph: 'calendar', count: waiting(['classes']) },
+    { href: '/app/classes', label: scheduleCopy.title, glyph: 'calendar', count: waiting(['classes']) },
     { href: '/app/people', label: 'People', glyph: 'users' },
     { href: '/app/households', label: 'Households', glyph: 'users' },
     { href: '/app/intake', label: 'Intake forms', glyph: 'report' },
@@ -41,7 +44,7 @@ export function tabs(s: any): Tab[] {
   if (s.actor.role === 'instructor') return [
     ...(s.actor.staffAccess ? [{href:'/app/people',label:'Member records',glyph:'users'}] : []),
     { href: '/app', label: 'Today', glyph: 'today' },
-    { href: '/app/classes', label: 'My classes', glyph: 'calendar' },
+    { href: '/app/classes', label: `My ${scheduleCopy.title.toLowerCase()}`, glyph: 'calendar' },
     { href: '/app/time-clock', label: 'Time clock', glyph: 'today' },
     { href: '/app/teaching-pay', label: 'My teaching pay', glyph: 'report' },
     { href: '/app/substitutions', label: 'Instructor substitutions', glyph: 'users' },
@@ -49,7 +52,7 @@ export function tabs(s: any): Tab[] {
     security,
   ]
   const member: Tab[] = [{href:'/app/offers',label:'Studio offers',glyph:'calendar'},{ href: '/app/intake', label: 'Intake forms', glyph: 'report' },
-    { href: '/app/tuition', label: 'Family tuition', glyph: 'card' }, courseTab, { href: '/app', label: 'Classes', glyph: 'calendar' }, { href: '/app/makeups', label: 'Absences and makeups', glyph: 'calendar' }, { href: '/app/packs', label: 'My packs', glyph: 'card' }, { href: '/app/profile', label: 'My profile', glyph: 'users' }, { href: '/app/recognition', label: 'Visit recognition', glyph: 'users' }, security]
+    { href: '/app/tuition', label: 'Family tuition', glyph: 'card' }, courseTab, { href: '/app', label: customization.customerHome?.title ?? scheduleCopy.title, glyph: 'calendar' }, { href: '/app/makeups', label: 'Absences and makeups', glyph: 'calendar' }, { href: '/app/packs', label: 'My packs', glyph: 'card' }, { href: '/app/profile', label: 'My profile', glyph: 'users' }, { href: '/app/recognition', label: 'Visit recognition', glyph: 'users' }, security]
   return rows(s, 'households').length ? [...member.slice(0, -1), { href: '/app/household', label: 'My household', glyph: 'users' }, member.at(-1)!] : member
 }
 
@@ -65,7 +68,7 @@ export function shell(s: any, current: string, title: string, top: string, conte
   const sidebar = `<aside class="sidebar"><a class="brand" href="/app" aria-label="${name} home"><img src="/brand/mark.svg" alt="" width="46" height="46"><span data-rer-name>${name}</span></a>${location}${nav}${account}`
     + `<details class="menu"><summary>${icon('menu')}Menu</summary><div class="menu-sheet">${location}${nav}${account}</div></details></aside>`
   return `<!doctype html><html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)} · ${name}</title><link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" type="image/svg+xml" href="/brand/favicon-32.svg"><link rel="apple-touch-icon" href="/apple-touch-icon.png">`
-    + `<link rel="stylesheet" href="/rer-theme.css">${fontHead}<link rel="stylesheet" href="/brand/app/shell.css"><link rel="stylesheet" href="/brand/app/today.css"><link rel="stylesheet" href="/brand/app/pages.css"></head>`
+    + `<link rel="stylesheet" href="${themePath}">${fontHead}<link rel="stylesheet" href="/brand/app/shell.css"><link rel="stylesheet" href="/brand/app/today.css"><link rel="stylesheet" href="/brand/app/pages.css"></head>`
     + `<body>${sprite}<a class="skip" href="#content">Skip to content</a><div class="app">${sidebar}<main class="workspace" id="content" tabindex="-1"><div class="topbar">${top}</div>${notices}${content}</main></div><script src="/instance/profile-save.js" defer></script></body></html>`
 }
 

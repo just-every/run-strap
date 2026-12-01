@@ -17,7 +17,7 @@ function parseCsv(text) {
   return rows
 }
 
-export function reconstructExit(bundle, expectedCsvs, tax, sharedCourse) {
+export function reconstructExit(bundle, expectedCsvs, tax, sharedCourse, categorizedClass) {
   const receiver = new DatabaseSync(':memory:')
   try {
     for (const table of bundle.manifest.schema) {
@@ -34,12 +34,21 @@ export function reconstructExit(bundle, expectedCsvs, tax, sharedCourse) {
       }))
       assert.equal(receiver.prepare(`SELECT count(*) AS n FROM "${table.name}"`).get().n, rows.length)
     }
+    const restoredClass = receiver.prepare('SELECT data FROM st_records WHERE kind = ? AND id = ?').get('class', categorizedClass.id)
+    assert.deepEqual(JSON.parse(restoredClass.data), categorizedClass, 'the CSV receiver keeps the exact class, including its category and draft link')
+    const restoredDraft = receiver.prepare('SELECT data FROM st_records WHERE kind = ? AND id = ?').get('draft', categorizedClass.draftId)
+    assert.equal(JSON.parse(restoredDraft.data).classes[0].category, categorizedClass.category)
     const people = new Map(bundle.tables.st_people.map(p => [p.id, p]))
     const records = bundle.tables.st_records.map(r => JSON.parse(r.data)), byId = new Map(records.map(r => [r.id, r]))
     for (const record of records) {
       for (const key of ['personId','otherPersonId','instructorId']) if (record[key]) assert.ok(people.has(record[key]), key + ' resolves')
       for (const key of ['classId','packId','bookingId','draftId','waiverId','seriesId','seriesChangeId','closureId','introSaleId','introOfferId','offerId','previewId']) if (record[key]) assert.ok(byId.has(record[key]), key + ' resolves')
       for (const key of ['classIds','closureIds']) for (const id of record[key] ?? []) assert.ok(byId.has(id),key + ' resolves')
+    }
+    for (const row of bundle.tables.st_records.filter(row => row.kind === 'leadCapture')) {
+      const source = byId.get(row.id)
+      if (source.leadId) assert.equal(bundle.tables.st_records.find(record => record.id === source.leadId)?.kind,'lead')
+      else assert.equal(source.personId,null)
     }
     const courseRows=records.filter(record=>record.courseEnrollmentId===sharedCourse.id);
     assert.deepEqual(courseRows.filter(record=>bundle.tables.st_records.find(row=>row.id===record.id).kind==='charge').map(record=>record.amountCents).sort((a,b)=>a-b),[-3000,4000],'shared course keeps original tuition and withdrawal credit');

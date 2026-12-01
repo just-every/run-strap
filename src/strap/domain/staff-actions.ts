@@ -1,3 +1,4 @@
+import { sha256 } from '../../modules/import-kit/src/d1/index';
 import { requireSigningLaunch } from './signing-access';
 import { feeStatus } from './fees';
 import { humanOwner, id, insist, list, now, person, record, text, type RecordData, type State } from './types';
@@ -9,6 +10,8 @@ import { memberMail } from './notices';
 export const staffChannel = (input: Record<string,unknown>) => { const channel = text(input.channel ?? 'desk','channel',20); insist(['desk','phone','inbox'].includes(channel),'invalid_channel'); return channel; };
 export const staffActions = (state: State) => [...list(state,'staffAction'),...list(state,'bookingAction').filter(a => a.staffMade && (!a.parentActionId || !['staffAction','bookingAction'].includes(state.records.get(a.parentActionId)?.kind ?? ''))),...list(state,'profileChange').filter(a => a.staffMade)].sort((a,b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 export const requestBasis = (input: Record<string,unknown>) => JSON.stringify(Object.keys(input).sort().map(key => [key,input[key]]));
+const staffRequestBasis = (name: string,input: Record<string,unknown>) =>
+  name === 'guest.preview' && typeof input.guestEmail === 'string' ? sha256(requestBasis(input)) : requestBasis(input);
 const codeEffect = (value: RecordData | null) => ({issued:!!value?.code,codeRevision:value?.codeRevision ?? 0,codeIssuedAt:value?.codeIssuedAt ?? null});
 const noticeEffect = (value: RecordData) => ({id:value.id,personId:value.personId,dismissedAt:value.dismissedAt ?? null,dismissedByStaff:value.dismissedByStaff ?? null});
 export function staffBefore(tx: Transaction, name: string, input: Record<string,unknown>) {
@@ -30,14 +33,14 @@ export function staffBefore(tx: Transaction, name: string, input: Record<string,
   return target ? structuredClone(target) : null;
 }
 export function staffAfter(name: string, result: RecordData) {
-  if(name === 'intake.tablet.launch' || name === 'waiver.tablet.launch') return Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'url')) as RecordData;
+  if(name === 'guest.waiver.link' || name === 'intake.tablet.launch' || name === 'waiver.tablet.launch') return Object.fromEntries(Object.entries(result).filter(([key]) => key !== 'url')) as RecordData;
   if (name === 'checkin.code.staff' || name === 'checkin.rotate') return codeEffect(result);
   if (name === 'notice.dismiss.staff') return noticeEffect(result);
   return structuredClone(result);
 }
 export function priorStaffRequest(tx: Transaction, name: string, input: Record<string,unknown>) {
   if (!['owner','front-desk','manager','finance','instructor'].includes(tx.who.role) || !input.requestId) return null;
-  const requestId = text(input.requestId,'requestId',100), basis = requestBasis(input);
+  const requestId = text(input.requestId,'requestId',100), basis = staffRequestBasis(name,input);
   const prior = staffActions(tx.state).find(a => a.actorId === tx.who.id && a.requestId === requestId);
   if (!prior) return null;
   insist(prior.command === name && prior.requestBasis === basis,'staff_request_changed',409);
@@ -49,14 +52,15 @@ export function priorStaffRequest(tx: Transaction, name: string, input: Record<s
   return prior.result ?? prior.after;
 }
 /** One canonical entry; SCHED-014 and APP-003 already made one, so annotate rather than duplicate it. */
-export function retainStaffAction(tx: Transaction, name: string, right: string, input: Record<string,unknown>, result: RecordData, before: unknown, priorIds: Set<string>) {
+export function retainStaffAction(tx: Transaction, name: string, right: string, input: Record<string,unknown>, result: RecordData, before: unknown, priorIds?: Set<string>) {
   if (['course.enrollment.confirm','course.withdraw.confirm'].includes(name) && list(tx.state,'staffAction').some(a=>a.command===name && a.after?.id===result.id)) return;
   if (name === 'guest.book' && list(tx.state,'staffAction').some(a => a.command === name && a.actorId === tx.who.id && a.after?.id === result.id)) return;
   const channel = staffChannel(input), after = staffAfter(name,result);
-  const personId = result.personId ?? input.personId;
-  const existing = ['bookingAction','profileChange'].flatMap(kind => list(tx.state,kind).map(data => ({kind,data})))
+  const personId = (result.guestName ? result.sponsorId : result.personId) ?? input.personId;
+  const existing = priorIds && ['bookingAction','profileChange'].flatMap(kind => list(tx.state,kind).map(data => ({kind,data})))
     .find(({data}) => !priorIds.has(data.id) && data.staffMade && !data.parentActionId && data.actorId === tx.who.id);
-  const metadata = {command:name,...(input.requestId ? {requestId:text(input.requestId,'requestId',100),requestBasis:requestBasis(input),result:after} : {})};
+  // The raw guest email is used only to match the identity for this preview.
+  const metadata = {command:name,...(input.requestId ? {requestId:text(input.requestId,'requestId',100),requestBasis:staffRequestBasis(name,input),result:after} : {})};
   if (existing) { tx.put(existing.kind,{...existing.data,...metadata}); return; }
   const reason = typeof input.reason === 'string' ? input.reason : typeof result.exceptionReason === 'string' ? result.exceptionReason : name.startsWith('freeze.') && typeof result.reason === 'string' ? result.reason : null;
   const event = {id:result.staffActionId ?? id(),action:name,actorId:tx.who.id,actorRole:tx.who.role,staffMade:true,right,personId,channel,before,after,reason,at:now(),...metadata};

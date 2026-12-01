@@ -1,7 +1,7 @@
 // The kiosk's screens: look up by name or phone, or scan a code. A kiosk shows
 // a first name, last initial and the class, never balances, packs, waivers,
 // contact details or staff alerts.
-import branding from '../../branding.json'
+import { branding, themePath } from '../brand'
 import { fontHead } from '../../base/font-head'
 import { h } from './shared'
 
@@ -11,7 +11,7 @@ const clock = (zone: string, at: string) => new Intl.DateTimeFormat('en-US', { t
 export function kioskPage(title: string, content: string, status = 200, headers: Record<string, string> = {}) {
   const name = h(branding.name)
   return new Response(`<!doctype html><html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)} · ${name}</title><link rel="icon" href="/favicon.ico" sizes="32x32">`
-    + `<link rel="stylesheet" href="/rer-theme.css">${fontHead}<link rel="stylesheet" href="/brand/app/shell.css"><link rel="stylesheet" href="/brand/app/pages.css"></head>`
+    + `<link rel="stylesheet" href="${themePath}">${fontHead}<link rel="stylesheet" href="/brand/app/shell.css"><link rel="stylesheet" href="/brand/app/pages.css"></head>`
     + `<body><main class="workspace kiosk" id="content"><div class="page single"><div class="page-main"><div class="page-title"><h1>${h(title)}</h1><p>${name} check-in</p></div>${content}</div></div></main></body></html>`, { status, headers: { ...security, ...headers } })
 }
 

@@ -35,7 +35,7 @@ function availablePack(tx: Transaction, booking: RecordData, entry: RecordData, 
 /** A target must meet every ordinary eligibility fence; only capacity can be overridden. */
 function target(tx: Transaction, booking: RecordData, entry: RecordData, input: Record<string,unknown>, needsAvailable: boolean, heldOffer = false) {
   person(tx.state,booking.personId);
-  insist(acknowledged(tx.state,booking.personId,entry),'waiver_acknowledgement_required',409);
+  insist(booking.guestName || acknowledged(tx.state,booking.personId,entry),'waiver_acknowledgement_required',409);
   insist(!list(tx.state,'booking').some(b => b.id !== booking.id && b.personId === booking.personId && b.classId === entry.id && b.status !== 'cancelled'),'already_booked',409);
   const pack = availablePack(tx,booking,entry,needsAvailable);
   insistBookingOpen(tx,entry,pack?.priorityBooking === true,pack);
@@ -87,7 +87,7 @@ function performMove(tx: Transaction, input: Record<string,unknown>, heldOffer =
   const to = target(tx,booking,entry,input,false,heldOffer);
   if (to.full && !to.override) {
     insist(!list(tx.state,'booking').some(b => b.moveFromBookingId === booking.id && b.classId === entry.id && b.status !== 'cancelled'),'already_waitlisted',409);
-    const waiter = {...(booking.makeupCreditId ? {makeupCreditId:booking.makeupCreditId,originalBookingId:booking.originalBookingId} : {}),...(booking.guestPackId ? {guestPackId:booking.guestPackId,sponsorId:booking.sponsorId,payerId:booking.payerId,guestFunding:booking.guestFunding,guestPriceCents:booking.guestPriceCents} : {}),id:id(),personId:booking.personId,classId:entry.id,moveFromBookingId:booking.id,moveRequest:staff ? {cancelReason:input.cancelReason,channel:actionChannel(input)} : {},status:'waitlisted',capacityPool:'online',bookingChannel:staff ? actionChannel(input) : 'online',
+    const waiter = {...(booking.makeupCreditId ? {makeupCreditId:booking.makeupCreditId,originalBookingId:booking.originalBookingId} : {}),...(booking.guestPackId ? {guestPackId:booking.guestPackId,sponsorId:booking.sponsorId,payerId:booking.payerId,guestFunding:booking.guestFunding,guestPriceCents:booking.guestPriceCents,...(booking.guestName ? {guestName:booking.guestName} : {})} : {}),id:id(),personId:booking.personId,classId:entry.id,moveFromBookingId:booking.id,moveRequest:staff ? {cancelReason:input.cancelReason,channel:actionChannel(input)} : {},status:'waitlisted',capacityPool:'online',bookingChannel:staff ? actionChannel(input) : 'online',
       madeBy:tx.who.id,madeByRole:tx.who.role,right:'booking',cancelTerms:cancelTerms(tx.state,entry,to.pack),createdAt:now(),sequence:tx.state.version+1};
     tx.put('booking',waiter);
     bookingHistory(tx,'waitlist',booking,waiter,input,{keptBookingId:booking.id}); return waiter;

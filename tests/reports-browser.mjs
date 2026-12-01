@@ -4,6 +4,29 @@ import { join, extname } from 'node:path'
 import { downloadPair, downloadReport, downloadNativePair } from './report-downloads-browser.mjs'
 import { chromium } from '@playwright/test'
 
+export async function recoveryOutcomesBrowser(h, campaign) {
+  const browser = await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']})
+  try {
+    const context = await browser.newContext({viewport:{width:390,height:1000}})
+    await context.route(h.origin+'/**',async route => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('.css')) return route.fulfill({body:await readFile(join(process.cwd(),'public',path)),contentType:'text/css'})
+      return route.continue()
+    })
+    const index = h.owner.indexOf('=')
+    await context.addCookies([{name:h.owner.slice(0,index),value:h.owner.slice(index+1),url:h.origin}])
+    const page = await context.newPage()
+    await page.goto(h.origin+'/app/retention#recovery-outcomes')
+    const report = page.locator(`[data-recovery-campaign="${campaign.campaignId}"]`)
+    for (const response of ['Accepted','Declined']) await report.locator('summary').filter({hasText:response}).click()
+    await report.getByText('1 later visit · $0.00 collected on renewals',{exact:true}).waitFor()
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true)
+    const declinedVisit = campaign.cohorts[1].rows[0].laterVisits[0]
+    await report.getByRole('link',{name:declinedVisit.title}).click()
+    await page.locator('#booking-'+declinedVisit.bookingId).waitFor()
+  } finally { await browser.close() }
+}
+
 export async function reportsBrowser(h,{flow,later,report}) {
   const browser = await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']})
   await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})

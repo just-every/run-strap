@@ -35,6 +35,31 @@ export function receipt(s: any, pack: any, staff: boolean) {
 }
 
 export function receiptsPanel(s: any, packs: any[], staff: boolean) {
-  const list = [...packs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10)
-  return panel('Purchase receipts', list.length ? list.map(pack => receipt(s, pack, staff)).join('') : emptyLine('Receipts appear here when a plan is sold.'), { icon: 'report', id: 'receipts', className: 'history' })
+  const list = [...packs].filter(p => !p.cartPaymentId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10)
+  const mixed = staff ? [] : rows(s,'payments').filter(p => p.cartLines).slice(-10).reverse()
+  return panel('Purchase receipts', mixed.map(p => deskCartReceipt(s,p)).join('') + list.map(pack => receipt(s, pack, staff)).join('')
+    || emptyLine('Receipts appear here when a plan is sold.'), { icon: 'report', id: 'receipts', className: 'history' })
+}
+
+export function deskCartLines(cart: any) {
+  const lines = cart.cartLines.map((line: any) => {
+    const item = line.classId ? `Drop-in · ${line.name}` : `${line.name} · ${line.variant}`
+    return `<tr>${cell('Item',h(item))}${cell('Qty',h(line.quantity),'right')}${cell('Unit price',money(line.unitCents),'right')}${cell('Amount',money(line.amountCents),'right')}</tr>`
+  }).join('')
+  return '<div class="table-wrap">' + table(['Item','>Qty','>Unit price','>Amount'],lines + `<tr>${cell('Item','<strong>Total</strong>')}<td></td><td></td>${cell('Amount',`<strong>${money(cart.amountCents)}</strong>`,'right')}</tr>`) + '</div>'
+}
+
+export function deskCartReceipt(s: any, cart: any) {
+  const place = rows(s,'locations').find(l => l.id === cart.locationId)
+  const customer = rows(s,'people').find(p => p.id === (cart.forPersonId ?? cart.personId))
+  const title = s.studio?.legalName ?? place?.name ?? 'Studio'
+  const contact = [place?.name !== title ? place?.name : '', place?.address ? addressText(place.address) : '',
+    place?.phone ? phoneText(place.phone) : ''].filter(Boolean).join(' · ')
+  const soldAt = saleTime(cart.createdAt,place?.timeZone ?? s.studio?.timeZone ?? 'UTC')
+  return `<article class="receipt panel-body" data-desk-cart-receipt="${h(cart.id)}"><h3>${h(title)}</h3>`
+    + (contact ? `<p>${h(contact)}</p>` : '')
+    + `<p>${customer ? h(customer.name) + ' · ' : ''}<time datetime="${h(cart.createdAt)}">${h(soldAt)}</time></p>`
+    + deskCartLines(cart)
+    + (s.studio?.receiptDetails ? `<p>${h(s.studio.receiptDetails)}</p>` : '')
+    + `<p>${cart.tender === 'cash' ? 'Cash received' : 'External payment received'} · <span style="overflow-wrap:anywhere">${h(cart.reference)}</span></p></article>`
 }

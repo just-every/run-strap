@@ -1,6 +1,10 @@
+import { sha256 } from '../../modules/import-kit/src/status/encoding';
 import { localDate, mondayOf } from '../zone';
+import { classService, windowOpen } from './booking-policy';
+import { acknowledged, bookingPack } from './bookings';
 import { checkAllocations, classFields } from './classes';
 import { approveDraft } from './drafts';
+import { intakeMissing } from './intake';
 import { mailBasis, seriesBasis } from './series-model';
 import { applyChangeNotices, changeImpact } from './series-effects';
 import { schedulingConflicts } from './scheduling';
@@ -9,7 +13,7 @@ import { studioSettings } from './studio';
 import { qualifiedForService } from './substitutions';
 import { humanOwner, id, insist, list, now, preparer, record, text, type RecordData, type State } from './types';
 import type { Transaction } from './store';
-import { mailNotConfigured, type NoticeContext } from './notices';
+import { mailNotConfigured, messageBody, putNotice, titleOf, whenText, type NoticeContext } from './notices';
 
 /** Facts, not a forecast: each count retains the public source identities. */
 export function demandEvidence(state: State, classIds?: string[]) {
@@ -41,6 +45,37 @@ function availableInstructors(state: State, entry: RecordData, excluded: string[
   }));
 }
 
+function waitlistRecipients(state: State, entry: RecordData, sourceIds: string[]) {
+  const at = now();
+  if (entry.start <= at || !seatCapacity(state,entry).onlineOpen) return [];
+  const liveSources = new Set(list(state,'class').filter(c => sourceIds.includes(c.id) && c.status === 'published' && c.start > at).map(c => c.id));
+  const waiting = new Set(list(state,'booking').filter(b => b.status === 'waitlisted' && liveSources.has(b.classId)).map(b => b.personId));
+  return state.people.filter(p => {
+    if (p.role !== 'member' || !p.active || p.erasedAt || !p.email || !waiting.has(p.id)) return false;
+    const pack = bookingPack(state,p.id,entry);
+    return !!pack && windowOpen(state,entry,pack) && acknowledged(state,p.id,entry)
+      && !intakeMissing(state,p.id,[classService(entry)]).length;
+  }).map(p => p.id).sort();
+}
+
+function additionalClassImpact(state: State, entry: RecordData, sources: string[]) {
+  const recipients = waitlistRecipients(state,entry,sources), title = titleOf(entry);
+  const place = [entry.location ?? studioSettings(state)?.location ?? 'Studio',entry.room].filter(Boolean).join(', ');
+  const waitlistNotice = {
+    audienceKey:sha256(JSON.stringify(recipients)),
+    subject:`Additional class: ${title}`,
+    body:messageBody(state,`The studio added ${title} on ${whenText(state,entry.start,entry.timeZone)} at ${place}. Book while spots are available. Your original waitlist positions stay the same.`,[]),
+  };
+  return {classes:[],bookings:0,members:recipients.length,notices:recipients.length,emails:0,creditsChanged:0,moneyMoved:0,key:id(),waitlistNotice};
+}
+
+function reviewedWaitlist(state: State, draft: RecordData) {
+  if (draft.recommendation.action !== 'additional') return {recipients:[],changed:false};
+  const recipients = waitlistRecipients(state,draft.classes[0],draft.recommendation.evidence.map((c: RecordData) => c.classId));
+  const key = draft.impact.waitlistNotice?.audienceKey;
+  return {recipients,changed:key ? key !== sha256(JSON.stringify(recipients)) : recipients.length > 0};
+}
+
 /** The connected agent supplies the proposal; Strap freezes its cited facts and
  * evaluates it with the same capacity, credit, resource and notification rules. */
 export async function prepareRecommendation(tx: Transaction, input: Record<string,unknown>, context: NoticeContext = {}) {
@@ -66,12 +101,14 @@ export async function prepareRecommendation(tx: Transaction, input: Record<strin
   const evidence = demandEvidence(tx.state,sources);
   insist(evidence.some(c => c.service === after.service),'matching_service_source_required');
   checkAllocations(tx,[after],before ? [before.id] : []);
-  const impact = before ? {...changeImpact(tx.state,[before],[after]),key:id()} : {classes:[],bookings:0,members:0,notices:0,emails:0,creditsChanged:0,moneyMoved:0,key:id()};
-  for (const c of impact.classes) for (const b of c.bookings) b.body += ` Reason: ${reason}.`;
+  const change = before ? changeImpact(tx.state,[before],[after]) : null;
+  for (const c of change?.classes ?? []) for (const b of c.bookings) b.body += ` Reason: ${reason}.`;
+  const impact = change ? {...change,key:id()} : additionalClassImpact(tx.state,after,sources);
+  const waitlistOutreach = !before && impact.notices > 0;
   const recommendation = {action,reason,evidence,availability:demandAvailability(tx.state),
     instructors:availableInstructors(tx.state,after,before ? [before.id] : []),
-    notification:impact.bookings ? 'in-app-and-email' : 'no-affected-reservations',
-    email:context.mailConfigured ? 'configured; provider outcome recorded after approval' : mailNotConfigured};
+    notification:waitlistOutreach ? 'in-app-waitlist' : impact.bookings ? 'in-app-and-email' : 'no-affected-reservations',
+    email:waitlistOutreach ? 'In-app only' : context.mailConfigured ? 'configured; provider outcome recorded after approval' : mailNotConfigured};
   const draft = {id:id(),type:'classes',status:'draft',week:after.week,classes:[after],before,impact,recommendation,
     demandBasis:await demandBasis(tx.state),mailBasis:mailBasis(context),createdAt:now(),createdBy:tx.who.id,createdByRole:tx.who.role};
   tx.put('draft',draft); return draft;
@@ -84,6 +121,8 @@ export async function approveRecommendation(tx: Transaction, input: Record<strin
   insist(input.impact === draft.impact.key && input.notification === draft.recommendation.notification,'recommendation_preview_changed',409);
   if (draft.status === 'approved') return {id:draft.id,status:'approved',classes:draft.classes};
   insist(draft.demandBasis === await demandBasis(tx.state) && draft.mailBasis === mailBasis(context),'recommendation_facts_changed',409);
+  const {recipients,changed} = reviewedWaitlist(tx.state,draft);
+  insist(!changed,'recommendation_facts_changed',409);
   checkAllocations(tx,draft.classes,draft.before ? [draft.before.id] : []);
   if (draft.before) changeImpact(tx.state,[draft.before],draft.classes);
   approveDraft(tx,draft);
@@ -94,9 +133,16 @@ export async function approveRecommendation(tx: Transaction, input: Record<strin
       ...(draft.recommendation.action === 'coverage' ? {substitution:provenance,substitutionHistory:[...(entry.substitutionHistory ?? []),provenance]} : {})});
   }
   if (draft.before) applyChangeNotices(tx,draft,context);
+  for (const personId of recipients) {
+    const {subject,body} = draft.impact.waitlistNotice;
+    putNotice(tx,{id:`notice:recommendation:${draft.id}:${personId}`,personId,classId:draft.classes[0].id,recommendationId:draft.id,subject,body},true);
+  }
   return {id:draft.id,status:'approved',classes:draft.classes};
 }
 
-export async function recommendationStale(state: State, draft: RecordData) {
-  return !!draft.recommendation && draft.status === 'draft' && draft.demandBasis !== await demandBasis(state);
+export async function recommendationReview(state: State, draft: RecordData, owner: boolean) {
+  if (draft.status !== 'draft') return {stale:false};
+  if (draft.demandBasis !== await demandBasis(state)) return {stale:true};
+  const {recipients,changed} = reviewedWaitlist(state,draft);
+  return {stale:changed,...(owner && !changed && recipients.length ? {noticeRecipients:recipients} : {})};
 }

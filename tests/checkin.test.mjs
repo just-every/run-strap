@@ -160,7 +160,7 @@ test('LEAD-006 / ATT-001: members check in from their account, a paired kiosk by
   for (const b of seats) assert.deepEqual(s.packCreditEvents.filter(e => e.bookingId === b.id).map(e => [e.type, e.credits]), [['reserve', -1], ['consume', 0]])
   assert.deepEqual(Object.values(m).map(p => s.packs.find(x => x.personId === p.id).remaining), [0, 3, 4, 4, 4, 4])
   desk = (await h.send(roll, undefined, h.owner)).text
-  assert.match(desk, /5 booked · 5 checked in · 0 no-show · 0 waiting · 0 cancelled/)
+  assert.match(desk, /5 booked · <span data-checked-in-count>5<\/span> checked in · 0 no-show · 0 waiting · 0 cancelled/)
   assert.doesNotMatch(await (await post(h, '/kiosk/lookup', { q: 'ana' }, kiosk)).text(), /Owes|Last credit/, 'the kiosk shows no alerts')
 
   // Revoking stops the kiosk on its next request.

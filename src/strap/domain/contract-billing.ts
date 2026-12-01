@@ -5,10 +5,13 @@ import { humanOwner, id, insist, integer, list, now, person, record, text, type 
 import type { Transaction } from './store';
 import { appendPackEvent } from './pack-credits';
 import { putNotice, reserveMail } from './notices';
-import { localDate, offsetMinutes } from '../zone';
+import { localDate, localInstant, offsetMinutes } from '../zone';
+import { halfUp } from './plan-changes';
 import { studioSettings } from './studio';
 import { staffChannel } from './staff-actions';
+import { debtorOf } from './households';
 import { acceptedSaleContext, previewSaleContext, proposalSaleContext, saleContextCurrent } from './contract-sale-context';
+import { prepareRenewalReminder, renewalSettlement } from './money';
 
 /** Native invoice agreement: consent to studio debt, never authority to debit a payment method. */
 export const recurringForPack = (state: State, packId: string) => list(state,'recurringTerms').find(r => r.status === 'active' && r.currentPackId === packId) ?? null;
@@ -24,7 +27,8 @@ const connectionSQL = "SELECT connection_id,origin FROM st_contract_connections 
 const fenceConnection = (tx: Transaction, connection: BillingConnection) => tx.sql.push(tx.statement("INSERT INTO st_assert(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM st_contract_connections WHERE id='billing' AND connection_id=? AND origin=?) THEN 1 ELSE 0 END",connection.connection_id,connection.origin));
 const stopPathFor = (termsId: string) => `/app/packs#recurring-${encodeURIComponent(termsId)}`;
 const debtOnly = 'This authorizes studio-balance debt only. No card or bank payment is authorized or collected.';
-const consentText = (r: RecordData) => `Price changes require at least ${r.noticeLeadDays} elapsed days of notice and my personal acceptance before the exact effective renewal date stated in the notice. If I do not accept by then, my original price continues. Renewal and price notices always go by email, regardless of booking email preferences. I agree to a studio invoice of $${(r.amountCents/100).toFixed(2)} every ${r.intervalMonths} calendar month(s), first due ${r.firstDueAt} (${r.timeZone}), continuing until stopped. Stop future invoices in one step: ${r.stopPath}. Stopping is effective immediately and access continues to the current term end. ${debtOnly}`
+const consentText = (r: RecordData) => (r.introSaleId ? `I agree to a prorated charge of $${(r.firstChargeCents/100).toFixed(2)} on my studio balance when I accept. ${r.name} includes unlimited visits at the studio location for ${r.eligibleServices.join(', ') || 'all services'}. Membership access begins ${r.startsAt} and the first term ends ${r.firstDueAt}. ` : '')
+  + `Price changes require at least ${r.noticeLeadDays} elapsed days of notice and my personal acceptance before the exact effective renewal date stated in the notice. If I do not accept by then, my original price continues. Renewal and price notices always go by email, regardless of booking email preferences. I agree to a studio invoice of $${(r.amountCents/100).toFixed(2)} every ${r.intervalMonths} calendar month(s), first due ${r.firstDueAt} (${r.timeZone}), continuing until stopped. Stop future invoices in one step: ${r.stopPath}. Stopping is effective immediately and access continues to the current term end. ${debtOnly}`
   + (r.originalInitiationFeeCents > 0 ? ` The $${(r.originalInitiationFeeCents/100).toFixed(2)} one-time initiation fee was included in the original sale. Each recurring invoice is $${(r.amountCents/100).toFixed(2)}; the initiation fee does not repeat.` : '');
 // The ct ruling supplies this policy; no consent evidence is automatically purged.
 const consentRetention = (acceptedAt: string, endedAt: string | null = null) => ({
@@ -44,6 +48,34 @@ function nextInvoiceAt(at: string, months: number, day: number, timeZone: string
   offset = offsetMinutes(new Date(wall-offset*60_000),timeZone);
   return new Date(wall-offset*60_000).toISOString();
 }
+/** The owner enables live invoice proposals for this installation. */
+export async function recurringProposalConnection(tx: Transaction) {
+  const origin = text(tx.notices.origin,'billing_origin',2000);
+  const connected = await tx.db.prepare(connectionSQL).first<BillingConnection>();
+  insist(!connected || connected.origin === origin,'billing_origin_changed',409);
+  if (connected) { fenceConnection(tx,connected); return connected; }
+  const connectionId = id();
+  tx.sql.push(tx.statement("INSERT INTO st_contract_connections(id,connection_id,origin,approved_by,approved_at) VALUES('billing',?,?,?,?)",connectionId,origin,tx.who.id,now()));
+  return {connection_id:connectionId,origin};
+}
+
+export function introMonthlyQuote(state: State, sale: RecordData, offerId: string, plan: RecordData) {
+  const timeZone = zone(state), startsAt = sale.expiresAt;
+  const month = localDate(startsAt,timeZone).slice(0,7);
+  const cycleStartAt = new Date(localInstant(month+'-01','00:00',timeZone)).toISOString();
+  const firstDueAt = nextInvoiceAt(cycleStartAt,1,1,timeZone);
+  const cycleMilliseconds = Date.parse(firstDueAt)-Date.parse(cycleStartAt);
+  const remainingMilliseconds = Date.parse(firstDueAt)-Date.parse(startsAt);
+  const firstChargeCents = halfUp(BigInt(plan.amountCents)*BigInt(remainingMilliseconds),BigInt(cycleMilliseconds));
+  const terms = {...plan,introSaleId:sale.id,startsAt,firstDueAt,firstChargeCents,timeZone,intervalMonths:1,noticeLeadDays:30,
+    billingDay:1,stopPath:stopPathFor('intro-monthly:'+offerId),...proposalSaleContext(state,{})};
+  return {...terms,consent:consentText(terms)};
+}
+
+function introConverted(state: State, introPackId: string) {
+  return list(state,'recurringTerms').some(r => r.introPackId === introPackId && r.acceptedAt && r.status !== 'stopped');
+}
+
 export async function prepareRecurringTerms(tx: Transaction, input: Record<string,unknown>) {
   requireStaffRight(tx.state,tx.who,'membership-sale');
   text(input.requestId,'requestId',100);
@@ -51,17 +83,13 @@ export async function prepareRecurringTerms(tx: Transaction, input: Record<strin
   requireStaffRight(tx.state,tx.who,'membership-sale',pack.personId,pack.locationId ?? 'studio'); person(tx.state,pack.personId);
   insist(pack.expiresAt > now(),'pack_expired',409);
   insist(!recurringForPack(tx.state,pack.id),'recurring_terms_exist',409);
+  if (pack.introSaleId) insist(!introConverted(tx.state,pack.id),'recurring_terms_exist',409);
   insist(!list(tx.state,'planChange').some(c => c.packId === pack.id && c.status === 'accepted'),'plan_change_pending',409);
   insist(!list(tx.state,'freeze').some(f => f.packId === pack.id && ['scheduled','active'].includes(f.status)),'freeze_pending',409);
   const intervalMonths = integer(input.intervalMonths,'intervalMonths',1,120), timeZone = zone(tx.state);
   const noticeLeadDays = integer(input.noticeLeadDays ?? 30,'noticeLeadDays',15,365);
   const saleContext = proposalSaleContext(tx.state,input);
-  const origin = text(tx.notices.origin,'billing_origin',2000);
-  const connected = await tx.db.prepare(connectionSQL).first<BillingConnection>();
-  insist(!connected || connected.origin === origin,'billing_origin_changed',409);
-  const connectionId = connected?.connection_id ?? id();
-  if (!connected) tx.sql.push(tx.statement("INSERT INTO st_contract_connections(id,connection_id,origin,approved_by,approved_at) VALUES('billing',?,?,?,?)",connectionId,origin,tx.who.id,now()));
-  if (connected) fenceConnection(tx,connected);
+  const {origin,connection_id:connectionId} = await recurringProposalConnection(tx);
   const termsId = id();
   const proposal = {id:termsId,personId:pack.personId,packId:pack.id,status:'preview',intervalMonths,noticeLeadDays,timeZone,connectionId,...packTerms(pack),firstDueAt:pack.expiresAt,nextRenewalAt:pack.expiresAt,proposalOrigin:origin,stopPath:stopPathFor(termsId),
     billingDay:dayIn(pack.expiresAt,timeZone),basis:proposalBasis(tx.state,pack),createdAt:now(),createdBy:tx.who.id,
@@ -83,13 +111,48 @@ export async function acceptRecurringTerms(tx: Transaction, input: Record<string
   insist(terms.proposalOrigin === tx.notices.origin && terms.consent === consentText(terms),'preview_changed',409);
   const pack = record(tx.state,terms.packId,'pack');
   insist(terms.basis === proposalBasis(tx.state,pack),'plan_changed',409); tx.future(terms.nextRenewalAt);
+  if (pack.introSaleId) insist(!introConverted(tx.state,pack.id),'recurring_terms_exist',409);
+  return retainRecurringAcceptance(tx,terms,pack,input);
+}
+
+function retainRecurringAcceptance(tx: Transaction, terms: RecordData, pack: RecordData, input: Record<string,unknown>) {
   const acceptedAt = now(), retention = consentRetention(acceptedAt);
   const saleContext = acceptedSaleContext(tx.state,terms,input);
   const accepted = {...terms,...saleContext,status:'active',currentPackId:pack.id,billingOrigin:tx.notices.origin,acceptedAt,acceptedBy:tx.who.id,acceptedChannel:'member-self-service',retention,
-    acknowledgement:{text:terms.consent,termsKey:terms.key,actorId:tx.who.id,personId:terms.personId,at:acceptedAt,channel:'member-self-service',amountCents:terms.amountCents,intervalMonths:terms.intervalMonths,firstDueAt:terms.firstDueAt,continuesUntilStopped:true,stopPath:terms.stopPath,...saleContext}};
+    acknowledgement:{text:terms.consent,termsKey:terms.key,actorId:tx.who.id,personId:terms.personId,at:acceptedAt,channel:'member-self-service',amountCents:terms.amountCents,intervalMonths:terms.intervalMonths,firstDueAt:terms.firstDueAt,continuesUntilStopped:true,stopPath:terms.stopPath,
+      ...(terms.introSaleId ? {firstChargeCents:terms.firstChargeCents,startsAt:terms.startsAt} : {}),...saleContext}};
   tx.put('recurringTerms',accepted);
   contractNotice(tx,`recurring-consent:${terms.id}`,pack.personId,'Recurring invoices agreed',terms.consent);
   return accepted;
+}
+
+/** Accept an exact intro quote and issue the initial charge in the same commit. */
+export async function acceptIntroMonthly(tx: Transaction, offer: RecordData) {
+  insist(tx.who.role === 'member' && tx.who.personId === offer.personId,'member_acceptance_required',403);
+  const sale = record(tx.state,offer.introSaleId,'introSale'), quote = offer.terms;
+  const introPack = record(tx.state,sale.packId,'pack');
+  insist(sale.personId === offer.personId && introPack.expiresAt === quote.startsAt && zone(tx.state) === quote.timeZone,'preview_changed',409);
+  const renewingIntro = list(tx.state,'recurringTerms').some(r => r.packId === introPack.id && r.acceptedAt && ['active','needs_review','needs_reconnection'].includes(r.status));
+  insist(!renewingIntro && !introConverted(tx.state,introPack.id),'recurring_terms_exist',409);
+  insist(debtorOf(tx.state,offer.personId) === offer.personId,'personal_studio_balance_required',409);
+  const connection = await tx.db.prepare(connectionSQL).first<BillingConnection>();
+  insist(connection && connection.connection_id === offer.connectionId && connection.origin === offer.proposalOrigin && connection.origin === tx.notices.origin,'billing_reconnection_required',409);
+  fenceConnection(tx,connection);
+  const termsId = 'intro-monthly:'+offer.id, packId = 'membership:'+offer.id, at = now();
+  const pack = {id:packId,personId:offer.personId,amountCents:quote.firstChargeCents,purchaseAmountCents:quote.firstChargeCents,
+    locationId:quote.locationId,eligibleLocations:quote.eligibleLocations,eligibleServices:quote.eligibleServices,
+    entitlement:{kind:'unlimited',name:quote.name,visits:null,period:null,rollover:0,days:null,from:null,to:null,maxUpcoming:null},
+    credits:0,remaining:0,creditLedgerVersion:1,creditRevision:0,termStartAt:quote.startsAt,expiresAt:quote.firstDueAt,
+    recurringTermsId:termsId,lifecycleOfferId:offer.id,lifecycleKind:'nurture',createdAt:at};
+  const terms = {...quote,...packTerms(pack),id:termsId,personId:offer.personId,packId,introPackId:introPack.id,
+    amountCents:quote.amountCents,nextRenewalAt:quote.firstDueAt,connectionId:connection.connection_id,proposalOrigin:connection.origin,
+    createdBy:offer.reviewedBy,createdAt:offer.createdAt,key:offer.key,continuesUntilStopped:true,originalInitiationFeeCents:0};
+  insist(quote.consent === consentText(terms),'preview_changed',409);
+  tx.put('pack',pack); appendPackEvent(tx,pack,{type:'grant',credits:0});
+  tx.put('charge',{id:'membership-charge:'+offer.id,personId:offer.personId,packId,recurringTermsId:termsId,
+    kind:'recurring-intro',amountCents:quote.firstChargeCents,createdAt:at,createdBy:tx.who.id});
+  retainRecurringAcceptance(tx,terms,pack,{});
+  return record(tx.state,packId,'pack');
 }
 /** Freeze and early-end use this in their own atomic command; no invoice is generated here. */
 export function moveRecurringRenewal(tx: Transaction, packId: string, expiresAt: string, freezeId: string) {
@@ -133,7 +196,11 @@ export async function applyDueRecurringInvoices(tx: Transaction) {
       tx.put('recurringTerms',{...terms,status:'needs_review',failure:'billing_period_already_ended',failedAt:at,reviewDueAt:due,reviewTermEndAt:expiresAt}); continue;
     }
     const pack = record(tx.state,terms.currentPackId,'pack'), member = tx.state.people.find(p => p.id === terms.personId);
-    if (!member?.active || member.erasedAt || pack.expiresAt !== due || JSON.stringify(packTerms(pack)) !== JSON.stringify({credits:terms.credits,amountCents:terms.amountCents,entitlement:terms.entitlement,eligibleServices:terms.eligibleServices,priorityBooking:terms.priorityBooking,guestTerms:terms.guestTerms})) {
+    const sourcePrice = terms.introSaleId && pack.id === terms.packId ? terms.firstChargeCents : terms.amountCents;
+    const locations = terms.introSaleId ? {locationId:terms.locationId,eligibleLocations:terms.eligibleLocations} : {};
+    const locationChanged = terms.introSaleId && (pack.locationId !== locations.locationId
+      || JSON.stringify(pack.eligibleLocations) !== JSON.stringify(locations.eligibleLocations));
+    if (!member?.active || member.erasedAt || pack.expiresAt !== due || locationChanged || JSON.stringify(packTerms(pack)) !== JSON.stringify({credits:terms.credits,amountCents:sourcePrice,entitlement:terms.entitlement,eligibleServices:terms.eligibleServices,priorityBooking:terms.priorityBooking,guestTerms:terms.guestTerms})) {
       tx.put('recurringTerms',{...terms,status:'needs_review',failure:'source_terms_changed',failedAt:at}); continue;
     }
     if(signingMissing(tx.state,terms.personId,terms.eligibleServices ?? []).length) {tx.put('recurringTerms',{...terms,status:'needs_review',failure:'waiver_signature_required',failedAt:at});continue;}
@@ -144,13 +211,15 @@ export async function applyDueRecurringInvoices(tx: Transaction) {
     const invoiceId = `invoice:${terms.id}:${due}`;
     insist(!tx.state.records.has(invoiceId),'recurring_invoice_already_exists',409);
     tx.reached(due); tx.future(expiresAt);
-    const next = {id:id(),personId:pack.personId,...packTerms(pack),amountCents:invoiceAmountCents,creditLedgerVersion:1,creditRevision:0,remaining:0,
+    const next = {id:id(),personId:pack.personId,...packTerms(pack),...locations,amountCents:invoiceAmountCents,creditLedgerVersion:1,creditRevision:0,remaining:0,
       termStartAt:due,expiresAt,recurringTermsId:terms.id,renewedFromPackId:pack.id,invoiceId,createdAt:at};
     tx.put('pack',next); appendPackEvent(tx,next,{type:'grant',credits:terms.credits});
     const chargeId = `charge:${invoiceId}`;
     tx.put('charge',{id:chargeId,personId:pack.personId,packId:next.id,invoiceId,recurringTermsId:terms.id,kind:'recurring-invoice',amountCents:invoiceAmountCents,priceDisclosureId:amendment?.id ?? null,createdAt:at});
-    tx.put('recurringInvoice',{id:invoiceId,personId:pack.personId,packId:next.id,previousPackId:pack.id,recurringTermsId:terms.id,dueAt:due,termEndAt:expiresAt,
-      amountCents:invoiceAmountCents,priceDisclosureId:amendment?.id ?? null,chargeId,status:'open',collection:'studio-balance-only',createdAt:at});
+    const invoice = {id:invoiceId,personId:pack.personId,packId:next.id,previousPackId:pack.id,recurringTermsId:terms.id,dueAt:due,termEndAt:expiresAt,
+      amountCents:invoiceAmountCents,priceDisclosureId:amendment?.id ?? null,chargeId,status:'open',collection:'studio-balance-only',createdAt:at};
+    tx.put('recurringInvoice',invoice);
+    prepareRenewalReminder(tx,invoice);
     contractNotice(tx,invoiceId,pack.personId,'Renewal invoice issued',`Invoice for ${due} to ${expiresAt}: $${(invoiceAmountCents/100).toFixed(2)} added to your studio balance. No payment has been collected.`);
     if(amendment)tx.put('renewalDisclosure',{...amendment,appliedAtPrice:at,invoiceId});
     tx.put('recurringTerms',{...terms,amountCents:invoiceAmountCents,currentPriceDisclosureId:amendment?.id ?? terms.currentPriceDisclosureId ?? null,currentPackId:next.id,nextRenewalAt:expiresAt,lastInvoiceId:invoiceId});
@@ -181,7 +250,29 @@ export function recurringSnapshot(state: State, who: Actor, connection?: Billing
   const terms = list(state,'recurringTerms').filter(visible).map(r => ({...r,...previewSaleContext(state,r),stopPath:r.stopPath ?? stopPathFor(r.id),
     requiresFreshAcceptance:r.requiresFreshAcceptance === true || connection !== undefined && (!connection || connection.connection_id !== r.connectionId),
     stale:r.status === 'preview' && (!saleContextCurrent(state,r) || connection !== undefined && (!connection || connection.connection_id !== r.connectionId) || r.nextRenewalAt <= now() || currentOrigin !== undefined && r.proposalOrigin !== currentOrigin || !state.records.has(r.packId) || r.basis !== proposalBasis(state,record(state,r.packId,'pack')))}));
-  return {terms,invoices:list(state,'recurringInvoice').filter(visible),reminders:list(state,'recurringReminder').filter(visible),
+  const allocations = list(state,'contractPrepayment');
+  const invoices = list(state,'recurringInvoice').filter(visible).map(invoice => {
+    const timeZone = state.records.get(invoice.recurringTermsId)?.data.timeZone ?? zone(state);
+    return {...invoice,amountCents:invoice.amountCents as number,...renewalSettlement(state,invoice,allocations),timeZone,renewalDay:localDate(invoice.dueAt,timeZone)};
+  });
+  const days = new Map<string,{
+    day:string;invoiceCount:number;invoicedCents:number;unpaidCents:number;partPaidCents:number;paidCents:number;voidedCents:number;
+    counts:Record<ReturnType<typeof renewalSettlement>['collectionStatus'],number>;
+  }>();
+  if (who.role === 'owner') for (const invoice of invoices) {
+    const day = invoice.renewalDay;
+    const totals = days.get(day) ?? {day,invoiceCount:0,invoicedCents:0,unpaidCents:0,partPaidCents:0,paidCents:0,voidedCents:0,
+      counts:{unpaid:0,'part-paid':0,paid:0,void:0}};
+    totals.invoiceCount++;
+    totals.counts[invoice.collectionStatus]++;
+    totals.invoicedCents += invoice.amountCents;
+    totals.paidCents += invoice.paidCents;
+    totals.voidedCents += invoice.voidedCents;
+    if (invoice.collectionStatus === 'unpaid') totals.unpaidCents += invoice.outstandingCents;
+    if (invoice.collectionStatus === 'part-paid') totals.partPaidCents += invoice.outstandingCents;
+    days.set(day,totals);
+  }
+  return {terms,invoices,collectionDays:[...days.values()].sort((a,b)=>b.day.localeCompare(a.day)),reminders:list(state,'recurringReminder').filter(visible),
     connection:who.role === 'owner' && connection !== undefined ? {connectionId:connection?.connection_id ?? null,origin:connection?.origin ?? null,currentOrigin:currentOrigin ?? null,
       canReconnect:!!connection && !!currentOrigin && connection.origin !== currentOrigin,requiresFreshAcceptance:!connection} : null};
 }

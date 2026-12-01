@@ -3,7 +3,7 @@
 // person with a working factor is held at every door until the session presents one; an owner or
 // finance user with none is held at the privileged doors (see gate.ts) until they enroll.
 import { operatorAuth, type Bindings } from '../../auth.server'
-import branding from '../../branding.json'
+import { branding } from '../brand'
 import { safeReturnTo } from '../../modules/operator-auth/index.mjs'
 import { fail } from '../credentials'
 import type { Actor } from '../domain'

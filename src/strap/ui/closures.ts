@@ -3,6 +3,7 @@
 // email outcome is shown exactly as recorded. Members read their notices.
 import { classTitle, locationChoices, manyLocations, upcoming } from './facts'
 import { clock, dayOf, dayShort, when } from './format'
+import { addedClassBookingLink } from './demand'
 import { body, emptyLine, field, form, h, hidden, owner, panel, person, rows, select, textarea } from './shared'
 
 export const delivery = (d: any) => d ? ({
@@ -48,6 +49,9 @@ export function noticesPanel(s: any) {
   const unread = rows(s, 'notices').filter(n => !n.dismissedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   const staffRead = rows(s, 'notices').filter(n => n.dismissedByStaff).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   if (!unread.length && !staffRead.length) return ''
-  const history = staffRead.length ? `<p class="meta">${staffRead.length} ${staffRead.length === 1 ? 'notice' : 'notices'} · Marked read by staff</p><details class="more"><summary>Read notice history</summary><div class="panel-body">${staffRead.map(n => `<div class="notice"><p><strong>${h(n.subject)}</strong></p><p>${h(n.body)}</p>${n.bookingId ? '<p><a href="/app">Manage bookings</a></p>' : ''}<p class="meta">Marked read by staff · ${when(s, n.dismissedByStaff.at)}</p></div>`).join('')}</div></details>` : ''
-  return panel('Notices', body(unread.map(n => `<div class="notice" role="status"><p><strong>${h(n.subject)}</strong></p><p>${h(n.body)}</p>${n.bookingId ? '<p><a href="/app">Manage bookings</a></p>' : ''}${form('notice.dismiss', '/app', hidden('id', n.id), 'Dismiss', 'quiet', 'small')}</div>`).join('') + history), { icon: 'alert', count: unread.length })
+  const noticeLink = (n: any) => n.recommendationId && rows(s, 'classes').some(c => c.id === n.classId && c.status === 'published' && c.start > new Date().toISOString())
+    ? `<p>${addedClassBookingLink(n.classId)}</p>`
+    : n.bookingId ? '<p><a href="/app">Manage bookings</a></p>' : ''
+  const history = staffRead.length ? `<p class="meta">${staffRead.length} ${staffRead.length === 1 ? 'notice' : 'notices'} · Marked read by staff</p><details class="more"><summary>Read notice history</summary><div class="panel-body">${staffRead.map(n => `<div class="notice"><p><strong>${h(n.subject)}</strong></p><p>${h(n.body)}</p>${noticeLink(n)}<p class="meta">Marked read by staff · ${when(s, n.dismissedByStaff.at)}</p></div>`).join('')}</div></details>` : ''
+  return panel('Notices', body(unread.map(n => `<div class="notice" role="status"><p><strong>${h(n.subject)}</strong></p><p>${h(n.body)}</p>${noticeLink(n)}${form('notice.dismiss', '/app', hidden('id', n.id), 'Dismiss', 'quiet', 'small')}</div>`).join('') + history), { icon: 'alert', count: unread.length })
 }

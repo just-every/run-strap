@@ -16,6 +16,7 @@ import { harness } from './harness.mjs'
 import {seedPrivacyArchive,erasePrivacyArchive,assertPrivacyArchive,assertPrivacyRestored} from './privacy-archive.mjs'
 import { softwarePasskey, totp } from './mfa-helpers.mjs'
 import { reconstructExit } from './exit-receiver.mjs'
+import juniperProfile from '../examples/juniper-legal/profile.json' with { type: 'json' }
 import { acceptance, billingEdge, billingSucceeded } from './billing-sandbox.mjs'
 import { paymentEdge, paymentAuth, signedEvent, billingView } from './payment-fixtures.mjs';
 import { copyPost, evidenceCopyMailEdge } from './evidence-copy-journey.mjs'
@@ -38,6 +39,9 @@ async function checkout(root) {
   for (const name of ['package.json','pnpm-lock.yaml','OPERATIONS.json','RUN-LOCALLY.md','ACCEPTANCE.md','SEED-COMMAND-CONTRACT.md','OPERATIONS.md','.node-version','wrangler.jsonc','deploy.json','rer-setup.json','scripts','src','migrations']) await cp(name, join(root,name), { recursive: true })
   await symlink(resolve('node_modules'), join(root,'node_modules'), 'dir')
 }
+const websiteInquiry = (h,input) => h.mf.dispatchFetch(h.origin+'/inquiry',{method:'POST',headers:{
+  origin:h.origin,'content-type':'application/x-www-form-urlencoded',
+},body:new URLSearchParams(input)})
 // Read the public bundle as an independent receiver: every typed receipt has
 // exact machine-readable evidence and an inert readable copy with verified bytes.
 function assertWaiverDocuments(bundle,packages) {
@@ -115,6 +119,42 @@ async function archiveCopyTablet(h,owner,waiver,suffix) {
 }
 const integrationKey = async h => (await (await formResult(h, await h.mf.dispatchFetch(h.origin + '/app/action?name=integration.create&returnTo=%2Fapp%2Fintegrations', { method: 'POST', redirect: 'manual', headers: { origin: h.origin, cookie: h.owner, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ label: 'Excluded integration', 'sc_roster:read': 'true', 'sc_attendance:read': 'true', location: 'studio', 'ev_booking.changed': 'true', 'ev_attendance.changed': 'true' }).toString() }))).text()).match(/<p class="token">(strap_int_[0-9a-f]{64})<\/p>/)[1]
 const integrationRead = (h, token, resource = 'roster') => h.mf.dispatchFetch(h.origin + '/api/strap/integration/' + resource, { headers: { host: new URL(h.origin).host, authorization: `Bearer ${token}`, 'strap-schema-version': '1' } })
+test('ARCHIVE-001 / MOVE-001: native restore retains the original Mindbody Sales List and its journal', { timeout: 240_000 }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'strap-sales-archive-'))
+  const source = join(temporary, 'source'), restored = join(temporary, 'restored')
+  const archive = join(temporary, 'sales-list.rer')
+  let h
+  try {
+    await Promise.all([checkout(source), checkout(restored)])
+    await exec(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'd1', 'migrations', 'apply', 'foundation', '--local'],
+      { cwd: source, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, maxBuffer: 2e6 })
+    h = await harness({ root: source })
+    assert.equal((await h.confirmSetup(h.owner)).status, 303)
+    const report = (await readFile('tests/fixtures/mindbody-sales-list.xls')).toString('base64')
+    const preview = await h.cmd('import.preview', { report })
+    let { job } = await h.cmd('import.apply', { report, fingerprint: preview.fingerprint })
+    while (job.state === 'applying') ({ job } = await h.cmd('import.resume', { jobId: job.id }))
+    assert.equal(job.state, 'completed')
+    const journal = await h.cmd('import.journal', { jobId: job.id })
+    assert.equal(journal.originals[0].original.base64, report)
+    const exit = await h.send('/api/strap/exit.json', undefined, h.owner)
+    assert.ok(exit.value.tables.ik_originals.some(row => row.job_id === job.id && row.name === 'mindbody-sales-list.xls'))
+    const identity = { auth: h.auth, owner: h.owner }
+    await h.close()
+    h = undefined
+    await command(source, ['export', '--output', archive, '--no-queue'])
+    await command(restored, ['import', '--input', archive, '--yes', '--no-queue'])
+    h = await harness({ root: restored, ...identity })
+    const owner = await h.signIn(identity.auth.OWNER_EMAIL)
+    assert.equal((await h.send('/api/strap/state', undefined, identity.owner)).status, 401)
+    await h.enroll(owner)
+    assert.deepEqual(await h.cmd('import.journal', { jobId: job.id }, owner), journal)
+  } finally {
+    await h?.close()
+    await rm(temporary, { recursive: true, force: true })
+  }
+})
+
 test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API-002 / API-003 / RPT-007: portable exit reconstruction and public CLI archive round trip refuses damaged or populated stores and respects erasure, including a member’s emergency contact and its history', { timeout: 240_000 }, async () => {
   const temporary = await mkdtemp(join(tmpdir(),'strap-archive-')), source=join(temporary,'source'), restored=join(temporary,'restored'), erased=join(temporary,'erased')
   let h
@@ -123,7 +163,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
   try {
     for (const path of [source,restored,erased]) await checkout(path)
     await exec(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'),'d1','migrations','apply','foundation','--local'], { cwd:source, env:{...process.env,CI:'true',WRANGLER_SEND_METRICS:'false'}, maxBuffer:2e6 })
-    h=await harness({root:source,auth:billingAuth,outbound})
+    h=await harness({root:source,auth:billingAuth,outbound,profile:juniperProfile})
     assert.equal((await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})).status,303)
     const p=await h.cmd('person.save',{name:'Temporary joiner',email:'temporary@venue.example',role:'member',active:false})
     // APP-003: a staff-entered emergency contact is the third party's personal data and follows the member.
@@ -140,8 +180,9 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const draft = await h.cmd('pack.prepare',{personId:member.id,credits:5,amountCents:10000,expiresAt:'2099-12-01T00:00:00Z'})
     await h.cmd('pack.approve',{id:draft.id})
     await h.cmd('studio.save',{location:'New York studio',timeZone:'America/New_York'})
-    const week='2099-11-02', timetable=await h.cmd('classes.prepare',{week,classes:[{title:'Restored Pilates',start:week+'T10:00:00Z',end:week+'T11:00:00Z',capacity:12,instructorId:coach.id}]})
-    await h.cmd('classes.publish',{id:timetable.id})
+    const category = juniperProfile.classCategory.options[0]
+    const week='2099-11-02', timetable=await h.cmd('classes.prepare',{week,classes:[{title:'Restored Pilates',start:week+'T10:00:00Z',end:week+'T11:00:00Z',capacity:12,instructorId:coach.id,category}]})
+    const [categorizedClass] = (await h.cmd('classes.publish',{id:timetable.id})).classes
     const widgetProof=await publishWidget(h,(await h.state()).classes[0],coach);
     const archivedSelection=await widgetChoice(h);
     const archivedReturnCookie=(await h.send(archivedSelection.location,undefined,member.cookie)).cookie;
@@ -185,6 +226,17 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const introOffer=await h.cmd('intro.offer.save',{name:'Archived two-week intro',days:14,credits:2,amountCents:3900,eligibility:'new',limit:'person'});
     const introPreview=await h.cmd('intro.preview',{offerId:introOffer.id,requestId:'synthetic-strap-840'},introMember.cookie);
     const introSale=await h.cmd('intro.purchase',{id:introPreview.id,key:introPreview.key,confirm:true},introMember.cookie);
+    const inquiry={name:introMember.name,email:introMember.email,classInterest:'Intro mat classes',contactAllowed:'true',requestId:'archive-website-inquiry'};
+    assert.equal((await websiteInquiry(h,inquiry)).status,200);
+    await h.cmd('lead.capture.desk',{...inquiry,classInterest:'Weekend intro class',contactAllowed:false,requestId:'archive-desk-inquiry'});
+    const {pipeline,actor}=await h.state();
+    const sources=pipeline.pendingInquiries.find(group=>group[0].email===introMember.email);
+    assert.equal(sources.length,2);
+    const inquiryReview={id:sources[0].id,captureIds:sources.map(source=>source.id).join(','),profileId:introMember.id,
+      ownerId:actor.id,nextAction:'Discuss weekend class options',dueAt:'2099-01-01T13:00:00Z',requestId:'archive-review-inquiry'};
+    const inquiryLead=await h.cmd('lead.capture.review',inquiryReview);
+    assert.equal((await websiteInquiry(h,{...inquiry,email:'archive-pending@studio.example',requestId:'archive-pending-inquiry'})).status,200);
+    const beforeArchive=(await h.state()).pipeline;
     const signingGuardian=await h.person('ArchiveGuardian');
     let signingFamily=await h.cmd('household.save',{name:'Archived signature family'});
     signingFamily=await h.cmd('household.guardian.link',{id:signingFamily.id,guardianId:signingGuardian.id,evidenceReference:'synthetic-strap-archive-authority'});
@@ -228,7 +280,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual(portable.tables.st_records.filter(r=>r.kind==='widgetClass').map(r=>JSON.parse(r.data)),[widgetProof.publication]);
     assert.ok(!('st_tax_connections' in portable.tables));assert.ok(!download.text.includes(billingAuth.STRIPE_TAX_TEST_KEY),'portable exit excludes the configured tax provider credential');
     assertPortableTax(portable,taxProof);
-    reconstructExit(portable,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse)
+    reconstructExit(portable,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse,categorizedClass)
     assertWaiverDocuments(portable,[signedBefore.value,guardianBefore.value,copyEvidenceBefore.value]);
     for(const table of ['st_evidence_copies','st_evidence_copy_mail'])assert.ok(!(table in portable.tables),'portable exit excludes initialized personal-copy credentials and mail review')
     for(const credential of [copyToken,copyRecord.token_hash,copyReview.connection_id])assert.ok(!download.text.includes(credential),'portable exit omits personal-copy authority')
@@ -309,7 +361,14 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual(restoredDownload.value.files,portable.files,'native restore reproduces the exact JSON and readable document bytes');
     assert.deepEqual(restoredDownload.value.manifest.documents.typedAffirmationFiles,portable.manifest.documents.typedAffirmationFiles,'native restore retains stable document relationships and file integrity');
     const restoredReservations=await h.state(restoredOwner)
+    assert.equal(restoredReservations.classes.find(record => record.id === categorizedClass.id).category, category)
     assert.deepEqual(restoredReservations.intros.sales.find(r=>r.id===introSale.id),{...introSale,exceptionReason:null,eligibilityFailure:null,exceptionApprovedBy:null});
+    assert.deepEqual(restoredReservations.pipeline.captureSources,beforeArchive.captureSources);
+    assert.deepEqual(restoredReservations.pipeline.pendingInquiries,beforeArchive.pendingInquiries);
+    assert.deepEqual(restoredReservations.pipeline.introPurchases.map(row=>[row.leadId,row.saleId]),[[inquiryLead.id,introSale.id]]);
+    assert.equal((await websiteInquiry(h,inquiry)).status,200);
+    assert.deepEqual(await h.cmd('lead.capture.review',inquiryReview,restoredOwner),inquiryLead);
+    assert.deepEqual((await h.state(restoredOwner)).pipeline.captureSources,beforeArchive.captureSources,'restored requests keep one copy of each original source');
     const introAliasCookie=await h.signIn(introAlias.email);
     assert.equal((await h.cmd('intro.preview',{offerId:introOffer.id,requestId:'synthetic-strap-841'},introAliasCookie,409)).error,'intro_already_used','restored aliases retain the lifetime intro fence');
     assert.equal((await h.state(restoredOwner)).packs.filter(p=>p.introSaleId===introSale.id).length,1);
@@ -338,7 +397,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.equal(adultHtmlAfter.status,200);assert.equal(adultHtmlAfter.text,adultHtmlBefore.text,'restored member downloads the identical readable signed evidence');
     assert.equal(guardianHtmlAfter.status,200);assert.equal(guardianHtmlAfter.text,guardianHtmlBefore.text,'owner retains identical historical guardian evidence');
     assert.equal((await h.send('/api/strap/waiver-evidence.html?id='+guardianEvidence.id,undefined,restoredGuardian)).status,404,'native restore cannot revive historical guardian HTML-download access');
-    reconstructExit(restoredDownload.value,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse)
+    reconstructExit(restoredDownload.value,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse,categorizedClass)
     const recoveredRenewals=(await h.send('/api/strap/reports/renewals?lowCredits=10000',undefined,restoredOwner)).value
     assert.equal(recoveredRenewals.rows.find(r=>r.packId===renewalRow.packId).followup.leadId,renewalTask.leadId,'RPT-007 native restore retains the pack/task relationship')
     assert.deepEqual(await h.cmd('renewal.followup.create',renewalInput,restoredOwner),renewalTask,'RPT-007 native restore reuses the once-only task')
@@ -349,6 +408,10 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.ok(mail.every(m=>m.text.includes('/auth/confirm?token=')), 'restoration/download produced no studio message or collection; only fresh access mail')
     // MSG-004 under MOVE-011: member email stays paused on the restored installation until its owner reconnects it.
     assert.equal((await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:restoredOwner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})).status,303)
+    const restoredSchedule = await h.send('/app/classes?category='+encodeURIComponent(category),undefined,restoredOwner)
+    assert.equal(restoredSchedule.status,200)
+    assert.match(restoredSchedule.text, /Category: Workplace investigations/)
+    assert.doesNotMatch(restoredSchedule.text, /Juniper Legal/)
     const studioPage=await h.send('/app/studio',undefined,restoredOwner)
     assert.match(studioPage.text,/Member email paused[\s\S]*Reconnect member email/,`${studioPage.status} ${studioPage.headers.get('location')}`)
     const seriesEdit=await h.cmd('series.change.prepare',{classId:repeating.classes[0].id,scope:'this',reason:'Recovery studio review',change:{time:'10:00'}},restoredOwner)
@@ -436,6 +499,53 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
 })
 
 
+test('MOVE-003 / ARCHIVE-001: the Vagaro workbook and import journal survive native restore', { timeout: 180_000 }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'strap-vagaro-archive-'))
+  const source = join(temporary, 'source'), restored = join(temporary, 'restored')
+  const archive = join(temporary, 'vagaro.rer')
+  const workbook = await readFile('tests/fixtures/vagaro-customer-list.xlsx')
+  const input = { format: 'vagaro', workbook: workbook.toString('base64') }
+  let h
+  try {
+    await checkout(source)
+    await checkout(restored)
+    await exec(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'd1', 'migrations', 'apply', 'foundation', '--local'],
+      { cwd: source, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, maxBuffer: 2e6 })
+    h = await harness({ root: source })
+    assert.equal((await h.confirmSetup(h.owner)).status, 303)
+    const preview = await h.cmd('import.preview', input)
+    const applied = await h.cmd('import.apply', { ...input, fingerprint: preview.fingerprint })
+    const { job } = await h.cmd('import.resume', { jobId: applied.job.id })
+    assert.equal(job.state, 'completed')
+    const exit = await h.send('/api/strap/exit.json', undefined, h.owner)
+    assert.equal(exit.status, 200)
+    const [original] = exit.value.tables.ik_originals
+    assert.equal(original.name, 'vagaro-customer-list.xlsx')
+    assert.equal(original.size, workbook.length)
+    assert.equal(original.sha256, createHash('sha256').update(workbook).digest('hex'))
+    const identity = { auth: h.auth, owner: h.owner }
+    await h.close()
+    h = undefined
+
+    await command(source, ['export', '--output', archive, '--no-queue'])
+    await command(restored, ['import', '--input', archive, '--yes', '--no-queue'])
+    h = await harness({ root: restored, ...identity })
+    await h.state(identity.owner, 401)
+    const owner = await h.signIn(h.auth.OWNER_EMAIL)
+    await h.enroll(owner)
+    const journal = await h.cmd('import.journal', { jobId: job.id }, owner)
+    assert.equal(journal.job.fingerprint, preview.fingerprint)
+    assert.equal(journal.job.checkpoint, 12)
+    assert.equal(journal.job.state, 'completed')
+    assert.equal(journal.originals[0].name, original.name)
+    assert.deepEqual(Buffer.from(journal.originals[0].original.base64, 'base64'), workbook)
+    assert.equal((await h.state(owner)).people.length, 12)
+  } finally {
+    if (h) await h.close()
+    await rm(temporary, { recursive: true, force: true })
+  }
+})
+
 // Same origin is deliberate: restored owner IDs and an unchanged hostname are
 // insufficient authority to restart billing. Only the excluded live epoch is.
 test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring invoice authority disconnected', { timeout: 180_000 }, async () => {
@@ -503,10 +613,40 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
 
     const catalogMember=await h.person('CatalogArchive');
     const catalogData=await(await import('./catalog-cases.mjs')).catalogPurchases(h,member,catalogMember);
+
+    const collectionPack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:3,amountCents:5000,expiresAt:new Date(Date.now()+7*86400000).toISOString()})).id});
+    const collectionPreview=await h.cmd('plan.recurring.prepare',{packId:collectionPack.id,intervalMonths:1,requestId:'synthetic-strap-archive-collection'});
+    const collectionTerms=await h.cmd('plan.recurring.accept',{id:collectionPreview.id,key:collectionPreview.key},member.cookie);
+    const collectionDue=new Date(Date.now()-1000).toISOString();
+    const billingDay=Number(new Intl.DateTimeFormat('en-US',{timeZone:collectionTerms.timeZone,day:'numeric'}).format(new Date(collectionDue)));
+    await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.nextRenewalAt',?,'$.billingDay',?) WHERE id=?").bind(collectionDue,billingDay,collectionTerms.id).run();
+    await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.expiresAt',?) WHERE id=?").bind(collectionDue,collectionPack.id).run();
+    await (await h.mf.getWorker()).scheduled();
+    const issued=await h.state();
+    const collectionInvoice=issued.recurring.invoices.find(i=>i.recurringTermsId===collectionTerms.id);
+    assert.ok(collectionInvoice);
+    const originalReminder=issued.drafts.find(d=>d.recurringInvoiceId===collectionInvoice.id);
+    assert.ok(originalReminder);
+    const collectionPayment=await h.cmd('payment.record',{personId:member.id,recurringInvoiceId:collectionInvoice.id,amountCents:2000,reference:'synthetic-strap-archive-renewal-receipt'});
+    const updatedReminder=await h.cmd('reminder.prepare',{recurringInvoiceId:collectionInvoice.id});
+    const collectionApproval=await h.cmd('reminder.approve',{id:updatedReminder.id});
+    const collectionReminderPath=`/api/strap/reminders/${updatedReminder.id}.txt`;
+    const collectionRows=async cookie=>{
+      const response=await h.send('/api/strap/exit.json',undefined,cookie);
+      assert.equal(response.status,200);
+      const ids=[collectionInvoice.id,collectionInvoice.chargeId,collectionPayment.id,originalReminder.id,updatedReminder.id];
+      return response.value.tables.st_records.filter(row=>{
+        const data=JSON.parse(row.data);
+        return ids.includes(row.id) || data.paymentId===collectionPayment.id || data.draftId===updatedReminder.id;
+      }).sort((a,b)=>a.id.localeCompare(b.id));
+    };
+    const retainedCollection=await collectionRows(h.owner);
+    assert.deepEqual(retainedCollection.map(row=>row.kind).sort(),['approval','charge','contractPrepayment','draft','draft','payment','recurringInvoice']);
+    const sourceRenewalDeliveries=(await h.db.prepare("SELECT COUNT(*) AS count FROM st_notice_deliveries WHERE source_id LIKE 'invoice:%'").first()).count;
     const before=await h.state(),sourceOrigin=h.origin,identity={auth:{...h.auth},owner:h.owner,port:Number(new URL(h.origin).port),outbound:providerEdge.outbound}
     assert.equal(agreed.status,'active')
     assert.equal(agreed.billingOrigin,sourceOrigin)
-    assert.equal(before.recurring.invoices.length,0)
+    assert.deepEqual(before.recurring.invoices.map(i=>[i.id,i.collectionStatus,i.paidCents,i.outstandingCents]),[[collectionInvoice.id,'part-paid',2000,3000]])
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_contract_connections').first()).count,1)
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_disclosure_connections').first()).count,1);
     await h.close();h=null
@@ -561,7 +701,7 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(withdrawnState.recurring.terms.find(t=>t.id===terminationTerms.id).status,'stopped')
     assert.equal(withdrawnState.recurring.terms.find(t=>t.id===terminationTerms.id).requiresFreshAcceptance,true)
     assert.equal(withdrawnState.staffActions.filter(a=>a.command==='plan.cancellation.withdraw.confirm'&&a.after.id===withdrawal.id).length,1)
-    assert.equal(withdrawnState.recurring.invoices.length,0)
+    assert.deepEqual(withdrawnState.recurring.invoices,before.recurring.invoices)
     console.log('PROBE PLAN-012 restore: native archive and import at same origin -> historical reason and agent draft retained, retired preview refused, old preparation credential rejected, withdrawal once with invoice authority stopped.');
 
 
@@ -572,6 +712,13 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(restoredDisclosure.delivery.status,'paused','old delivery intent never claims a live dispatch queue');
     assert.equal(restoredDisclosure.canAccept,false,'a restored price proposal cannot revive excluded dispatch authority');
     const restoredMember=await h.signIn(member.email);
+    assert.deepEqual(await collectionRows(restoredOwner),retainedCollection,'native restore retains every recorded renewal field and relationship');
+    assert.deepEqual((await state()).recurring.collectionDays,before.recurring.collectionDays);
+    assert.equal((await h.send(collectionReminderPath,undefined,restoredOwner)).text,collectionApproval.text);
+    assert.equal((await h.send(collectionReminderPath,undefined,restoredMember)).status,403);
+    assert.equal((await h.cmd('reminder.approve',{id:originalReminder.id},restoredOwner,409)).error,'balances_changed');
+    const restoredInvoice=(await h.state(restoredMember)).recurring.invoices.find(i=>i.id===collectionInvoice.id);
+    assert.deepEqual(restoredInvoice,before.recurring.invoices[0]);
     const historicalBilling=(await h.send('/api/strap/billing',undefined,restoredMember)).value;
     assert.equal(historicalBilling.methods.length,2);
     assert.equal(historicalBilling.connected,false);assert.equal(historicalBilling.methods.some(method=>method.available),false);
@@ -621,11 +768,11 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(after.renewalDisclosures.find(d=>d.id===expiryDisclosure.id).status,'stale','restored expiry notice has no dispatch authority');
     assert.equal((await h.db.prepare("SELECT COUNT(*) AS count FROM st_notice_deliveries WHERE source_id LIKE 'renewal-disclosure:%'").first()).count,1,'only retained intent, no new dispatch reservation');
     assert.equal(after.recurring.terms.find(t=>t.id===agreed.id).status,'needs_reconnection')
-    assert.equal(after.recurring.invoices.length,0)
+    assert.deepEqual(after.recurring.invoices,before.recurring.invoices)
     assert.deepEqual([...after.charges].sort((a,b)=>a.id.localeCompare(b.id)),[...before.charges].sort((a,b)=>a.id.localeCompare(b.id)),'no restored balance charge')
     assert.deepEqual(after.packs.map(p=>p.id).sort(),before.packs.map(p=>p.id).sort(),'no restored renewal entitlement')
-    assert.equal(after.staffNotices.filter(n=>n.id.startsWith('notice:invoice:')).length,0,'no renewal notice')
-    assert.equal((await h.db.prepare("SELECT COUNT(*) AS count FROM st_notice_deliveries WHERE source_id LIKE 'invoice:%'").first()).count,0,'no renewal delivery reservation')
+    assert.deepEqual(after.staffNotices.filter(n=>n.id.startsWith('notice:invoice:')),before.staffNotices.filter(n=>n.id.startsWith('notice:invoice:')),'no additional renewal notice')
+    assert.equal((await h.db.prepare("SELECT COUNT(*) AS count FROM st_notice_deliveries WHERE source_id LIKE 'invoice:%'").first()).count,sourceRenewalDeliveries,'no new renewal delivery reservation')
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_contract_connections').first()).count,0,'the scheduler cannot reconnect billing')
     const mail=(await h.db.prepare('SELECT message FROM rer_mail_development_outbox').all()).results.map(r=>JSON.parse(r.message))
     assert.ok(mail.every(m=>m.text.includes('/auth/confirm?token=')),'only fresh authentication mail, no studio billing mail')

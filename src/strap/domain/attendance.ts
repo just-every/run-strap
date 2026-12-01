@@ -1,9 +1,10 @@
-import { requireClassRight, staffIdentity } from './staff-command-access';
-import { acknowledged, latestWaiver } from './bookings';
+import { requireClassRight } from './staff-command-access';
+import { staffAccess } from './staff-rights';
+import { acknowledged } from './bookings';
 import { debtorOf } from './households';
 import { packFreezeBlocks } from './freezes';
 import { releaseMakeupCredit } from './makeups';
-import { releaseGuest } from './guest-bookings';
+import { guestWaiversSigned, releaseGuest } from './guest-bookings';
 import { humanOwner, id, insist, list, now, record, text, type Actor, type RecordData } from './types';
 import type { Transaction } from './store';
 import { balance } from './money';
@@ -20,7 +21,8 @@ function teaches(who: Actor, entry: RecordData) {
 /** Every check-in door ends here: the seat's reserved credit becomes consumed
  * (no further credit is spent), and a second check-in is refused. */
 export function recordCheckin(tx: Transaction, booking: RecordData, entry: RecordData, how: { channel: string; kioskId?: string }): RecordData {
-  insist(acknowledged(tx.state,booking.personId,entry),'waiver_signature_required',409);
+  insist(guestWaiversSigned(tx.state,booking,entry),'waiver_signature_required',409);
+  insist(booking.guestName || acknowledged(tx.state,booking.personId,entry),'waiver_signature_required',409);
   const fundingPack = booking.guestPackId ?? booking.packId;
   insist(!fundingPack || !packFreezeBlocks(tx.state,fundingPack,entry.start),'membership_frozen',409);
   insist(booking.status === 'booked','confirmed_booking_required',409);
@@ -30,9 +32,28 @@ export function recordCheckin(tx: Transaction, booking: RecordData, entry: Recor
   const checked = {...booking,attendance:'attended',checkedInAt:now(),checkedInBy:tx.who.id,checkedInByRole:tx.who.role,checkinChannel:how.channel,...(how.kioskId ? {kioskId:how.kioskId} : {})};
   tx.put('booking',checked); return checked;
 }
-export function checkin(tx: Transaction, input: Record<string,unknown>) {
+function checkinTarget(tx: Transaction, input: Record<string,unknown>) {
   const booking = record(tx.state,input.id,'booking'), entry = record(tx.state,booking.classId,'class');
-  if (['front-desk','manager'].includes(tx.who.role)) requireClassRight(tx,'check-in',booking.personId,entry); else teaches(tx.who,entry);
+  if (['front-desk','manager'].includes(tx.who.role) || tx.who.role === 'instructor' && staffAccess(tx.state,tx.who)) requireClassRight(tx,'check-in',booking.guestName ? booking.sponsorId : booking.personId,entry);
+  else teaches(tx.who,entry);
+  return {booking,entry};
+}
+
+export const checkinBookingVersion = (booking: RecordData) => JSON.stringify([booking.movedAt ?? null, booking.restoredAt ?? null]);
+
+/** Check the current roster before accepting a write or returning its receipt. */
+export function authorizeCheckin(tx: Transaction, input: Record<string,unknown>) {
+  if (input.queuedBy !== undefined) insist(input.queuedBy === tx.who.id,'checkin_actor_changed',403);
+  const {booking,entry} = checkinTarget(tx,input);
+  if (input.queuedBy === undefined) return;
+  text(input.requestId,'requestId',100);
+  insist(entry.id === input.expectedClassId,'checkin_booking_moved',409);
+  insist(booking.status === 'booked' && entry.status === 'published','confirmed_booking_required',409);
+  insist(checkinBookingVersion(booking) === input.expectedBookingVersion,'checkin_booking_changed',409);
+}
+
+export function checkin(tx: Transaction, input: Record<string,unknown>) {
+  const {booking,entry} = checkinTarget(tx,input);
   return recordCheckin(tx,booking,entry,{channel:'roster'});
 }
 /** Once the class has started, a seat nobody checked in is a no-show: the credit
@@ -64,6 +85,7 @@ export function correctAttendance(tx: Transaction, input: Record<string,unknown>
   const from = booking.attendance === 'no_show' ? 'no_show' : booking.status === 'cancelled' && booking.cancellation === 'late' ? 'late_cancel' : null;
   insist(from,'nothing_to_correct',409);
   insist(from === 'no_show' ? ['attended','excused'].includes(outcome) : outcome === 'early_cancel','invalid_outcome');
+  if (outcome === 'attended') insist(guestWaiversSigned(tx.state,booking,entry),'waiver_signature_required',409);
   const restore = outcome === 'excused' || (outcome === 'early_cancel' && !booking.refunded);
   if (restore && booking.packId) {
     const pack = record(tx.state,booking.packId,'pack');

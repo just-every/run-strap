@@ -1,4 +1,4 @@
-import { humanOwner, id, instant, insist, list, now, person, record, text, type RecordData, type State } from './types';
+import { humanOwner, id, instant, insist, list, now, person, record, text, type Actor, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 import { calculatePay, cancellationPay, cents, payRate, sumCents } from './teaching-pay-model';
 
@@ -79,9 +79,22 @@ export function teachingPay(state: State, instructorId?: string, from?: string, 
     .sort((a,b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id)).map(entry => classPay(state,entry));
   const incomplete = rows.filter(row => row.totalCents === null);
   const configuredTotalCents = sumCents(rows.flatMap(row => row.totalCents === null ? [] : [row.totalCents]));
+  const commissions = list(state, 'retailCommission').filter(row => (!instructorId || row.staffId === instructorId)
+    && (!lower || row.createdAt >= lower) && (!upper || row.createdAt <= upper))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const commissionTotalCents = sumCents(commissions.map(row => row.amountCents));
+  const configuredCompensationTotalCents = sumCents([configuredTotalCents, commissionTotalCents]);
   return {asOf:at,instructorId:instructorId ?? null,from:lower,to:upper,currency:'USD',rows,complete:incomplete.length === 0,
     unconfiguredClassIds:incomplete.map(row => row.classId),configuredTotalCents,totalCents:incomplete.length ? null : configuredTotalCents,
+    commissions,commissionTotalCents,configuredCompensationTotalCents,compensationTotalCents:incomplete.length ? null : configuredCompensationTotalCents,
     adjustmentTotalCents:sumCents(rows.map(row => row.adjustmentCents)),appointmentSupport:'taught_sessions_only',substitutionSupport:'explicit_class_provenance_required'};
+}
+
+export function teachingPayFor(state: State, who: Actor, query: URLSearchParams) {
+  const owner = who.role === 'owner' && who.isOwner;
+  insist(owner || (who.personId && ['instructor', 'manager', 'front-desk'].includes(who.role)), 'staff_required', 403);
+  return teachingPay(state, owner ? query.get('instructorId') ?? undefined : who.personId,
+    query.get('from') ?? undefined, query.get('to') ?? undefined);
 }
 
 /** Exact additive correction; neither a rule nor attendance is rewritten. The

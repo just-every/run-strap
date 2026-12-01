@@ -3,9 +3,12 @@ import { humanOwner, id, insist, list, now, person, record, text, type Actor, ty
 import { loadSystem, type Transaction } from './store';
 import { seatCapacity } from './spots';
 import { requireClassRight } from './staff-command-access';
-import { currentWaivers, currentWaiverReceipt, eligiblePacks } from './bookings';
-import { intakeMissing } from './intake';
+import { acknowledged, currentWaivers, currentWaiverReceipt, eligiblePacks, signingMissing } from './bookings';
+import { intakeMissing, requireIntake } from './intake';
 import { createDeskMember } from './member-records';
+import { classService, insistBookingOpen, windowOpen } from './booking-policy';
+import { packServiceEligible, serviceKey } from './pack-credits';
+import { introExpiresAt, introIdentityVerified, introOfferEligible } from './intro-offers';
 
 const basis = (entry: RecordData) => sha256(JSON.stringify(entry));
 const tokenHash = (token: unknown) => { insist(typeof token === 'string' && /^[0-9a-f]{64}$/.test(token),'selection_unavailable',410); return sha256(token); };
@@ -121,30 +124,60 @@ export function widgetAdult(state: State, personId: string) {
   person(state,personId);
   insist(!list(state,'household').some(h=>h.guardianIds?.length && h.participantIds?.includes(personId)) && !list(state,'contractAuthority').some(g=>g.personId===personId && g.kind==='minor-guardian' && !g.revokedAt && (!g.adultAt || g.adultAt>now())),'adult_personal_booking_required',403);
 }
+const introBookingTerms = (offer: RecordData) => ({id:offer.id,entitlement:{name:offer.name},priorityBooking:false});
+const introCoversClass = (offer: RecordData, entry: RecordData, at: string) =>
+  packServiceEligible(offer,entry) && entry.start < introExpiresAt(at,offer.days);
+
 /** Personal prerequisites are read from current records, never from the selection. */
-export function widgetPrerequisites(state: State, personId: string, entry: RecordData) {
-  const member=person(state,personId),service=String(entry.service??entry.title?.split(' · ')[0]).trim().replace(/\s+/g,' ').toLowerCase();
+export function widgetPrerequisites(state: State, who: Actor, entry: RecordData, previewId: string | null = null) {
+  const personId=who.personId!,member=person(state,personId),service=classService(entry),at=now();
   const packs=eligiblePacks(state,personId,entry);
+  const classOffers=packs.length ? [] : list(state,'introOffer').filter(offer => offer.active && introCoversClass(offer,entry,at)
+    && windowOpen(state,entry,introBookingTerms(offer)));
+  const offers=classOffers.filter(offer=>introOfferEligible(state,personId,offer,at));
+  const preview=list(state,'introPreview').find(p => p.id===previewId && p.personId===personId && p.createdBy===who.id
+    && p.status==='preview' && p.validUntil>at && offers.some(offer=>offer.id===p.offerId));
+  const additionalDocuments=preview ? signingMissing(state,personId,preview.eligibleServices) : [];
   return {
     memberName:member.name,
-    documents:currentWaivers(state).filter(w=>!w.service || String(w.service).trim().replace(/\s+/g,' ').toLowerCase()===service)
-      .map(w=>({...w,completed:currentWaiverReceipt(state,personId,w)})),
-    forms:intakeMissing(state,personId,[String(entry.service??entry.title?.split(' · ')[0])]),
+    documents:currentWaivers(state).filter(w=>!w.service || serviceKey(w.service)===serviceKey(service) || additionalDocuments.some(d=>d.id===w.id))
+      .map((w): RecordData & {completed: boolean}=>({...w,completed:currentWaiverReceipt(state,personId,w)})),
+    forms:intakeMissing(state,personId,preview ? preview.eligibleServices : [service]),
     hasAccess:packs.length>0,
+    offers,preview,introVerificationNeeded:classOffers.length>0 && !introIdentityVerified(state,personId),
     invoices:list(state,'stripeInvoice').filter(i=>i.personId===personId && i.status==='open' && packs.some(p=>p.id===i.packId)).map(i=>({id:i.id,amountCents:i.amountCents})),
   };
 }
+function validateWidgetIntro(tx: Transaction, name: string, input: Record<string,unknown>, entry: RecordData) {
+  const personId=tx.who.personId;
+  insist(tx.who.role==='member' && personId,'member_required',403);
+  widgetAdult(tx.state,personId);
+  const preview=name==='intro.purchase' ? record(tx.state,input.id,'introPreview') : null;
+  if (preview) insist(preview.personId===personId && preview.createdBy===tx.who.id,'intro_not_found',404);
+  // Confirmation retries use the existing sale, even though it granted access.
+  if (preview?.status==='purchased') return;
+  const offer=record(tx.state,preview ? preview.offerId : input.offerId,'introOffer');
+  insist(introCoversClass(offer,entry,now()),'intro_does_not_cover_selected_class',409);
+  insistBookingOpen(tx,entry,false,introBookingTerms(offer));
+  insist(acknowledged(tx.state,personId,entry),'waiver_acknowledgement_required',409);
+  requireIntake(tx.state,personId,[classService(entry)]);
+}
 /** Selection adds no authority. Both established booking commands still run their own fences and staff audit. */
-export async function validateWidgetBooking(tx: Transaction, name: string, input: Record<string,unknown>) {
+export async function validateWidgetCommand(tx: Transaction, name: string, input: Record<string,unknown>) {
   if (input.selection===undefined) return;
-  insist(name==='booking.book' || name==='booking.desk','selection_booking_required',403);
+  const intro=name==='intro.preview' || name==='intro.purchase';
+  insist(intro || name==='booking.book' || name==='booking.desk','selection_booking_required',403);
   const selected=await widgetSelection(tx.db,tx.state,input.selection);
+  tx.future(selected.selection.expires_at);
+  if (intro) {
+    validateWidgetIntro(tx,name,input,selected.entry);
+    return;
+  }
   insist(selected.entry.id===input.classId && !input.participantId && !input.override && (!input.pay || input.pay==='auto') && !input.waitlist,'selection_changed',409);
   const memberId=name==='booking.book' ? tx.who.personId : String(input.personId??'');
   insist(memberId,'member_required',403);widgetAdult(tx.state,memberId);
   if(name==='booking.book')insist(input.adultConfirmed===true,'adult_personal_confirmation_required');
   else requireClassRight(tx,'booking',memberId,selected.entry);
-  tx.future(selected.selection.expires_at);
   tx.sql.push(tx.statement("INSERT INTO st_assert(value) SELECT CASE WHEN consumed_at IS NULL AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') THEN 1 ELSE 0 END FROM st_widget_selections WHERE token_hash=?",tokenHash(input.selection)));
   tx.sql.push(tx.statement('UPDATE st_widget_selections SET consumed_at=? WHERE token_hash=?',now(),tokenHash(input.selection)));
   input.selectionHash=tokenHash(input.selection);delete input.selection;

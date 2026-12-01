@@ -1,9 +1,18 @@
 import { body, emptyLine, field, form, h, hidden, owner, panel, person, personSelect, select, statusPill, textarea } from './shared';
 import { money, when } from './format';
+import type { RecordData } from '../domain/types';
 
 const path = '/app/packs#intro-offers';
 const request = () => hidden('requestId',crypto.randomUUID());
 const channel = () => select('channel','Sale channel',[['desk','At the desk'],['phone','Phone'],['inbox','Email or inbox']],'desk');
+export function introPurchaseTerms(p: RecordData) {
+  return `<p>Eligible services: ${h(p.eligibleServices.join(', ') || 'All classes')}.</p>
+    <p>${p.credits} visits · ${p.days} elapsed days starting when confirmed. <strong>${money(p.amountCents)} added to the studio balance once.</strong> No payment is collected.</p><p>Class starts must be before the exact expiry shown on your purchase receipt. Ordinary service, waiver, capacity and cancellation rules apply. Unused visits expire. No automatic renewal; any recurring offer needs your separate acceptance.</p>`;
+}
+export function introPurchaseForm(p: RecordData, path: string, extra = '') {
+  return form('intro.purchase',path,hidden('id',p.id)+hidden('key',p.key)+request()+extra+
+    '<label class="check"><input type="checkbox" name="confirm" value="true" required> Confirm these exact intro terms and studio-balance charge.</label>','Confirm intro purchase');
+}
 export function introOffersPanel(s: any, chosen = '') {
   const staff = owner(s), data = s.intros ?? {offers:[],identities:[],links:[],previews:[],sales:[]};
   const memberChoices = (s.people ?? []).filter((p: any) => p.role === 'member' && p.active).map((p: any) => [p.id,p.name]);
@@ -28,15 +37,15 @@ export function introOffersPanel(s: any, chosen = '') {
     const expired = p.validUntil <= new Date().toISOString();
     return `<article data-intro-preview="${h(p.id)}"><h3>${h(p.offerName)} · exact purchase preview</h3>`
       +(staff ? `<p>${h(person(s,p.personId))}</p>` : '')
-      +`<p>Eligible services: ${h(p.eligibleServices.join(', ') || 'All classes')}.</p>`
-      +`<p>${p.credits} visits · ${p.days} elapsed days starting when confirmed. <strong>${money(p.amountCents)} added to the studio balance once.</strong> No payment is collected.</p><p>Class starts must be before the exact expiry shown on your purchase receipt. Ordinary service, waiver, capacity and cancellation rules apply. Unused visits expire. No automatic renewal; any recurring offer needs your separate acceptance.</p>`
+      +introPurchaseTerms(p)
       +(p.exceptionReason ? `<p>Owner-approved eligibility exception: ${h(p.exceptionReason)}</p>` : '')
       +`<p>Preview valid until ${when(s,p.validUntil)}. Eligibility is checked again on confirmation.</p>`
-      +(expired ? '<p>Preview expired. Prepare a new one.</p>' : form('intro.purchase',path,hidden('id',p.id)+hidden('key',p.key)+request()+(staff ? channel() : '')+'<label class="check"><input type="checkbox" name="confirm" value="true" required> Confirm these exact intro terms and studio-balance charge.</label>','Confirm intro purchase'))+'</article>';
+      +(expired ? '<p>Preview expired. Prepare a new one.</p>' : introPurchaseForm(p,path,staff ? channel() : ''))+'</article>';
   }).join('');
   const sales = data.sales.filter((r: any) => !chosen || r.personId === chosen).map((r: any) => `<article data-intro-sale="${h(r.id)}"><h3>${h(r.offerName)} · ${statusPill(r.expiresAt > new Date().toISOString() ? 'active' : 'expired')}</h3>`
     +(staff ? `<p>${h(person(s,r.personId))}</p>` : '')+`<p>${r.credits} original visits · ${money(r.amountCents)} original charge. Starts ${when(s,r.startsAt)}; expires ${when(s,r.expiresAt)} (exclusive). See Class packs and Credit history for available visits and usage.</p>`
     +(staff && r.exceptionReason ? `<p>Eligibility exception: ${h(r.exceptionReason)}. Retained in staff history under the price right.</p>` : '')
-    +'<p>Expiry alone creates no membership or invoice. <a href="#freezes">Review a separately offered recurring invoice agreement</a> to accept or decline; any agreement states its exact price, interval and first due date. No card or bank collection is authorized.</p></article>').join('');
+    +'<p>Expiry alone creates no membership or invoice. '+(staff ? '' : '<a href="/app/offers">Check Studio offers for your next membership</a>. ')+
+      '<a href="#freezes">Review a separate recurring invoice agreement</a> to see its exact price, interval and first due date. No card or bank collection is authorized.</p></article>').join('');
   return panel('Intro offers',body('<p>Choose a short introduction to the studio. Identity and household eligibility are checked privately by the owner before purchase.</p>'+setup+(offers || emptyLine('No intro offers are currently available.'))+previews+sales),{id:'intro-offers',icon:'card'});
 }

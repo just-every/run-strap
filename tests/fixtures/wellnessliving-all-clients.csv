@@ -1,0 +1,25 @@
+First Name,Last Name,Email,Client ID,Client Since,Client Type,Home Location
+Ada,Reyes,ADA.REYES@example.test,000421,2024-03-18,Active Member,Downtown
+Mara,"Lee, Jr.",mara.lee@example.test,000422,2025-01-07,Active Member,Downtown
+Gabriela,"""Gabi"" Mora",gmora@example.test,000423,2025-06-13,Active Pass Holder,"North, Studio 2"
+João,da Silva,joao.silva@example.test,000424,2023-09-28,Active Member,Downtown
+Zoë,Grøn,zoe.gron@example.test,000425,2024-11-18,Active Pass Holder,Downtown
+小川,葵,aoi.ogawa@example.test,000426,2024-05-01,Active Member,Riverside
+Phoenix,,phoenix@example.test,000427,2025-04-03,Active Member,Downtown
+,Alvarez,alvarez@example.test,000428,,Inactive Member,Riverside
+Renée,O’Neill,renee.oneill@example.test,WL0429,2025-02-02,Active Pass Holder,
+Nia,Woods,nia.woods@example.test,000430,2025-02-12,Active Member,Downtown
+Sofia,Patel,sofia.patel@example.test,000431,2022-12-30,Active Member,Riverside
+Jun,Park,jun.park@example.test,000432,2026-01-08,Active Member,Downtown
+Ada,Reyes,ada.reyes@example.test,000421,2024-03-18,Active Member,Downtown
+No,email,,000433,2024-10-02,Prospect,Downtown
+No,ID,no.id@example.test,,2024-10-02,Prospect,Downtown
+Wrong,Email,not-an-address,000434,2024-10-02,Prospect,Downtown
+Casey,Young,casey.young@example.test,000435,2025-01-21,Active Member,Downtown
+Cameron,Young,CASEY.YOUNG@example.test,000436,2025-01-21,Active Member,Downtown
+Taylor,Brooks,taylor.brooks@example.test,000437,2025-05-31,Active Member,Riverside
+Jamie,Brooks,jamie.brooks@example.test,000437,2025-05-31,Active Member,Riverside
+
+Missing,Columns,short@example.test,000438,2024-01-02
+Eli,Banks,eli.banks@example.test,000439,2024-12-19,Active Member,"Riverside,
+Annex"

@@ -1,3 +1,4 @@
+import { guestSigningPath, signGuestWaiver } from './guest-signing';
 import { evidenceCopyAvailable, prepareEvidenceCopy } from './evidence-copy';
 import { requireTabletSigningAuthority, completeTabletSignature } from './signing-tablet';
 import { latestWaiver, currentWaiver, currentWaiverReceipt } from './domain/bookings';
@@ -14,7 +15,7 @@ const tokenOf=(request: Request) => (request.headers.get('cookie') ?? '').split(
 const hash=async(token: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))].map(b => b.toString(16).padStart(2,'0')).join('');
 const token=()=>[...crypto.getRandomValues(new Uint8Array(32))].map(b=>b.toString(16).padStart(2,'0')).join('');
 const headers={'content-type':'text/html; charset=utf-8','cache-control':'no-store','referrer-policy':'strict-origin','x-content-type-options':'nosniff','content-security-policy':"default-src 'none'; style-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
-const page=(body: string,status=200)=>new Response(`<!doctype html><html lang="en-US"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Private tablet · Strap</title><link rel="stylesheet" href="/rer-theme.css">${fontHead}<link rel="stylesheet" href="/brand/app/shell.css"><link rel="stylesheet" href="/brand/app/pages.css"><link rel="stylesheet" href="/brand/app/intake-tablet.css"></head><body><main class="intake-tablet page single"><section class="panel"><div class="panel-body">${body}</div></section></main></body></html>`,{status,headers});
+const page=(body: string,status=200,title='Private tablet')=>new Response(`<!doctype html><html lang="en-US"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>${h(title)} · Strap</title><link rel="stylesheet" href="/rer-theme.css">${fontHead}<link rel="stylesheet" href="/brand/app/shell.css"><link rel="stylesheet" href="/brand/app/pages.css"><link rel="stylesheet" href="/brand/app/intake-tablet.css"></head><body><main class="intake-tablet page single"><section class="panel"><div class="panel-body">${body}</div></section></main></body></html>`,{status,headers});
 export const lockedTablet=()=>page('<h1>Tablet locked</h1><p>This device has no access to member records. Ask studio staff to open the next intake form.</p>',403);
 /** A dedicated, signed-out tablet cannot reach native sign-in or private product doors. */
 export function intakeTabletGuard(request: Request) {
@@ -46,14 +47,22 @@ async function nativeCreatorActive(tx: Transaction,launch: RecordData) {
   tx.sql.push(tx.statement("INSERT INTO st_assert(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND status='active' AND role=?) THEN 1 ELSE 0 END",launch.actorId,native.role));
 }
 export async function intakeTabletResponse(request: Request,env: Bindings) {
-  const url=new URL(request.url),path=url.pathname;
+  const url=new URL(request.url),path=url.pathname,guest=path===guestSigningPath;
   try {
     insist(url.origin === env.AUTH_ORIGIN && (!request.headers.has('host') || request.headers.get('host') === url.host),'wrong_origin',403);
     insist(['GET','POST'].includes(request.method),'method_not_allowed',405);
     if(request.method === 'POST')insist(request.headers.get('origin') === env.AUTH_ORIGIN && request.headers.get('sec-fetch-site') !== 'cross-site','cross_site_refused',403);
-    insist(!await operatorAuth(env).getSession(request),'use_a_signed_out_dedicated_tablet',403);
+    insist(!await operatorAuth(env).getSession(request),guest ? 'open_in_signed_out_browser' : 'use_a_signed_out_dedicated_tablet',403);
     const body=request.method === 'POST'?await request.text():'';insist(body.length <= 60000,'intake_request_too_large',413);
-    const input=Object.fromEntries(new URLSearchParams(body)),secret=path === '/intake/tablet/start' ? request.method === 'POST' ? input.token : url.searchParams.get('token') ?? '' : tokenOf(request);
+    const input=Object.fromEntries(new URLSearchParams(body));
+    if (guest) {
+      const loaded=await loadSystem(env.DB),tx=new Transaction(env.DB,loaded.state,loaded.who);
+      const secret=request.method === 'POST' ? input.token : url.searchParams.get('token') ?? '';
+      const response = page(await signGuestWaiver(tx,request.method,secret,input),200,'Guest waiver');
+      response.headers.set('x-robots-tag','noindex, nofollow');
+      return response;
+    }
+    const secret=path === '/intake/tablet/start' ? request.method === 'POST' ? input.token : url.searchParams.get('token') ?? '' : tokenOf(request);
     insist(/^[0-9a-f]{64}$/.test(secret),'tablet_unavailable',410);
     const row=await env.DB.prepare("SELECT * FROM st_intake_tablets WHERE token_hash=? AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND consumed_at IS NULL").bind(await hash(secret)).first<RecordData>();
     insist(row,'tablet_unavailable',410);
@@ -76,7 +85,14 @@ export async function intakeTabletResponse(request: Request,env: Bindings) {
     tx.sql.push(tx.statement('UPDATE st_intake_tablets SET consumed_at=? WHERE id=?',now(),row.id));
     tx.put('intakeTabletLaunch',{...launch,status:'completed',completedAt:now()});await tx.commit();
     return page('<h1>Intake saved · tablet locked</h1><p>Your answers were saved. No member records are available here. Hand the tablet back to studio staff.</p>');
-  }catch(error){const response=page('<h1>Tablet locked</h1><p>This form is unavailable or could not be saved. Ask studio staff for a new handoff. No member records are available here.</p>',Number((error as any).status)||500);response.headers.set('x-strap-refusal',(error as any).code ?? 'tablet_unavailable');return response;}
+  }catch(error){const response=page(guest
+    ? (error as any).code === 'open_in_signed_out_browser'
+      ? '<h1>Open the link in a signed-out browser</h1><p>Use a private browser window to complete the guest waiver.</p>'
+      : '<h1>Guest waiver unavailable</h1><p>If the link has expired or the waiver changed, ask your host for a new link. If you entered your name incorrectly, go back and try again.</p>'
+    : '<h1>Tablet locked</h1><p>This form is unavailable or could not be saved. Ask studio staff for a new handoff. No member records are available here.</p>',Number((error as any).status)||500,guest ? 'Guest waiver' : undefined);response.headers.set('x-strap-refusal',(error as any).code ?? 'tablet_unavailable');
+    if (guest) response.headers.set('referrer-policy','no-referrer');
+    return response;
+  }
 }
 
 async function signingResponse(tx: Transaction,row: RecordData,path: string,method: string,input: Record<string,unknown>,secret: string,url: URL,env: Bindings) {

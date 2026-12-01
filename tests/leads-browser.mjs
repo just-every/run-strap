@@ -4,6 +4,62 @@ import { join,extname } from 'node:path'
 import { chromium } from '@playwright/test'
 import { existsSync } from 'node:fs'
 const launchOptions={headless:true,...(existsSync('/usr/bin/chromium')?{executablePath:'/usr/bin/chromium'}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']}
+
+export async function inquiryCaptureBrowser(h,deskCookie) {
+  const browser=await chromium.launch(launchOptions)
+  await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})
+  try {
+    const context=await browser.newContext({viewport:{width:390,height:1000}})
+    await context.route(h.origin+'/**',async route=>{
+      const path=new URL(route.request().url()).pathname
+      const types={'.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.ico':'image/x-icon'}
+      if(!path.includes('..')&&types[extname(path)]) return route.fulfill({body:await readFile(join(process.cwd(),'public',path)),contentType:types[extname(path)]})
+      return route.continue()
+    })
+    const page=await context.newPage()
+    const email=`${'a'.repeat(64)}@${'b'.repeat(63)}.studio.example`
+    const fill=async(form,interest,permission)=>{
+      await form.getByLabel('Full name').fill('Alex Rivera')
+      await form.getByLabel('Email',{exact:true}).fill(email)
+      await form.getByLabel('Which classes are you interested in?').fill(interest)
+      await form.locator('select[name="contactAllowed"]').selectOption(permission)
+    }
+    const signIn=async cookie=>{
+      const split=cookie.indexOf('=')
+      await context.addCookies([{name:cookie.slice(0,split),value:cookie.slice(split+1),url:h.origin}])
+    }
+    const shot=async name=>{
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`${name} fits at 390 pixels`)
+      await page.screenshot({path:join(process.env.STRAP_PROOF_DIR,`LEAD-001-${name}-390.png`),fullPage:true})
+    }
+
+    await page.goto(h.origin+'/inquiry')
+    await fill(page.locator('form[action="/inquiry"]'),`Weekend mat classes ${'x'.repeat(140)}`,'true')
+    await shot('website')
+    await page.getByRole('button',{name:'Send inquiry'}).click()
+    await page.getByRole('heading',{name:'Inquiry received'}).waitFor()
+    await signIn(deskCookie)
+    await page.goto(h.origin+'/app/people')
+    const desk=page.locator('form[action*="name=lead.capture.desk"]')
+    await fill(desk,'Reformer basics','false')
+    await shot('desk')
+    await desk.getByRole('button',{name:'Save desk inquiry'}).click()
+    await page.getByText('Desk inquiry recorded for owner review.').waitFor()
+    await signIn(h.owner)
+    await page.goto(h.origin+'/app/leads')
+    await page.getByText(email,{exact:true}).waitFor()
+    await shot('review')
+    await page.getByRole('button',{name:'Approve inquiry and link member profile'}).click()
+    await page.getByRole('heading',{name:'Inquiry history'}).waitFor()
+    await shot('reviewed-lead')
+    await page.getByRole('link',{name:'Open member profile'}).click()
+    await page.getByText('Unified member history',{exact:true}).click()
+    await page.getByText(/Website inquiry · Weekend mat classes .* · Email permission given/).waitFor()
+    await page.getByText(/Front desk inquiry · Reformer basics · Email permission declined/).waitFor()
+    await shot('member-profile')
+  } finally { await browser.close() }
+}
+
 export async function leadsBrowser(h,{ana,ownerId,lead}) {
   const browser=await chromium.launch(launchOptions)
   await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})
@@ -133,6 +189,27 @@ async function offerContext(browser,h,cookie,width) {
   await context.route(h.origin+'/**',async route=>{const path=new URL(route.request().url()).pathname;if(!path.includes('..')&&/\.(css|svg|woff2|png|ico)$/.test(path))return route.fulfill({body:await readFile(join(process.cwd(),'public',path)),contentType:{'.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.ico':'image/x-icon'}[extname(path)]});return route.continue()})
   const split=cookie.indexOf('=');await context.addCookies([{name:cookie.slice(0,split),value:cookie.slice(split+1),url:h.origin}]);return context
 }
+export async function introMonthlyBrowser(h,{member,offer,firstCharge}) {
+  const browser=await chromium.launch(launchOptions)
+  await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})
+  try {
+    for(const width of [1440,390])for(const [who,cookie,path] of [['owner',h.owner,'/app/leads'],['member',member.cookie,'/app/offers']]) {
+      const context=await offerContext(browser,h,cookie,width),page=await context.newPage()
+      await page.goto(h.origin+path)
+      const card=page.locator(`[data-nurture-offer="${offer.id}"]`)
+      await card.scrollIntoViewIfNeeded()
+      assert.ok(await card.getByText(firstCharge,{exact:false}).first().isVisible())
+      assert.ok(await card.getByText('$189.00 on the first of each month',{exact:true}).isVisible())
+      assert.ok(await card.getByText('Stop immediately in one step',{exact:false}).isVisible())
+      const confirm=card.getByRole('checkbox',{name:'I agree to the prorated charge and monthly studio invoices.'})
+      if(who==='member')assert.equal(await confirm.isChecked(),false)
+      else assert.ok(await card.getByText('The member can accept these exact terms',{exact:false}).isVisible())
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+      await page.screenshot({path:join(process.env.STRAP_PROOF_DIR,`PLAN-001-intro-monthly-${who}-${width}.png`),fullPage:true})
+      await context.close()
+    }
+  } finally {await browser.close()}
+}
 export async function referralBrowser(h,{desk,referrer,friend,phone}) {
   const browser=await chromium.launch(launchOptions);let submitted=phone
   await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})
@@ -236,4 +313,45 @@ export async function successBrowser(h,{ana,proposal,queued}) {
     if(process.env.STRAP_PROOF_DIR)await settings.screenshot({path:join(process.env.STRAP_PROOF_DIR,`SUCCESS-001-settings-${width}.png`)})
     await context.close()
   }}finally{await browser.close()}
+}
+
+export async function recoveryConversationBrowser(h,{ana,task,offer,takeSeat}) {
+  const browser=await chromium.launch(launchOptions)
+  try {
+    const owner=await offerContext(browser,h,h.owner,1440),review=await owner.newPage()
+    await review.goto(h.origin+'/app/leads#attendance-review')
+    const taskCard=review.locator(`[data-success-task="${task.id}"]`)
+    await taskCard.getByText(offer.messageText,{exact:true}).waitFor()
+    await taskCard.getByRole('button',{name:'Send recovery offer',exact:true}).click()
+    await taskCard.getByText('In-app recovery offer sent',{exact:false}).waitFor()
+    const member=await offerContext(browser,h,ana.cookie,390),profile=await member.newPage()
+    await profile.goto(h.origin+'/app/profile#conversation')
+    const conversation=profile.locator('#conversation')
+    const button=conversation.getByRole('button',{name:'Book Recovery second choice',exact:true})
+    assert.ok(await button.isVisible())
+    assert.equal(await profile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+    await takeSeat()
+    await button.click()
+    await profile.getByText('No booking was made.',{exact:false}).waitFor()
+    await conversation.getByText('Unavailable now.',{exact:false}).waitFor()
+  } finally {await browser.close()}
+}
+
+export async function recoveryBookingBrowser(h,{ana,staff,staffOffer}) {
+  const browser=await chromium.launch(launchOptions)
+  try {
+    const context=await offerContext(browser,h,staff.cookie,390),page=await context.newPage()
+    await page.goto(h.origin+'/app/people?person='+encodeURIComponent(ana.id))
+    await page.locator('#attendance-plan summary').click()
+    const offer=page.locator(`[data-attendance-offer="${staffOffer.id}"]`)
+    assert.ok(await offer.getByText(staffOffer.messageText,{exact:true}).isVisible())
+    const accept=offer.locator('form[action*="name=attendance.plan.accept.staff"]')
+    const requestId=await accept.locator('[name=requestId]').inputValue()
+    await accept.getByLabel('Request channel').selectOption('phone')
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+    await accept.getByRole('button',{name:'Book option for member',exact:true}).click()
+    await page.locator('#attendance-plan summary').click()
+    await offer.getByText('Booked from this offer',{exact:false}).waitFor()
+    return requestId
+  } finally {await browser.close()}
 }

@@ -1,7 +1,170 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile, rename, writeFile } from 'node:fs/promises'
 import { run } from './harness.mjs'
 import { leadsClock } from './leads-clock.mjs'
+import { fileURLToPath } from 'node:url'
+import { readDownload } from './report-downloads.mjs'
+
+test('LEAD-001: website and desk inquiries review into one member profile with an intro purchase',{timeout:process.env.STRAP_PROOF_DIR?240000:120000},()=>run(async h=>{
+  await h.confirmSetup(h.owner)
+  const email='lead-capture@studio.example', interest='Beginner mat Pilates', name='Jamie Park'
+  const submitForm=(path,fields,cookie='',origin=h.origin)=>h.mf.dispatchFetch(h.origin+path,{method:'POST',redirect:'manual',
+    headers:{origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields).toString()})
+  const hiddenValue=(html,key)=>html.match(new RegExp(`name="${key}" value="([^"]+)"`))?.[1]
+  const publicPage=await h.send('/inquiry')
+  assert.equal(publicPage.status,200)
+  assert.match(publicPage.text,/Ask about studio classes/)
+  const website={name,email:'  LEAD-CAPTURE@STUDIO.EXAMPLE  ',classInterest:interest,contactAllowed:'true',requestId:hiddenValue(publicPage.text,'requestId')}
+  assert.ok(website.requestId)
+  assert.equal((await submitForm('/inquiry',website,'','https://other.example')).status,403)
+  assert.equal((await submitForm('/inquiry',{...website,contactAllowed:''})).status,400)
+  assert.equal((await submitForm('/inquiry',{...website,classInterest:'x'.repeat(4100)})).status,413)
+  const [submitted,duplicate]=await Promise.all([submitForm('/inquiry',website),submitForm('/inquiry',website)])
+  assert.equal(submitted.status,200)
+  assert.equal(duplicate.status,200)
+  const receipt=await submitted.text()
+  assert.match(receipt,/Inquiry received/)
+  assert.doesNotMatch(receipt,/Jamie|lead-capture@|Pilates/)
+  assert.equal(await (await submitForm('/inquiry',website)).text(),receipt)
+  assert.equal((await submitForm('/inquiry',{...website,classInterest:'Changed submission'})).status,409)
+  const desk={name,email,classInterest:'Reformer fundamentals',contactAllowed:false,requestId:'lead-capture-desk'}
+  const readOnly=await h.person('LeadDeskReadOnly')
+  await h.cmd('member.record.grant',{personId:readOnly.id,enabled:true,memberIds:[],canCreate:false})
+  readOnly.cookie=await h.signIn(readOnly.email);await h.enroll(readOnly.cookie)
+  assert.equal((await h.cmd('lead.capture.desk',desk,readOnly.cookie,403)).error,'member_record_create_right_required')
+  assert.doesNotMatch((await h.send('/app/people',undefined,readOnly.cookie)).text,/Record a desk inquiry/)
+  const staff=await h.person('LeadDesk'), grant={personId:staff.id,enabled:true,memberIds:[]}
+  await h.cmd('member.record.grant',{...grant,canCreate:true})
+  staff.cookie=await h.signIn(staff.email);await h.enroll(staff.cookie)
+  const deskPage=await h.send('/app/people',undefined,staff.cookie)
+  assert.equal(deskPage.status,200)
+  assert.match(deskPage.text,/Record a desk inquiry/)
+  assert.doesNotMatch(deskPage.text,/Jamie|lead-capture@|Pilates/)
+  const reviewPage=await h.send('/app/leads',undefined,h.owner)
+  assert.match(reviewPage.text,/Inquiries to review/)
+  assert.match(reviewPage.text,/Beginner mat Pilates/)
+  const staleIds=hiddenValue(reviewPage.text,'captureIds')
+  assert.ok(staleIds)
+  const deskAction='/app/action?name=lead.capture.desk&returnTo=%2Fapp%2Fpeople'
+  const deskSaved=await submitForm(deskAction,{...desk,contactAllowed:'false'},staff.cookie)
+  assert.equal(deskSaved.status,303)
+  const flash=deskSaved.headers.get('set-cookie').split(';')[0]
+  assert.match((await h.send(deskSaved.headers.get('location'),undefined,`${staff.cookie}; ${flash}`)).text,/Desk inquiry recorded for owner review/)
+  assert.deepEqual(await h.cmd('lead.capture.desk',desk,staff.cookie),{received:true})
+  const pending=await h.state()
+  assert.equal(pending.people.filter(p=>p.email===email).length,0)
+  assert.equal(pending.pipeline.leads.length,0)
+  assert.equal(pending.pipeline.pendingInquiries.length,1)
+  const [webSource,deskSource]=pending.pipeline.pendingInquiries[0]
+  assert.deepEqual([webSource.channel,deskSource.channel],['website','desk'])
+  assert.equal(deskSource.actorId,(await h.state(staff.cookie)).actor.id)
+  assert.doesNotMatch(JSON.stringify(await h.state(staff.cookie)),/lead-capture@|Reformer fundamentals/)
+  const review={id:webSource.id,captureIds:[webSource.id,deskSource.id].join(','),ownerId:pending.actor.id,
+    nextAction:'Review interest in a starter class',dueAt:'2099-01-01T13:00:00',requestId:'review-captured-inquiry'}
+  await h.cmd('lead.capture.review',review,staff.cookie,403)
+  await h.cmd('lead.capture.review',{...review,captureIds:staleIds,dueAt:review.dueAt+'Z'},h.owner,409)
+  const approved=await submitForm('/app/action?name=lead.capture.review&returnTo=%2Fapp%2Fleads',review,h.owner)
+  assert.equal(approved.status,303)
+  const lead=await h.cmd('lead.capture.review',{...review,dueAt:review.dueAt+'Z'})
+  assert.equal(approved.headers.get('location'),'/app/leads?lead='+encodeURIComponent(lead.id)+'#lead')
+  assert.equal(lead.source,'Website')
+  const {personId}=lead
+  assert.equal((await h.state()).people.filter(p=>p.email===email).length,1)
+  await h.cmd('member.record.grant',{...grant,enabled:false,canCreate:true})
+  await h.cmd('lead.capture.desk',desk,staff.cookie,401)
+  staff.cookie=await h.signIn(staff.email)
+  await h.cmd('lead.capture.desk',desk,staff.cookie,403)
+  assert.equal((await h.send('/app/leads',undefined,staff.cookie)).status,403)
+
+  await h.cmd('person.invite',{id:personId})
+  const memberCookie=await h.signIn(email)
+  assert.equal((await h.state(memberCookie)).memberPreferences.preference.marketing.email,'denied')
+  await h.cmd('intro.identity.verify',{personId,householdChecked:true,reason:'Owner reviewed intro eligibility'})
+  const intro=await h.cmd('intro.offer.save',{name:'Pilates first week',days:7,credits:2,amountCents:2500,eligibility:'new',limit:'person',eligibleServices:[interest]})
+  const preview=await h.cmd('intro.preview',{offerId:intro.id,requestId:'captured-lead-intro'},memberCookie)
+  const sale=await h.cmd('intro.purchase',{id:preview.id,key:preview.key,confirm:true},memberCookie)
+  const current=await h.state()
+  assert.deepEqual(current.pipeline.leads.map(l=>l.id),[lead.id])
+  assert.equal(current.pipeline.pendingInquiries.length,0)
+  const sources=current.pipeline.captureSources
+  assert.deepEqual(sources.map(s=>[s.personId,s.leadId,s.classInterest,s.contactPermission.allowed]),
+    [[personId,lead.id,interest,true],[personId,lead.id,desk.classInterest,false]])
+  assert.ok(sources.every(s=>s.at&&s.reviewedBy===pending.actor.id&&s.reviewedAt&&s.contactPermission.statement.includes('about this inquiry')))
+  assert.deepEqual(current.pipeline.introPurchases.map(p=>[p.leadId,p.personId,p.saleId]),[[lead.id,personId,sale.id]])
+  assert.equal(current.charges.filter(c=>c.introSaleId===sale.id).length,1)
+  const profile=await h.send('/api/strap/member-history?personId='+personId,undefined,h.owner)
+  assert.equal(profile.status,200)
+  assert.deepEqual(profile.value.timeline.filter(e=>e.kind==='leadCapture').map(e=>e.id).sort(),sources.map(s=>s.id).sort())
+  assert.equal(profile.value.timeline.find(e=>e.kind==='introSale').id,sale.id)
+  const profilePage=await h.send('/app/people?person='+personId,undefined,h.owner)
+  assert.match(profilePage.text,/Website inquiry · Beginner mat Pilates/)
+  assert.match(profilePage.text,/Front desk inquiry · Reformer fundamentals/)
+  assert.match(profilePage.text,/Intro purchase/)
+  const details=await h.send('/app/leads?lead='+encodeURIComponent(lead.id),undefined,h.owner)
+  assert.match(details.text,/Inquiry history/)
+  assert.match(details.text,/Pilates first week/)
+  assert.equal((await h.state(memberCookie)).pipeline,null)
+  const later={...website,name:'Jamie P.',requestId:'existing-person-inquiry'}
+  assert.equal((await submitForm('/inquiry',later)).status,200)
+  const [newSource]=(await h.state()).pipeline.pendingInquiries[0]
+  const linked=await h.cmd('lead.capture.review',{id:newSource.id,captureIds:newSource.id,profileId:personId,leadId:lead.id,requestId:'review-existing-member'})
+  assert.equal(linked.id,lead.id)
+  assert.equal(linked.personId,personId)
+  assert.equal(linked.nextAction,lead.nextAction)
+  assert.deepEqual((await h.state()).people.filter(p=>p.email===email).map(p=>p.name),[name])
+  const exit=await h.send('/api/strap/exit.json',undefined,h.owner)
+  assert.equal(exit.status,200)
+  assert.equal(exit.value.tables.st_records.filter(r=>r.kind==='leadCapture'&&JSON.parse(r.data).leadId===lead.id).length,3)
+  const erasure=await h.cmd('privacy.request',{personId,type:'erasure',channel:'desk',requestId:'erase-reviewed-inquiry'})
+  await h.cmd('privacy.verify',{id:erasure.id,method:'in-person-document',confirm:true})
+  const removal=await h.cmd('privacy.erase.prepare',{id:erasure.id,obligations:'retain',documents:'delete',reason:'Retain the intro balance',
+    retainUntil:'2099-12-31T00:00:00Z',retireAccess:true})
+  await h.cmd('privacy.erase.confirm',{id:removal.id,confirm:true})
+  assert.equal(await (await submitForm('/inquiry',website)).text(),receipt)
+  const afterErasure=await h.state()
+  assert.equal(afterErasure.pipeline.pendingInquiries.length,0)
+  assert.equal(afterErasure.pipeline.captureSources.length,0)
+  assert.equal(afterErasure.pipeline.leads.length,0)
+  assert.equal(afterErasure.charges.find(c=>c.introSaleId===sale.id).amountCents,2500)
+  if(process.env.STRAP_PROOF_DIR) {
+    const browserStaff=await h.person('BrowserDesk')
+    await h.cmd('member.record.grant',{...grant,personId:browserStaff.id,canCreate:true})
+    const deskCookie=await h.signIn(browserStaff.email)
+    await h.enroll(deskCookie)
+    const {inquiryCaptureBrowser}=await import('./leads-browser.mjs')
+    await inquiryCaptureBrowser(h,deskCookie)
+  }
+}))
+
+test('LEAD-001: review follows a confirmed member merge without duplicating the lead',{timeout:120000},()=>run(async h=>{
+  await h.confirmSetup(h.owner)
+  const original=await h.person('LeadOriginal'), current=await h.person('LeadCurrent')
+  const ownerId=(await h.state()).actor.id, nextAction='Follow up on evening classes', dueAt='2099-01-01T13:00:00Z'
+  const lead=await h.cmd('lead.create',{personId:original.id,ownerId,nextAction,dueAt,requestId:'original-merge-lead'})
+  await h.cmd('lead.capture.desk',{name:original.name,email:original.email,classInterest:'Evening classes',contactAllowed:false,requestId:'desk-merge-lead'})
+  const [source]=(await h.state()).pipeline.pendingInquiries[0]
+  const input={id:source.id,captureIds:source.id,profileId:original.id,leadId:lead.id,requestId:'review-merge-lead'}
+  const merge=await h.cmd('member.merge.prepare',{sourceId:original.id,targetId:current.id,reason:'Owner confirmed the two profiles belong to the same member'})
+  await h.cmd('member.merge.confirm',{id:merge.id,key:merge.key})
+  assert.equal((await h.cmd('lead.capture.review',input,h.owner,409)).error,'lead_inquiry_target_changed')
+  const review=await h.send('/app/leads',undefined,h.owner)
+  assert.match(review.text,/existing lead keeps its assignment, stage and next action/)
+  const linked=await h.cmd('lead.capture.review',{...input,profileId:current.id})
+  assert.equal(linked.id,lead.id)
+  assert.equal(linked.nextAction,nextAction)
+
+  await h.cmd('intro.identity.verify',{personId:current.id,householdChecked:true,reason:'Owner verified the current profile'})
+  const offer=await h.cmd('intro.offer.save',{name:'Evening intro',days:7,credits:1,amountCents:1900,eligibility:'new',limit:'person'})
+  const preview=await h.cmd('intro.preview',{offerId:offer.id,requestId:'merged-profile-intro'},current.cookie)
+  const purchase=await h.cmd('intro.purchase',{id:preview.id,key:preview.key,confirm:true},current.cookie)
+  const {pipeline}=await h.state()
+  assert.deepEqual(pipeline.leads.map(row=>row.id),[lead.id])
+  assert.equal(pipeline.captureSources[0].personId,current.id)
+  assert.deepEqual(pipeline.introPurchases.map(row=>[row.leadId,row.saleId]),[[lead.id,purchase.id]])
+  assert.match((await h.send('/app/leads?lead='+encodeURIComponent(lead.id),undefined,h.owner)).text,
+    new RegExp(`href="/app/people\\?person=${current.id}"`))
+}))
 
 test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, external membership outcome and retained stage history through HTTP',{timeout:process.env.STRAP_PROOF_DIR?300000:120000},()=>run(async h=>{
   await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
@@ -11,6 +174,7 @@ test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, exter
   const inquiry={requestId:'ana-inquiry',personId:ana.id,ownerId,nextAction:'Call about a two-week intro',dueAt,note:'Ana called to ask about morning mat classes.'}
   let lead=await h.cmd('lead.create',inquiry)
   assert.equal(lead.stage,'inquiry');assert.equal(lead.ownerId,ownerId)
+  assert.equal(lead.category,undefined)
   assert.deepEqual(await h.cmd('lead.create',inquiry),lead)
   const failed=async(name,input,cookie=h.owner,status=409)=>{
     const before=(await h.state()).version
@@ -75,6 +239,90 @@ test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, exter
   assert.equal(exit.status,200);assert.equal(exit.value.tables.st_records.filter(r=>r.kind==='lead').length,2)
   assert.deepEqual(exit.value.tables.st_records.filter(r=>r.kind==='leadEvent').map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id)),(await h.state()).pipeline.events.sort((a,b)=>a.id.localeCompare(b.id)))
   if(process.env.STRAP_PROOF_DIR) {const {leadsBrowser}=await import('./leads-browser.mjs');await leadsBrowser(h,{ana,ben,ownerId,lead})}
+}))
+
+test('Fernleaf inquiry form, crew route filter and native owner workbook use the same records', {timeout:120000}, () => run(async h => {
+  await h.confirmSetup(h.owner)
+  const xlsx = '/api/strap/inquiries.xlsx'
+  assert.equal((await h.send(xlsx,undefined,h.owner)).value.error,'mfa_enrollment_required')
+  await h.enroll(h.owner)
+  for (const path of ['/', '/signin', '/app']) {
+    const page = await h.send(path,undefined,path === '/app' ? h.owner : '')
+    assert.match(page.text,/Fernleaf Field Services/)
+    assert.match(page.text,/href="\/fonts\/installation\.css"/)
+  }
+  const theme = await h.send('/fonts/installation.css')
+  assert.equal(theme.headers.get('content-type'),'text/css; charset=utf-8')
+  assert.match(theme.text,/--rer-accent: #245846;/)
+  const customer = await h.person('Avery')
+  const ownerState = await h.state()
+  const ownerId = ownerState.actor.id
+  const ownerName = ownerState.leadOwners.find(owner => owner.id === ownerId).name
+  const queue = '/app/leads'
+  const page = await h.send(queue, undefined, h.owner)
+  assert.match(page.text, /Crew route/)
+  assert.match(page.text, /Call to schedule a site walk and confirm property access/)
+
+  const create = await h.mf.dispatchFetch(h.origin + '/app/action?name=lead.create&returnTo=%2Fapp%2Fleads', {
+    method: 'POST', headers: {origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({requestId:'fernleaf-east',personId:customer.id,ownerId,category:'east',dueAt:'2099-02-01T17:30'}),
+    redirect:'manual',
+  })
+  assert.equal(create.status,303)
+  assert.equal(create.headers.get('location'),queue)
+  const entry = (await h.state()).pipeline.leads[0]
+  assert.equal(entry.category,'east')
+  assert.equal(entry.nextAction,'Call to schedule a site walk and confirm property access')
+  assert.equal(entry.dueAt,'2099-02-01T17:30:00.000Z')
+  const input = {personId:customer.id,ownerId,dueAt:entry.dueAt}
+  const legacy = await h.cmd('lead.create',{...input,requestId:'uncategorized',nextAction:'Review planting plan'})
+  const overdue = await h.cmd('lead.create',{...input,requestId:'fernleaf-overdue',category:'east',dueAt:'2000-02-01T17:30:00Z'})
+  await h.cmd('lead.create',{...input,requestId:'bad-route',category:'unknown'},h.owner,400)
+
+  const filtered = await h.send(queue+'?category=east&stage=inquiry',undefined,h.owner)
+  assert.match(filtered.text,new RegExp('data-lead-id="'+entry.id+'"'))
+  assert.ok(!filtered.text.includes('data-lead-id="'+legacy.id+'"'))
+  assert.match(filtered.text,/data-label="Crew route">Eastside maintenance/)
+  assert.match(filtered.text,/inquiries\.xlsx\?stage=inquiry&amp;category=east/)
+  const [filteredSheet] = await readDownload(h,xlsx+'?stage=inquiry&category=east')
+  assert.deepEqual(filteredSheet.data,[
+    ['Inquiry ID','Person','Stage','Crew route','Category ID','Assigned owner','Next action','Due at (UTC)','Overdue'],
+    [overdue.id,'Avery','inquiry','Eastside maintenance','east',ownerName,overdue.nextAction,overdue.dueAt,true],
+    [entry.id,'Avery','inquiry','Eastside maintenance','east',ownerName,entry.nextAction,entry.dueAt,false],
+  ])
+  assert.deepEqual([...filtered.text.matchAll(/data-lead-id="([^"]+)"/g)].map(([, id]) => id),[overdue.id,entry.id])
+  const [onlyOverdue] = await readDownload(h,xlsx+'?stage=inquiry&overdue=true&category=east')
+  assert.deepEqual(onlyOverdue.data.slice(1).map(row => row[0]),[overdue.id])
+  const [fullSheet] = await readDownload(h,xlsx)
+  assert.deepEqual(fullSheet.data.find(row => row[0] === legacy.id).slice(3,5),[null,null])
+  assert.equal((await h.send(xlsx)).status,401)
+  assert.equal((await h.send(xlsx,undefined,customer.cookie)).status,403)
+  const update = async (version, requestId, category) => {
+    const detail = new URLSearchParams({stage:'inquiry',category:'east',lead:entry.id})
+    const action = new URLSearchParams({name:'lead.update',returnTo:queue+'?'+detail+'#lead'})
+    const response = await h.mf.dispatchFetch(h.origin + '/app/action?' + action, {
+      method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({id:entry.id,version,requestId,category}),
+      redirect:'manual',
+    })
+    assert.equal(response.status,303)
+    assert.equal(response.headers.get('location'),queue+'?'+detail+'#lead')
+    return (await h.state()).pipeline.leads.find(lead => lead.id === entry.id)
+  }
+  const reassigned = await update(entry.version,'change-route','west')
+  assert.equal(reassigned.category,'west')
+  assert.deepEqual((await readDownload(h,xlsx+'?category=east'))[0].data.slice(1).map(row => row[0]),[overdue.id])
+  const detail = (await h.send(queue+'?lead='+encodeURIComponent(entry.id),undefined,h.owner)).text
+  assert.match(detail,/Eastside maintenance → Westside commercial/)
+  assert.equal((await update(reassigned.version,'clear-route','')).category,undefined)
+  const home = await h.send('/app',undefined,customer.cookie)
+  assert.match(home.text,/<h1>Your service appointments<\/h1>/)
+  assert.match(home.text,/Review appointment offers from Fernleaf/)
+  assert.doesNotMatch(home.text,/Crew route|Eastside maintenance/)
+}, {
+  mfa:false,
+  branding:fileURLToPath(new URL('../examples/fernleaf-field-services/branding.json',import.meta.url)),
+  customization:fileURLToPath(new URL('../examples/fernleaf-field-services/customization.json',import.meta.url)),
 }))
 
 test('RPT-005: first-source inquiries reconcile to retained stages and corrected visits without invented sales',{timeout:120000},()=>run(async h=>{
@@ -149,6 +397,7 @@ test('LEAD-004: completed weekly routines produce private justified recovery tas
   assert.equal(rule.version,1)
   assert.deepEqual((await h.cmd('lead.recovery.process',{})).tasks,[],'no invented routine')
   const coach=await h.person('RecoveryCoach','instructor'),ana=await h.person('RecoveryAna'),frozen=await h.person('RecoveryFrozen'),unavailable=await h.person('RecoveryUnavailable'),cancelled=await h.person('RecoveryCancelled'),privateMember=await h.person('RecoveryPrivate')
+  const staff=await h.person('RecoveryDesk')
   for(const p of [ana,coach]) {
     const version=(await h.state()).version
     await h.cmd('lead.recovery.process',{},p.cookie,403)
@@ -229,7 +478,7 @@ test('LEAD-004: completed weekly routines produce private justified recovery tas
   assert.deepEqual(await h.cmd('lead.recovery.complete',completion),await h.cmd('lead.recovery.complete',completion))
   await h.cmd('lead.recovery.complete',{...completion,note:'Changed replay'},owner,409)
   await h.cmd('lead.recovery.process',{});assert.equal((await h.state()).pipeline.recoveryTasks.length,1)
-  const success=await successReviewCases(h,{ana,coach,frozen,unavailable,cancelled,task,eveningVisits,privateMember,privateVisits,visits:visits.get(ana.id),yoga,packs,jump})
+  const success=await successReviewCases(h,{ana,coach,staff,frozen,unavailable,cancelled,task,eveningVisits,privateMember,privateVisits,visits:visits.get(ana.id),yoga,packs,jump})
   // Corrected attendance ends the lapse; it never revives a completed task.
   await h.cmd('attendance.correct',{id:missedSeat.id,outcome:'attended',reason:'Instructor confirmed the missing paper check-in'})
   await h.cmd('lead.recovery.process',{})
@@ -238,7 +487,7 @@ test('LEAD-004: completed weekly routines produce private justified recovery tas
   await success.erase()
 })))
 
-async function successReviewCases(h,{ana,coach,frozen,unavailable,cancelled,task,eveningVisits,privateMember,privateVisits,visits,yoga,packs,jump}) {
+async function successReviewCases(h,{ana,coach,staff,frozen,unavailable,cancelled,task,eveningVisits,privateMember,privateVisits,visits,yoga,packs,jump}) {
   for(const booking of eveningVisits)await h.cmd('attendance.checkin',{id:booking.id},coach.cookie)
   await h.cmd('attendance.noshow',{id:privateVisits[2].id},coach.cookie)
   const key=await h.cmd('agent.create',{label:'Synthetic attendance success preparer'}),headers={authorization:'Bearer '+key.token}
@@ -313,6 +562,7 @@ async function successReviewCases(h,{ana,coach,frozen,unavailable,cancelled,task
   assert.deepEqual(after.charges,moneyBefore.charges);assert.deepEqual(after.payments,moneyBefore.payments)
   assert.deepEqual(after.memberMessages,moneyBefore.memberMessages);assert.deepEqual(after.marketingMessages,moneyBefore.marketingMessages)
   assert.equal((await h.state(ana.cookie)).memberMessages.length,0,'no in-app outreach is sent')
+  await recoveryOfferCases(h,{ana,coach,staff,other:cancelled,queued,remainingProposal:winner===0?evening:morning,confirm,headers,consent,agent,yoga})
   const stale=confirm((await agent()).proposals.find(p=>p.lastBookingId===task.lastBookingId))
   await h.cmd('agent.revoke',{id:key.id})
   const revokedVersion=(await h.state()).version
@@ -348,6 +598,162 @@ async function successReviewCases(h,{ana,coach,frozen,unavailable,cancelled,task
     await h.cmd('lead.success.prepare',{personId:ana.id,channel:'inApp'},h.owner,404)
     await h.state(ana.cookie,401)
   }}
+}
+
+async function recoveryOfferCases(h,{ana,coach,staff,other,queued,remainingProposal,confirm,headers,consent,agent,yoga}) {
+  const prepare='lead.success.offer.prepare',send='lead.success.offer.send',accept='attendance.plan.accept',staffAccept=accept+'.staff'
+  const taskInput={id:queued.id}
+  const noWrite=async (name,input,cookie,status,error)=>{
+    const version=(await h.state()).version
+    const result=await h.cmd(name,input,cookie,status)
+    if(error)assert.equal(result.error,error)
+    assert.equal((await h.state()).version,version)
+  }
+  const credits=async p=>(await h.state(p.cookie)).packs.reduce((sum,pack)=>sum+pack.remaining,0)
+  const page=async (path,p)=>{const response=await h.send(path,undefined,p?.cookie ?? h.owner);assert.equal(response.status,200);return response.text}
+  const start=new Date(Date.parse(yoga[4].start)+86400000)
+  const monday=new Date(start);monday.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7)
+  const publish=async (title,hours,locationId='studio')=>{
+    const at=Date.parse(start)+hours*3600000
+    const input={week:monday.toISOString().slice(0,10),classes:[{title,service:'Recovery Yoga',room:title,instructorId:coach.id,
+      capacity:1,locationId,start:new Date(at).toISOString(),end:new Date(at+1800000).toISOString()}]}
+    return (await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',input)).id})).classes[0]
+  }
+  const last=await publish('Recovery last seat',0),fallback=await publish('Recovery second choice',1),staffClass=await publish('Recovery desk choice',2)
+  const availability=async (...entries)=>{
+    const previous=(await h.state(ana.cookie)).attendancePlans.availability[0]
+    await h.cmd('attendance.availability.save',{version:previous?.version ?? 0,locationIds:['studio'],
+      windows:entries.map(c=>({start:c.start,end:c.end}))},ana.cookie)
+  }
+  await noWrite(prepare,taskInput,h.owner,409,'member_availability_required')
+  await availability(last,fallback)
+  await noWrite(prepare,taskInput,ana.cookie,403)
+  assert.equal((await h.send('/api/strap/agent/command',{name:prepare,input:taskInput},'',headers)).status,403)
+  const preview=await h.cmd(prepare,taskInput)
+  assert.deepEqual(preview.choices.map(c=>c.classId),[last.id,fallback.id])
+  const anaBefore=await credits(ana),otherBefore=await credits(other)
+  const selectLast={id:preview.id,classId:last.id}
+  await noWrite(accept,selectLast,ana.cookie,404)
+  assert.equal((await h.state(ana.cookie)).attendancePlans.offers.length,0)
+  const review=await page('/app/leads#attendance-review')
+  assert.match(review,/Review in-app recovery offer/)
+  assert.match(review,/Recovery last seat/)
+  const beforeSend = await page('/app/profile',ana)
+  assert.doesNotMatch(beforeSend,/name=attendance\.plan\.accept/)
+  assert.doesNotMatch(beforeSend,/Book Recovery last seat/)
+  const approval={...taskInput,key:preview.reviewKey}
+  await noWrite(send,approval,ana.cookie,403)
+  assert.equal((await h.send('/api/strap/agent/command',{name:send,input:approval},'',headers)).status,403)
+  await consent(false)
+  await noWrite(send,approval,h.owner,409,'success_permission_required')
+  await consent(true)
+  await noWrite(send,approval,h.owner,409,'recovery_offer_preview_changed')
+  const refreshed=await h.cmd(prepare,taskInput),approved={...taskInput,key:refreshed.reviewKey}
+  await availability(last)
+  await noWrite(send,approved,h.owner,409,'recovery_offer_preview_changed')
+  await availability(last,fallback)
+  const beforeRuleChange=await h.cmd(prepare,taskInput)
+  const cap=(await h.state()).pipeline.successRule
+  await h.cmd('lead.success.rule.save',{version:cap.version,enabled:true,maxPer30Days:cap.maxPer30Days})
+  await noWrite(send,{...taskInput,key:beforeRuleChange.reviewKey},h.owner,409,'recovery_offer_preview_changed')
+  const ready=await h.cmd(prepare,taskInput)
+  const sendInput={...taskInput,key:ready.reviewKey}
+  const mailBefore=await h.db.prepare('SELECT count(*) AS n FROM rer_mail_development_outbox').first('n')
+  const { recoveryConversationBrowser,recoveryBookingBrowser }=await import('./leads-browser.mjs')
+  let temporaryBooking
+  await recoveryConversationBrowser(h,{ana,task:queued,offer:ready,takeSeat:async()=>{
+    assert.equal(await h.db.prepare('SELECT count(*) AS n FROM rer_mail_development_outbox').first('n'),mailBefore)
+    temporaryBooking=await h.cmd('booking.book',{classId:fallback.id},other.cookie)
+  }})
+  assert.equal((await h.state(ana.cookie)).bookings.some(b=>b.classId===fallback.id),false)
+  await h.cmd('booking.cancel',{id:temporaryBooking.id},other.cookie)
+  const [message]=(await h.state(ana.cookie)).memberMessages
+  assert.deepEqual(await h.cmd(send,sendInput),message)
+  assert.equal(await credits(ana),anaBefore)
+  const delivered=await h.state(ana.cookie)
+  assert.deepEqual(delivered.memberMessages,[message])
+  assert.equal(delivered.attendancePlans.offers[0].reviewKey,undefined)
+  assert.equal(delivered.attendancePlans.offers[0].reviewBasis,undefined)
+  const conversation=await page('/app/profile',ana)
+  assert.match(conversation,/Studio conversation/)
+  assert.match(conversation,/Book Recovery last seat/)
+  assert.doesNotMatch(conversation,/Confirmed routine evidence/)
+  assert.doesNotMatch(await page('/app/profile',other),/Book Recovery last seat/)
+  await noWrite(accept,selectLast,other.cookie,404)
+  await noWrite(accept,{...selectLast,classId:staffClass.id},ana.cookie,409,'class_not_offered')
+
+  const race=await Promise.all([
+    h.send('/api/strap/command',{name:accept,input:selectLast},ana.cookie),
+    h.send('/api/strap/command',{name:'booking.book',input:{classId:last.id}},other.cookie)
+  ])
+  assert.ok(race.every(r=>[200,409].includes(r.status)),JSON.stringify(race.map(r=>r.value)))
+  const seats=(await h.state()).bookings.filter(b=>b.classId===last.id&&b.status==='booked')
+  assert.equal(seats.length,1)
+  const won=seats[0].personId===ana.id
+  assert.equal(await credits(ana),anaBefore-Number(won))
+  assert.equal(await credits(other),otherBefore-Number(!won))
+  if(!won) {
+    await noWrite(accept,selectLast,ana.cookie,409,'attendance_choice_unavailable')
+    assert.match(await page('/app/profile',ana),/Unavailable now/)
+  }
+  const selected={id:ready.id,classId:won?last.id:fallback.id}
+  const booked=await h.cmd(accept,selected,ana.cookie)
+  assert.equal(booked.status,'booked')
+  for(let i=0;i<2;i++)assert.deepEqual(await h.cmd(accept,selected,ana.cookie),booked)
+  assert.equal(await credits(ana),anaBefore-1)
+  const bookedState=await h.state(ana.cookie)
+  assert.equal(bookedState.notices.filter(n=>n.id==='notice:confirmation:'+booked.id).length,1)
+  assert.match(await page('/app/profile',ana),/Booked from this offer/)
+  await noWrite(accept,{...selected,classId:won?fallback.id:last.id},ana.cookie,409,'attendance_plan_closed')
+
+  const rule=(await h.state()).pipeline.successRule
+  await h.cmd('lead.success.rule.save',{enabled:true,version:rule.version,maxPer30Days:2})
+  const second=(await agent()).proposals.find(p=>p.patternKey===remainingProposal.patternKey)
+  const staffTask=await h.cmd('lead.success.confirm',confirm(second))
+  await availability(staffClass)
+  const lowerCap=await h.cmd('lead.success.rule.save',{enabled:true,version:rule.version+1,maxPer30Days:1})
+  await noWrite(prepare,{id:staffTask.id},h.owner,409,'success_frequency_cap')
+  await h.cmd('lead.success.rule.save',{enabled:true,version:lowerCap.version,maxPer30Days:2})
+  const staffOffer=await h.cmd(prepare,{id:staffTask.id})
+  await h.cmd(send,{id:staffTask.id,key:staffOffer.reviewKey})
+  await h.cmd('member.record.grant',{personId:staff.id,enabled:true,canCreate:false,memberIds:[ana.id]})
+  staff.cookie=await h.signIn(staff.email);await h.enroll(staff.cookie)
+  const grant={personId:staff.id,enabled:true,memberIds:[ana.id],locationIds:['studio']}
+  const staffInput={id:staffOffer.id,classId:staffClass.id,requestId:'synthetic-strap-recovery-desk',channel:'phone'}
+  await noWrite(staffAccept,staffInput,staff.cookie,403)
+  await h.cmd('attendance.booking.grant',grant)
+  const formRequestId=await recoveryBookingBrowser(h,{ana,staff,staffOffer})
+  const staffBooking=(await h.state(ana.cookie)).bookings.find(b=>b.classId===staffClass.id)
+  assert.equal(staffBooking.status,'booked')
+  const exactStaffInput={...staffInput,requestId:formRequestId}
+  await noWrite(staffAccept,staffInput,staff.cookie,409,'attendance_plan_closed')
+  const audit=(await h.state()).staffActions.filter(a=>a.command===staffAccept&&a.after?.id===staffBooking.id)
+  assert.equal(audit.length,1)
+  assert.deepEqual(await h.cmd(staffAccept,exactStaffInput,staff.cookie),audit[0].after)
+  assert.deepEqual([audit[0].actorRole,audit[0].personId,audit[0].right,audit[0].channel,audit[0].before.status,audit[0].after.status],
+    ['front-desk',ana.id,'booking','phone','offered','booked'])
+  assert.equal(audit[0].actorId,(await h.state(staff.cookie)).actor.id)
+  assert.equal(await credits(ana),anaBefore-2)
+  const exit=await h.send('/api/strap/exit.json',undefined,h.owner)
+  assert.equal(exit.status,200)
+  const portable=new Map(exit.value.tables.st_records.map(row=>[row.id,JSON.parse(row.data)]))
+  assert.deepEqual(portable.get(message.id),message)
+  assert.equal(portable.get(queued.id).offerId,ready.id)
+  assert.equal(portable.get(message.attendancePlanId).bookingId,booked.id)
+  assert.deepEqual(portable.get(booked.id),booked)
+  assert.match(await page('/app/profile',ana),/Booked from this offer · Recovery desk choice/)
+  const remote=await h.cmd('location.save',{name:'Recovery west studio',timeZone:'America/Los_Angeles'})
+  await h.cmd('pack.locations.set',{id:staffBooking.packId,eligibleLocations:['studio',remote.id],reason:'Both studios available'})
+  const moveTarget=await publish('Recovery moved class',3,remote.id)
+  const moved=await h.cmd('booking.move',{id:staffBooking.id,classId:moveTarget.id},ana.cookie)
+  assert.equal(moved.id,staffBooking.id)
+  assert.match(await page('/app/profile',ana),/Booking moved · Recovery moved class.*P[DS]T.*Recovery west studio/)
+  const staffView=(await h.state(staff.cookie)).attendancePlans.offers.find(offer=>offer.id===staffOffer.id)
+  assert.equal(staffView.result,null)
+  await h.cmd('attendance.booking.grant',{...grant,enabled:false})
+  await noWrite(staffAccept,exactStaffInput,staff.cookie,403)
+  for(const booking of [booked,staffBooking])await h.cmd('booking.cancel',{id:booking.id},ana.cookie)
+  assert.match(await page('/app/profile',ana),/Booking cancelled · Recovery moved class/)
 }
 
 test('LEAD-007: approved in-app offers preserve waitlist priority, consent, capacity, frequency, incentive budget and audited staff acceptance',{timeout:process.env.STRAP_PROOF_DIR?240000:120000},()=>run(async h=>{
@@ -494,6 +900,124 @@ test('LEAD-003: real intro purchases receive approved welcome and preparation, a
   assert.equal((await h.state(coach.cookie)).nurture.messages.length,0)
   await h.cmd('lead.nurture.pause',{id:sequence.id})
 }))
+
+test('PLAN-001: an intro offer discloses the prorated charge and renews once only after personal acceptance',{timeout:120000},()=>leadsClock(()=>run(async h=>{
+  await h.confirmSetup(h.owner)
+  await h.cmd('studio.save',{location:'Brooklyn studio',timeZone:'America/New_York'})
+  const coach=await h.person('MonthlyCoach','instructor'),member=await h.person('MonthlyMember'),unaccepted=await h.person('MonthlyUnaccepted')
+  const intro=await h.cmd('intro.offer.save',{name:'Try Mat Yoga',days:1,credits:1,amountCents:2000,eligibility:'new',limit:'person',eligibleServices:['Mat Yoga']})
+  const sequence={introOfferId:intro.id,welcome:'Welcome to the studio.',guidance:'Bring your mat.',offerText:'Keep practicing with monthly access.',planName:'Monthly Mat Yoga',membershipType:'monthly',amountCents:18900}
+  await h.cmd('lead.nurture.save',sequence,coach.cookie,403)
+  await h.cmd('lead.nurture.save',sequence)
+  const sales=[]
+  for(const p of [member,unaccepted]) {
+    await h.cmd('preferences.save',{revision:0,requestId:'monthly-consent',marketingInApp:true,consentStatement:'Send me intro and membership offers in my account'},p.cookie)
+    await h.cmd('intro.identity.verify',{personId:p.id,householdChecked:true,reason:'Verified new client'})
+    const preview=await h.cmd('intro.preview',{offerId:intro.id,requestId:'monthly-intro'},p.cookie)
+    sales.push(await h.cmd('intro.purchase',{id:preview.id,key:preview.key,confirm:true},p.cookie))
+  }
+  const start=new Date(Date.now()+4000).toISOString(),end=new Date(Date.parse(start)+1000).toISOString()
+  const {classes:[entry]}=await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:'2032-03-08',classes:[{title:'Mat Yoga',room:'Mat room',start,end,capacity:2,instructorId:coach.id}]})).id})
+  for(const p of [member,unaccepted]) {
+    const booking=await h.cmd('booking.book',{classId:entry.id},p.cookie)
+    await h.cmd('attendance.checkin',{id:booking.id},coach.cookie)
+  }
+  await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(end)-Date.now()+25)))
+  const {offers}=await h.cmd('lead.nurture.review',{})
+  const offer=offers.find(o=>o.personId===member.id)
+  assert.equal(offers.length,2)
+  const {terms}=offer,firstDueAt='2032-04-01T04:00:00.000Z'
+  assert.equal(terms.startsAt,sales[0].expiresAt)
+  assert.equal(terms.firstDueAt,firstDueAt,'invoices run on the studio clock after the daylight-saving change')
+  const cycleStart=Date.parse('2032-03-01T05:00:00Z')
+  const expected=Math.round(18900*(Date.parse(firstDueAt)-Date.parse(sales[0].expiresAt))/(Date.parse(firstDueAt)-cycleStart))
+  assert.equal(terms.firstChargeCents,expected)
+  assert.ok(expected>0 && expected<18900)
+  const firstCharge=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(expected/100)
+  const page=await h.send('/app/offers',undefined,member.cookie)
+  assert.equal(page.status,200)
+  for(const label of [firstCharge,'$189.00','Prorated first charge on acceptance','Next invoice','Thu, Apr 1','Stop immediately in one step','Join monthly membership'])
+    assert.ok(page.text.includes(label),label)
+  assert.ok(page.text.includes('name="confirm" value="true" required'))
+  assert.ok((await h.send('/app/packs',undefined,member.cookie)).text.includes('Check Studio offers for your next membership'))
+  assert.ok(!(await h.send('/app/offers',undefined,unaccepted.cookie)).text.includes(offer.id))
+  const ownerPage=await h.send('/app/leads',undefined,h.owner)
+  assert.ok(ownerPage.text.includes('The member can accept these exact terms'))
+  assert.ok(!ownerPage.text.includes('Join monthly membership'))
+  if(process.env.STRAP_PROOF_DIR)await(await import('./leads-browser.mjs')).introMonthlyBrowser(h,{member,offer,firstCharge})
+
+  const sweep=async()=>{for(let i=0;i<2;i++)await (await h.mf.getWorker()).scheduled({cron:'* * * * *'})}
+  await h.cmd('lead.nurture.review',{})
+  await sweep()
+  const before=await h.state()
+  assert.deepEqual(before.charges.map(c=>c.amountCents),[2000,2000])
+  assert.deepEqual(before.recurring.terms,[])
+  assert.equal(before.staffActions.filter(a=>a.command==='lead.nurture.review'&&a.right==='membership-sale'&&a.after.id===offer.id).length,1)
+  const auditPage=await h.send('/app/people?person='+member.id,undefined,h.owner)
+  assert.equal(auditPage.status,200)
+  assert.ok(auditPage.text.includes('Offer monthly studio invoices'))
+  const purchase={id:offer.id,key:offer.key,confirm:true,requestId:'accept-monthly'}
+  await h.cmd('lead.nurture.purchase',purchase,h.owner,403)
+  await h.cmd('lead.nurture.purchase',purchase,coach.cookie,403)
+  await h.cmd('lead.nurture.purchase',purchase,unaccepted.cookie,404)
+  await h.cmd('lead.nurture.purchase',{...purchase,key:'changed'},member.cookie,409)
+  await h.cmd('lead.nurture.purchase',{...purchase,confirm:false},member.cookie,409)
+  assert.deepEqual((await h.state()).charges,before.charges)
+  const separate=await h.cmd('plan.recurring.prepare',{packId:sales[0].packId,intervalMonths:1,requestId:'separate-intro-renewal'})
+  const form=await h.mf.dispatchFetch(h.origin+'/app/action?name=lead.nurture.purchase&returnTo=%2Fapp%2Foffers',{
+    method:'POST',headers:{host:new URL(h.origin).host,origin:h.origin,cookie:member.cookie,'content-type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({...purchase,confirm:'true'}).toString(),redirect:'manual'
+  })
+  assert.equal(form.status,303)
+  assert.equal(form.headers.get('location'),'/app/offers')
+  await h.cmd('plan.recurring.accept',{id:separate.id,key:separate.key},member.cookie,409)
+  const pack=await h.cmd('lead.nurture.purchase',purchase,member.cookie)
+  assert.equal((await h.cmd('lead.nurture.purchase',{...purchase,requestId:'new-retry'},member.cookie)).id,pack.id)
+  assert.equal(pack.termStartAt,terms.startsAt)
+  assert.equal(pack.expiresAt,firstDueAt)
+  const {classes:[next]}=await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:'2032-03-15',classes:[
+    {title:'Mat Yoga',room:'Mat room',start:'2032-03-17T22:00:00Z',end:'2032-03-17T23:00:00Z',capacity:2,instructorId:coach.id}
+  ]})).id})
+  assert.equal((await h.cmd('booking.book',{classId:next.id},member.cookie)).packId,pack.id)
+  const agreement=(await h.state(member.cookie)).recurring.terms.find(t=>t.id===pack.recurringTermsId)
+  assert.equal(agreement.acknowledgement.text,terms.consent)
+  assert.equal(agreement.acknowledgement.firstChargeCents,expected)
+  assert.equal(agreement.acknowledgement.firstDueAt,firstDueAt)
+  const charges=async cookie=>(await h.state(cookie)).charges.filter(c=>c.recurringTermsId===agreement.id).map(c=>c.amountCents)
+  assert.deepEqual(await charges(member.cookie),[expected])
+  await sweep()
+  assert.deepEqual(await charges(member.cookie),[expected])
+
+  const clock=process.env.STRAP_RECOVERY_CLOCK
+  let offset=Number(await readFile(clock,'utf8'))
+  const jump=async target=>{
+    offset=Math.ceil((Date.parse(target)-(Date.now()-offset*1000))/1000)
+    await writeFile(clock+'.new',String(offset))
+    await rename(clock+'.new',clock)
+    await new Promise(resolve=>setTimeout(resolve,50))
+    await sweep()
+    for(const p of [member,unaccepted])p.cookie=await h.signIn(p.email)
+  }
+  await jump(firstDueAt)
+  let renewed=(await h.state(member.cookie)).recurring
+  assert.equal(renewed.invoices.length,1)
+  assert.equal(renewed.invoices[0].dueAt,firstDueAt)
+  assert.equal(renewed.invoices[0].amountCents,18900)
+  assert.equal(renewed.terms.find(t=>t.id===agreement.id).nextRenewalAt,'2032-05-01T04:00:00.000Z')
+  assert.deepEqual(await charges(member.cookie),[expected,18900])
+  const declined=await h.state(unaccepted.cookie)
+  assert.deepEqual(declined.charges.map(c=>c.amountCents),[2000])
+  assert.deepEqual(declined.recurring.invoices,[])
+  assert.equal(declined.nurture.offers[0].status,'suppressed')
+  const stopPage=await h.send(terms.stopPath.split('#')[0],undefined,member.cookie)
+  assert.ok(stopPage.text.includes('Stop future invoices now'))
+  await h.cmd('plan.recurring.stop',{id:agreement.id,requestId:'stop-monthly'},member.cookie)
+  await jump('2032-05-01T04:00:00.000Z')
+  renewed=(await h.state(member.cookie)).recurring
+  assert.equal(renewed.terms.find(t=>t.id===agreement.id).status,'stopped')
+  assert.equal(renewed.invoices.length,1)
+  assert.deepEqual(await charges(member.cookie),[expected,18900])
+}),{date:'2032-03-13T05:00:00Z',pattern:'PLAN-001: an intro offer'}))
 
 test('LEAD-005: approved former-member audiences renew native plans, phone referrals attribute once, rewards reconcile to later visits and opt-outs stay suppressed',{timeout:process.env.STRAP_PROOF_DIR?240000:120000},()=>run(async h=>{
   await h.confirmSetup(h.owner);await h.cmd('studio.save',{location:'Brooklyn studio',timeZone:'America/New_York'})

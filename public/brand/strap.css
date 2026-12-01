@@ -20,8 +20,8 @@
   cursor: pointer;
   transition: background-color .15s ease, border-color .15s ease, box-shadow .15s ease;
 }
-.btn { background: var(--strap-plum-button); color: var(--rer-accent-text); box-shadow: var(--strap-button-shadow); }
-.btn:hover { background: var(--strap-plum); border-color: var(--strap-plum); }
+.btn { background: var(--rer-accent); color: var(--rer-accent-text); box-shadow: var(--strap-button-shadow); }
+.btn:hover { background: var(--strap-button-hover, var(--strap-plum)); border-color: var(--strap-plum); }
 .btn-quiet { background: var(--rer-surface); border-color: var(--strap-control-line); color: var(--rer-text); box-shadow: var(--strap-quiet-shadow); }
 .btn-quiet:hover { border-color: var(--strap-quiet); background: var(--strap-wash); }
 .btn-quiet.danger { color: var(--strap-red); }
@@ -43,7 +43,7 @@
   color: var(--strap-sea-ink);
 }
 .spots > .pill:first-child { background: var(--strap-spots); }
-.spots > .pill.full, .pill.full { background: var(--strap-sea-ink); color: var(--rer-accent-text); }
+.spots > .pill.full, .pill.full { background: var(--strap-sea-ink); color: #fff; }
 .pill.quiet, .pill.wait { font-size: 13px; }
 .pill.quiet { background: var(--strap-wash); color: var(--strap-quiet); font-weight: 500; }
 .pill.wait { background: var(--strap-wash); color: var(--strap-quiet); font-weight: 500; padding-right: 6px; }
@@ -197,8 +197,8 @@ html.rer-themed main input:not([type=checkbox]):not([type=hidden]):focus-visible
 html.rer-themed main button:focus-visible, html.rer-themed main a:focus-visible { outline: 3px solid var(--rer-focus); outline-offset: 3px; }
 html.rer-themed main input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--strap-plum-button); }
 html.rer-themed main label:has(input[type=checkbox]) { font-weight: 400; font-size: 15px; }
-html.rer-themed main button, html.rer-themed main .action { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 0 22px; border: 1px solid var(--strap-plum-button); border-radius: var(--strap-radius-control); background: var(--strap-plum-button); color: var(--rer-accent-text); font: 600 16px/1.2 var(--rer-font-body); text-decoration: none; box-shadow: var(--strap-button-shadow); cursor: pointer; }
-html.rer-themed main button:hover, html.rer-themed main .action:hover { background: var(--strap-plum); border-color: var(--strap-plum); }
+html.rer-themed main button, html.rer-themed main .action { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 48px; padding: 0 22px; border: 1px solid var(--strap-plum-button); border-radius: var(--strap-radius-control); background: var(--rer-accent); color: var(--rer-accent-text); font: 600 16px/1.2 var(--rer-font-body); text-decoration: none; box-shadow: var(--strap-button-shadow); cursor: pointer; }
+html.rer-themed main button:hover, html.rer-themed main .action:hover { background: var(--strap-button-hover, var(--strap-plum)); border-color: var(--strap-plum); }
 html.rer-themed main button.secondary { background: var(--rer-surface); border-color: var(--strap-control-line); color: var(--rer-text); box-shadow: none; }
 html.rer-themed main a { color: var(--strap-plum-button); }
 html.rer-themed main .divider::before, html.rer-themed main .divider::after { border-color: var(--strap-line); }

@@ -1,12 +1,13 @@
-// @ts-ignore The pinned Base module is JavaScript without declarations.
-import { createPortability } from '@runeditrun/rer/modules/portability';
-// @ts-ignore The CLI and Worker share this JavaScript archive policy.
-import archivePolicy from '../archive-policy.mjs';
+import { Buffer } from 'node:buffer';
+import { readD1ImportOriginals } from '../../modules/import-kit/src/d1/index.ts';
+import { importContext } from '../movein';
+import { reportArtifactName, reportContainsMember } from '../movein/mindbody';
 import { requireMemberRecord } from './member-records';
 import { humanOwner, id, insist, integer, person, text } from './types';
 import { phoneDigits, savePhone } from './checkin';
 import { profileOf, recordProfileChange } from './profiles';
 import { staffChannel } from './staff-actions';
+import { unusedWorkbookIdentity } from '../movein';
 import type { Transaction } from './store';
 
 async function hash(value: string) {
@@ -56,15 +57,36 @@ export async function erasePerson(tx: Transaction, input: Record<string,unknown>
   const args = [previous.id,previous.email,previous.id,previous.id,previous.id];
   const row = await tx.db.prepare(`SELECT CASE WHEN (${unused}) THEN 1 ELSE 0 END AS ok`).bind(...args).first<{ok:number}>();
   insist(row?.ok === 1,'only_unused_uninvited_nonimported_people_can_be_erased',409);
+  const identityHash = await hash(previous.email!.toLowerCase());
+  const workbook = await unusedWorkbookIdentity(tx.db,tx.who,identityHash);
+  insist(workbook,'member_email_in_retained_workbook_use_verified_privacy_erasure',409);
+  // Skipped client data can exist only in the retained original.
+  const reportInventory = `SELECT o.job_id,o.sha256,j.principal_id FROM ik_originals o JOIN ik_jobs j ON j.id=o.job_id
+    WHERE o.kind='artifact' AND o.name=? ORDER BY o.job_id`;
+  const reports = (await tx.db.prepare(reportInventory).bind(reportArtifactName)
+    .all<{job_id:string;sha256:string;principal_id:string}>()).results;
+  const emails = new Set([previous.email!.toLowerCase()]);
+  const context = importContext(tx.db, tx.who);
+  for (const report of reports) {
+    insist(report.principal_id === tx.who.id,'use_verified_privacy_erasure_to_check_mindbody_originals',409);
+    const originals = await readD1ImportOriginals(report.job_id, context);
+    const original = originals.find(entry => entry.name === reportArtifactName && entry.sha256 === report.sha256);
+    insist(original?.original.status === 'retained' && !reportContainsMember(Buffer.from(original.original.base64, 'base64'), previous.id, emails),
+      'use_verified_privacy_erasure_to_check_mindbody_originals',409);
+  }
+  tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN
+    (SELECT json_group_array(json_array(job_id,sha256,principal_id)) FROM (${reportInventory}))=? THEN 1 ELSE 0 END`,
+    reportArtifactName,JSON.stringify(reports.map(report => [report.job_id,report.sha256,report.principal_id]))));
   tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN (${unused}) THEN 1 ELSE 0 END`,...args));
-  const portability = await createPortability({db:tx.db,policy:archivePolicy});
-  tx.sql.push(...await portability.redactionStatements(),...await portability.invalidateTransfersStatements());
+  tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN (${workbook.sql}) THEN 1 ELSE 0 END`,...workbook.params));
+  tx.erasure = { memberId: previous.id, identities: [previous.email!] };
   tx.sql.push(tx.statement("DELETE FROM st_records WHERE (kind='memberCheckin' AND id=?) OR (kind='memberProfile' AND id=?)",`member-checkin:${previous.id}`,`member-profile:${previous.id}`));
   // Each profile change keeps who acted, when, through which channel and which fields; its values go.
   tx.sql.push(tx.statement("UPDATE st_records SET data=json_set(json_remove(data,'$.before','$.after','$.result','$.requestBasis'),'$.erased',json('true')),version=? WHERE kind='profileChange' AND json_extract(data,'$.personId')=?",tx.state.version+1,previous.id));
   const erasedAt = Date.now();
   tx.sql.push(tx.statement('DELETE FROM st_widget_signup_requests WHERE person_id=? OR lower(email)=lower(?)',previous.id,previous.email));
-  tx.sql.push(tx.statement('INSERT INTO st_erasure_journal(identity_hash,erased_at) VALUES(?,?)',await hash(previous.email!.toLowerCase()),erasedAt));
+  tx.sql.push(tx.statement("DELETE FROM st_records WHERE kind='leadCapture' AND json_extract(data,'$.personId') IS NULL AND json_extract(data,'$.email')=lower(?)",previous.email));
+  tx.sql.push(tx.statement('INSERT INTO st_erasure_journal(identity_hash,erased_at) VALUES(?,?)',identityHash,erasedAt));
   tx.sql.push(tx.statement("UPDATE st_people SET name='Erased person',email=?,active=0,role='member',version=version+1,erased_at=? WHERE id=?",`erased-${previous.id}@invalid.local`,erasedAt,previous.id));
   return {id:previous.id,erased:true};
 }

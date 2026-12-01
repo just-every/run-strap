@@ -5,6 +5,7 @@ import { refuseSchedulingConflicts, schedulingConflicts, schedulingFields } from
 import { refuseLocationClosures } from './closures';
 import { locationById, ORIGINAL_LOCATION } from './locations';
 import { studioSettings } from './studio';
+import { profile } from '../profile';
 import type { State } from './types';
 
 // Adapted from Dial availability/windows.ts -> weekdayForDate in timezone.ts.
@@ -49,13 +50,20 @@ export function classFields(tx: Transaction, entry: Record<string,unknown>): Rec
   return {id:id(),title:text(entry.title,'title',160),service:text(entry.service || entry.title,'service',160),start:instant(entry.start,'start'),end:instant(entry.end,'end'),localDate:String(entry.start).slice(0,10),capacity:integer(entry.capacity,'capacity',1,1000),onlineCapacity:integer(entry.onlineCapacity ?? entry.capacity,'online_capacity',0,integer(entry.capacity,'capacity',1,1000)),instructorId:instructor.id,instructorName:instructor.name,instructorVersion:instructor.version,...placement(tx.state,entry),...schedulingFields(entry)};
 }
 
+export function classCategory(value: unknown) {
+  if (value === undefined || value === '') return {};
+  insist(typeof value === 'string' && profile.classCategory?.options.includes(value),'invalid_class_category');
+  return {category:value};
+}
+
 export function prepareClasses(tx: Transaction, input: Record<string, unknown>) {
   preparer(tx.who);
   const week = weekStart(input.week);
   insist(Array.isArray(input.classes) && input.classes.length > 0 && input.classes.length <= 100,'classes_required');
   const classes = input.classes.map((raw: unknown): RecordData => {
     insist(raw && typeof raw === 'object','invalid_class');
-    return classFields(tx,raw as Record<string,unknown>);
+    const entry = raw as Record<string,unknown>;
+    return {...classFields(tx,entry),...classCategory(entry.category)};
   });
   checkClasses(tx,classes,week);
   const draft = {id:id(),type:'classes',status:'draft',week,classes,createdAt:now(),createdBy:tx.who.id,createdByRole:tx.who.role};
