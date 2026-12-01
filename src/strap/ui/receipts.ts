@@ -4,7 +4,7 @@
 // and delivering a receipt by email or itemizing tax is BILL-009.
 import { packExpiration } from './pack-history';
 import { catalogTerms } from './product-catalog';
-import { money, whenLabel } from './format'
+import { money } from './format'
 import { packName } from './facts'
 import { addressText } from './locations'
 import { phoneText } from './profile'
@@ -52,9 +52,13 @@ export function deskCartLines(cart: any) {
 export function deskCartReceipt(s: any, cart: any) {
   const place = rows(s,'locations').find(l => l.id === cart.locationId)
   const customer = rows(s,'people').find(p => p.id === (cart.forPersonId ?? cart.personId))
-  return `<article class="receipt panel-body" data-desk-cart-receipt="${h(cart.id)}"><h3>${h(s.studio?.legalName ?? place?.name ?? 'Studio')}</h3>`
-    + (place ? `<p>${h(place.name)}${place.address ? ` · ${h(addressText(place.address))}` : ''}${place.phone ? ` · ${h(phoneText(place.phone))}` : ''}</p>` : '')
-    + `<p>${customer ? h(customer.name) + ' · ' : ''}${h(whenLabel(s,cart.createdAt,place?.timeZone))}</p>`
+  const title = s.studio?.legalName ?? place?.name ?? 'Studio'
+  const contact = [place?.name !== title ? place?.name : '', place?.address ? addressText(place.address) : '',
+    place?.phone ? phoneText(place.phone) : ''].filter(Boolean).join(' · ')
+  const soldAt = saleTime(cart.createdAt,place?.timeZone ?? s.studio?.timeZone ?? 'UTC')
+  return `<article class="receipt panel-body" data-desk-cart-receipt="${h(cart.id)}"><h3>${h(title)}</h3>`
+    + (contact ? `<p>${h(contact)}</p>` : '')
+    + `<p>${customer ? h(customer.name) + ' · ' : ''}<time datetime="${h(cart.createdAt)}">${h(soldAt)}</time></p>`
     + deskCartLines(cart)
     + (s.studio?.receiptDetails ? `<p>${h(s.studio.receiptDetails)}</p>` : '')
     + `<p>${cart.tender === 'cash' ? 'Cash received' : 'External payment received'} · <span style="overflow-wrap:anywhere">${h(cart.reference)}</span></p></article>`

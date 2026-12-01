@@ -4074,7 +4074,7 @@
       "executable": false
     },
     "src/strap/ui/receipts.ts": {
-      "sha256": "77211dd1336d3a558eb34519ef2e859ebe8bda56b4ceb5e6406408d91023c14a",
+      "sha256": "e67364473f255ce634ae7c06a69c14bc07a3150a08f10de3a1d5342ed6651a38",
       "executable": false
     },
     "src/strap/ui/recognition.ts": {
@@ -4426,7 +4426,7 @@
       "executable": false
     },
     "tests/desk.test.mjs": {
-      "sha256": "6574d2741d2aeae330ce1fd690297bb65b26e840ad1f29cb95522889346be2d6",
+      "sha256": "f66411d431aafedc9a94c3285324e571552de10124c9801f1401f7e96c9e5357",
       "executable": false
     },
     "tests/evidence-copy-browser.mjs": {

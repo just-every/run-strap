@@ -161,6 +161,7 @@ test('SALE-002: a mixed desk cart records one booking, payment receipt and stock
     const saved = await h.state(), inventory = await retail()
     const [cashReceipt] = inventory.cartReceipts
     assert.equal(inventory.cartReceipts.length,1)
+    assert.ok(receipt.text.includes(`<time datetime="${cashReceipt.createdAt}">`))
     assert.equal(saved.bookings.filter(b=>b.classId===flow.id).length,1)
     assert.equal(saved.payments.filter(p=>p.reference===fields.reference).length,1)
     assert.equal(saved.staffActions.filter(a=>a.command===checkout && a.after.id===cashReceipt.id).length,1)
