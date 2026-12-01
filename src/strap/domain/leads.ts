@@ -16,6 +16,7 @@ import { requireMemberRecord, memberRecordGrant } from './member-records';
 import { staffChannel } from './staff-actions';
 import { debtorOf } from './households';
 import { attendancePlanDraft } from './attendance-plan';
+import { placed } from './locations';
 
 export const leadStages = ['inquiry','intro-booked','first-visit','offer','membership','lost'] as const;
 const open = (stage: string) => stage !== 'membership' && stage !== 'lost';
@@ -369,14 +370,18 @@ function recoveryOfferDraft(tx: Transaction, task: RecordData) {
   const rule=tx.state.records.get('success-rule')?.data;
   insist(rule?.enabled,'success_review_paused',409);
   insist(task.permission.channel==='inApp' && !marketingPermission(tx.state,task.personId,'inApp'),'success_permission_required',409);
-  insist(recoveryEvidence(tx.state,true).some(e=>e.personId===task.personId && e.patternKey===task.patternKey
-    && e.lastBookingId===task.lastBookingId),'success_no_longer_justified',409);
+  const evidence=recoveryEvidence(tx.state,true).find(e=>e.personId===task.personId && e.patternKey===task.patternKey
+    && e.lastBookingId===task.lastBookingId);
+  insist(evidence,'success_no_longer_justified',409);
   const since=new Date(Date.parse(now())-30*86400000).toISOString();
   insist(list(tx.state,'attendancePlan').filter(o=>o.source==='recovery' && o.personId===task.personId
     && o.sentAt>since).length<rule.maxPer30Days,'success_frequency_cap',409);
   const draft=attendancePlanDraft(tx,{personId:task.personId});
   insist(draft.choices.length,'recovery_no_class_choices',409);
-  return draft;
+  const choices=draft.choices.map(choice=>({...choice,...placed(tx.state,record(tx.state,choice.classId,'class'))}));
+  const {visits,opportunities,excluded,ruleVersion}=successEvidence(tx.state,evidence,'inApp');
+  const reviewBasis=sha256(JSON.stringify([rule.version,ruleVersion,visits,opportunities,excluded]));
+  return {...draft,choices,reviewBasis};
 }
 
 export function prepareRecoveryOffer(tx: Transaction, input: Record<string,unknown>) {
@@ -396,11 +401,11 @@ export function sendRecoveryOffer(tx: Transaction, input: Record<string,unknown>
   humanOwner(tx.who);
   const task=record(tx.state,input.id,'successTask');
   const offer=record(tx.state,task.offerId,'attendancePlan');
-  insist(input.key===offer.reviewKey,'recovery_offer_preview_changed',409);
+  insist(offer.source==='recovery' && typeof offer.reviewKey==='string' && input.key===offer.reviewKey,'recovery_offer_preview_changed',409);
   const messageId='recovery-offer-message:'+offer.id;
   if(offer.sentAt) return record(tx.state,messageId,'memberMessage');
   const draft=recoveryOfferDraft(tx,task);
-  insist(offer.permissionRevision===preferencesOf(tx.state,task.personId).revision
+  insist(offer.reviewBasis===draft.reviewBasis && offer.permissionRevision===preferencesOf(tx.state,task.personId).revision
     && offer.availabilityVersion===draft.availabilityVersion && JSON.stringify(offer.choices)===JSON.stringify(draft.choices),
     'recovery_offer_preview_changed',409);
   const at=now(),message={id:messageId,personId:task.personId,text:offer.messageText,at,actorId:tx.who.id,

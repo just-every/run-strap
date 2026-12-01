@@ -3,12 +3,12 @@ import { when, whenLabel, zoneOf } from './format'
 
 export function attendanceChoices(s:any,offer:any,path:string,staff=false) {
   if(offer.status==='accepted') {
-    const chosen=offer.choices.find((c:any)=>c.classId===offer.classId)
-    if(!chosen)return ''
-    const cancelled=rows(s,'bookings').some(b=>b.id===offer.bookingId&&b.status==='cancelled')
-    return `<p>${cancelled?'Booking cancelled':'Booked from this offer'} · ${h(chosen.title)} · ${when(s,chosen.start)}</p>`
+    const result=offer.result
+    if(!result)return '<p>Booking details unavailable.</p>'
+    const label=result.status==='cancelled'?'Booking cancelled':result.moved?'Booking moved':'Booked from this offer'
+    return `<p>${label} · ${h(result.title)} · ${when(s,result.start,result.timeZone)}${result.location?` · ${h(result.location)}`:''}</p>`
   }
-  return offer.choices.map((c:any)=>`<p>${h(c.title)} · ${when(s,c.start)} to ${when(s,c.end)}${offer.source==='recovery'?' · '+h(rows(s,'locations').find(l=>l.id===c.locationId)?.name ?? 'Studio'):''}</p>`
+  return offer.choices.map((c:any)=>`<p>${h(c.title)} · ${when(s,c.start,c.timeZone)} to ${when(s,c.end,c.timeZone)}${offer.source==='recovery'?' · '+h(c.location ?? rows(s,'locations').find(l=>l.id===c.locationId)?.name ?? 'Studio'):''}</p>`
     + (c.feasible ? form(staff?'attendance.plan.accept.staff':'attendance.plan.accept',path,hidden('id',offer.id)+hidden('classId',c.classId)+(staff?hidden('requestId',crypto.randomUUID())+select('channel','Request channel',[['desk','At the desk'],['phone','Phone'],['inbox','Email or inbox']]):''),staff?'Book option for member':offer.source==='recovery'?'Book '+c.title:'Accept class option','quiet') : '<p>Unavailable now. Ask the studio for fresh options.</p>')).join('')
 }
 

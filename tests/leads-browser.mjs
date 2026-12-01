@@ -238,6 +238,28 @@ export async function successBrowser(h,{ana,proposal,queued}) {
   }}finally{await browser.close()}
 }
 
+export async function recoveryConversationBrowser(h,{ana,task,offer,takeSeat}) {
+  const browser=await chromium.launch(launchOptions)
+  try {
+    const owner=await offerContext(browser,h,h.owner,1440),review=await owner.newPage()
+    await review.goto(h.origin+'/app/leads#attendance-review')
+    const taskCard=review.locator(`[data-success-task="${task.id}"]`)
+    await taskCard.getByText(offer.messageText,{exact:true}).waitFor()
+    await taskCard.getByRole('button',{name:'Send recovery offer',exact:true}).click()
+    await taskCard.getByText('In-app recovery offer sent',{exact:false}).waitFor()
+    const member=await offerContext(browser,h,ana.cookie,390),profile=await member.newPage()
+    await profile.goto(h.origin+'/app/profile#conversation')
+    const conversation=profile.locator('#conversation')
+    const button=conversation.getByRole('button',{name:'Book Recovery second choice',exact:true})
+    assert.ok(await button.isVisible())
+    assert.equal(await profile.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+    await takeSeat()
+    await button.click()
+    await profile.getByText('No booking was made.',{exact:false}).waitFor()
+    await conversation.getByText('Unavailable now.',{exact:false}).waitFor()
+  } finally {await browser.close()}
+}
+
 export async function recoveryBookingBrowser(h,{ana,staff,staffOffer}) {
   const browser=await chromium.launch(launchOptions)
   try {

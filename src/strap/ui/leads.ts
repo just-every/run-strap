@@ -127,11 +127,11 @@ function successDetails(s:any,row:any) {
 }
 function recoveryOfferReview(s:any,task:any) {
   const offer=task.offer,back=path+'#attendance-review';
-  if(offer?.sentAt) return `<p>In-app recovery offer sent · ${when(s,offer.sentAt)}${offer.status==='accepted'?' · Class booked':''}</p>`;
+  if(offer?.sentAt) return `<p>In-app recovery offer sent · ${when(s,offer.sentAt)}</p>`;
   if(task.permission.channel!=='inApp') return '';
   const preview=form('lead.success.offer.prepare',back,hidden('id',task.id),offer?'Refresh offer preview':'Preview in-app recovery offer','quiet');
   if(!offer) return preview;
-  return `<section><h4>Review in-app recovery offer</h4><p>${h(offer.messageText)}</p><ul>${offer.choices.map((choice:any)=>`<li>${h(choice.title)} · ${when(s,choice.start)} to ${when(s,choice.end)} · ${h(s.locations.find((l:any)=>l.id===choice.locationId)?.name ?? 'Studio')}</li>`).join('')}</ul>
+  return `<section><h4>Review in-app recovery offer</h4><p>${h(offer.messageText)}</p><ul>${offer.choices.map((choice:any)=>`<li>${h(choice.title)} · ${when(s,choice.start,choice.timeZone)} to ${when(s,choice.end,choice.timeZone)} · ${h(choice.location ?? s.locations.find((l:any)=>l.id===choice.locationId)?.name ?? 'Studio')}</li>`).join('')}</ul>
     ${form('lead.success.offer.send',back,hidden('id',task.id)+hidden('key',offer.reviewKey),'Send recovery offer')}${preview}</section>`;
 }
 function successPanel(s:any) {

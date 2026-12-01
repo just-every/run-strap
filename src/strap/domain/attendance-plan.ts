@@ -4,6 +4,7 @@ import { acknowledged, book, bookingPack } from './bookings';
 import { windowOpen } from './booking-policy';
 import { seatCapacity } from './spots';
 import { intakeMissing } from './intake';
+import { placed } from './locations';
 import { humanOwner, id, insist, instant, list, now, person, preparer, record, text, type Actor, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 
@@ -77,13 +78,23 @@ export function attendancePlanSnapshot(state: State, who: Actor) {
   const visible=(r: RecordData)=>who.role==='owner'||who.role==='member'&&r.personId===who.personId
     ||who.role==='front-desk'&&preference(state,r.personId)?.locationIds.some((locationId: string)=>permitted(r.personId,locationId));
   const availability=list(state,'attendanceAvailability').filter(visible).map(r=>who.role==='front-desk'?{...r,locationIds:r.locationIds.filter((locationId: string)=>permitted(r.personId,locationId))}:r);
-  const offers=list(state,'attendancePlan').filter(offer=>offer.status!=='draft'&&visible(offer)).map(({reviewKey:_,permissionRevision:__,...offer})=>({...offer,
-    visits:who.role==='front-desk'?offer.visits.filter((bookingId: string)=>{const booking=state.records.get(bookingId)?.data;return booking&&permitted(offer.personId,state.records.get(booking.classId)?.data.locationId ?? 'studio');}):offer.visits,
-    choices:offer.choices.filter((choice: any)=>who.role!=='front-desk'||permitted(offer.personId,choice.locationId)).map((choice: RecordData)=>{
+  const offers=list(state,'attendancePlan').filter(offer=>offer.status!=='draft'&&visible(offer)).flatMap(({reviewKey:_,reviewBasis:__,permissionRevision:___,...offer})=>{
+    const staff=who.role==='front-desk';
+    const choices=offer.choices.filter((choice: RecordData)=>!staff||permitted(offer.personId,choice.locationId)).map((choice: RecordData)=>{
       const entry=state.records.get(choice.classId)?.data;
       return {...choice,feasible:!!entry && preference(state,offer.personId)?.version===offer.availabilityVersion
         && choiceUnchanged(choice,entry) && feasible(state,offer.personId,entry)};
-    })}));
+    });
+    const chosen=choices.find((choice: RecordData)=>choice.classId===offer.classId);
+    if(staff && (offer.status==='accepted' ? !chosen : !choices.length && offer.choices.length)) return [];
+    const booking=state.records.get(offer.bookingId)?.data;
+    const entry=booking && state.records.get(booking.classId)?.data;
+    const result=entry && (!staff || permitted(offer.personId,entry.locationId ?? 'studio')) ? {
+      status:booking.status,moved:booking.classId!==offer.classId,title:entry.title,start:entry.start,...placed(state,entry)
+    } : null;
+    return [{...offer,choices,result,
+      visits:staff?offer.visits.filter((bookingId: string)=>{const visit=state.records.get(bookingId)?.data;return visit&&permitted(offer.personId,state.records.get(visit.classId)?.data.locationId ?? 'studio');}):offer.visits}];
+  });
   return {availability,offers};
 }
 
