@@ -4,14 +4,14 @@ import { run } from './harness.mjs'
 
 const weekOf = at => {const d=new Date(at);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
 const publish = async(h,input)=>(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:weekOf(input.start),classes:[input]})).id})).classes[0]
-test('SCHED-004: qualified substitute approval transfers roster and pay with exact once-only notices and stale preview refusal', {timeout:process.env.STRAP_PROOF_DIR?600_000:120_000},()=>{
+test('SCHED-004: only the invited instructor can respond, and exact approval transfers roster, pay and notices once', {timeout:process.env.STRAP_PROOF_DIR?600_000:120_000},()=>{
   const mails=[]
   return run(async h=>{
     await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
     await h.cmd('studio.save',{location:'Brooklyn studio',timeZone:'America/New_York'})
     const original=await h.person('Original','instructor'),cover=await h.person('Cover','instructor'),busy=await h.person('Busy','instructor'),ana=await h.person('Ana'),ben=await h.person('Ben')
     for(const member of [ana,ben])await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:10,amountCents:18000,expiresAt:'2099-12-31T00:00:00Z'})).id})
-    const start=new Date(Date.now()+25_000).toISOString(),end=new Date(Date.parse(start)+2000).toISOString()
+    const start=new Date(Date.now()+35_000).toISOString(),end=new Date(Date.parse(start)+2000).toISOString()
     const rate=await h.cmd('pay.rule.save',{service:'Mat',effectiveAt:new Date(Date.now()+2000).toISOString(),mode:'flat-class',rateCents:4000,minimumCents:0,cancellation:{treatment:'full'},substitute:{mode:'flat-class',rateCents:6500,minimumCents:0}})
     const entry=await publish(h,{title:'Mat Flow',service:'Mat',room:'Main',start,end,capacity:3,instructorId:original.id})
     const conflicting=await publish(h,{title:'Busy Flow',service:'Mat',room:'Annex',start,end,capacity:3,instructorId:busy.id})
@@ -29,9 +29,13 @@ test('SCHED-004: qualified substitute approval transfers roster and pay with exa
     await denied('substitution.request',{...input,reason:'Different reason'},original.cookie,409,/request_changed/)
     assert.equal((await h.state()).classes.find(c=>c.id===entry.id).instructorId,original.id)
     assert.equal((await h.state(cover.cookie)).substitutions.requests.length,0)
-    for(const cookie of [ana.cookie,ben.cookie])assert.deepEqual((await h.state(cookie)).substitutions,{qualifications:[],requests:[],drafts:[],candidates:[]})
+    for(const cookie of [ana.cookie,ben.cookie])assert.deepEqual((await h.state(cookie)).substitutions,{qualifications:[],requests:[],drafts:[],candidates:[],invitations:[]})
     await denied('substitution.prepare',{requestId:request.id,instructorId:cover.id},h.owner,409,/qualification_required/)
+    const invite={requestId:request.id,instructorId:cover.id,invitationKey:'invite-cover'}
+    await denied('substitution.invite',invite,h.owner,409,/qualification_required/)
     for(const p of [cover,busy])await h.cmd('substitution.qualification.save',{instructorId:p.id,service:'Mat',qualified:true,requestId:'qualify-'+p.id})
+    await denied('substitution.invite',{...invite,instructorId:busy.id},h.owner,409,/Scheduling conflict/)
+    await denied('substitution.invite',invite,original.cookie)
     await denied('substitution.prepare',{requestId:request.id,instructorId:busy.id},h.owner,409,/Scheduling conflict/)
     const candidates=(await h.state()).substitutions.candidates
     assert.equal(candidates.find(c=>c.instructorId===busy.id).available,false)
@@ -51,10 +55,45 @@ test('SCHED-004: qualified substitute approval transfers roster and pay with exa
     await denied('substitution.approve',{id:draft.id,impact:draft.impact.key},h.owner,409,/facts_changed/)
     draft=await h.cmd('substitution.prepare',{requestId:request.id,instructorId:cover.id})
     await denied('substitution.approve',{id:draft.id,impact:'changed'},h.owner,409,/preview_changed/)
+    const first=await h.cmd('substitution.invite',invite)
+    assert.deepEqual(await h.cmd('substitution.invite',invite),first)
+    await denied('substitution.approve',{id:draft.id,impact:draft.impact.key},h.owner,409,/invitation_changed/)
+    const decline={id:first.id,response:'decline'}
+    for(const cookie of [original.cookie,busy.cookie,ana.cookie,h.owner])await denied('substitution.respond',decline,cookie,403,/invitee_required/)
+    for(const cookie of [original.cookie,busy.cookie,ana.cookie])assert.deepEqual((await h.state(cookie)).substitutions.invitations,[])
+    const offered=(await h.state(cover.cookie)).substitutions.invitations[0]
+    assert.equal(offered.offeredClass.id,entry.id)
+    assert.doesNotMatch(JSON.stringify(offered),/Teaching workshop/)
+    const declined=await h.cmd('substitution.respond',decline,cover.cookie)
+    assert.equal(declined.status,'declined')
+    assert.deepEqual(await h.cmd('substitution.respond',decline,cover.cookie),declined)
+    await denied('substitution.respond',{...decline,response:'accept'},cover.cookie,409,/response_changed/)
+    await denied('substitution.prepare',{requestId:request.id,instructorId:cover.id},h.owner,409,/acceptance_required/)
+    const invitation=await h.cmd('substitution.invite',{...invite,invitationKey:'invite-cover-again'})
+    const accept={id:invitation.id,response:'accept'}
+    await denied('substitution.prepare',{requestId:request.id,instructorId:cover.id},h.owner,409,/acceptance_required/)
+    const accepted=await h.cmd('substitution.respond',accept,cover.cookie)
+    assert.equal(accepted.status,'accepted')
+    assert.deepEqual(await h.cmd('substitution.respond',accept,cover.cookie),accepted)
+    assert.equal((await h.state()).classes.find(c=>c.id===entry.id).instructorId,original.id)
+    assert.equal((await h.state(cover.cookie)).bookings.some(b=>b.id===booking.id),false)
+    assert.equal(mails.length,0)
+
+    draft=await h.cmd('substitution.prepare',{requestId:request.id,instructorId:cover.id})
+    assert.equal(draft.invitationId,invitation.id)
+    const conflict=await h.cmd('scheduling.unavailable.save',{resourceKind:'instructor',resourceId:cover.id,start,end,reason:'New availability conflict'})
+    await denied('substitution.approve',{id:draft.id,impact:draft.impact.key},h.owner,409,/facts_changed/)
+    await denied('substitution.prepare',{requestId:request.id,instructorId:cover.id},h.owner,409,/Scheduling conflict/)
+    assert.equal((await h.state()).classes.find(c=>c.id===entry.id).instructorId,original.id)
+    assert.equal(mails.length,0)
+    await h.cmd('scheduling.unavailable.remove',{id:conflict.id})
+    draft=await h.cmd('substitution.prepare',{requestId:request.id,instructorId:cover.id})
     const before=await h.state(),approved=await h.cmd('substitution.approve',{id:draft.id,impact:draft.impact.key})
     assert.deepEqual(await h.cmd('substitution.approve',{id:draft.id,impact:draft.impact.key}),approved)
     const after=await h.state(),assigned=after.classes.find(c=>c.id===entry.id)
     assert.equal(assigned.instructorId,cover.id);assert.equal(assigned.substitution.originalInstructorId,original.id)
+    assert.equal(assigned.substitution.invitationId,invitation.id)
+    assert.equal(after.substitutions.invitations.find(i=>i.id===invitation.id).status,'approved')
     const profile=await h.send('/app/people?person='+ana.id,undefined,h.owner)
     assert.equal(profile.status,200,profile.text)
     assert.equal(assigned.substitution.id,draft.id);assert.equal(assigned.substitutionHistory.length,1)
@@ -71,6 +110,7 @@ test('SCHED-004: qualified substitute approval transfers roster and pay with exa
     await h.cmd('attendance.checkin',{id:booking.id},cover.cookie)
     await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(end)-Date.now()+50)))
     const report=await h.send('/api/strap/teaching-pay',undefined,cover.cookie)
+    assert.equal(report.value.rows.filter(r=>r.classId===entry.id).length,1)
     const earned=report.value.rows.find(r=>r.classId===entry.id)
     assert.equal(earned.totalCents,6500);assert.equal(earned.substitute,true);assert.equal(earned.ruleId,rate.id)
     assert.equal((await h.send('/api/strap/teaching-pay',undefined,original.cookie)).value.rows.some(r=>r.classId===entry.id),false)
@@ -81,6 +121,7 @@ test('SCHED-004: qualified substitute approval transfers roster and pay with exa
     assert.ok(records.some(r=>r.kind==='substitutionRequest'&&r.data.id===request.id))
     assert.ok(records.some(r=>r.kind==='substitutionDraft'&&r.data.id===draft.id&&r.data.status==='approved'))
     assert.ok(records.some(r=>r.kind==='substitutionQualification'&&r.data.instructorId===cover.id))
+    assert.ok(records.some(r=>r.kind==='substitutionInvitation'&&r.data.id===invitation.id&&r.data.response==='accept'&&r.data.status==='approved'))
     if(process.env.STRAP_PROOF_DIR)await(await import('./substitutions-browser.mjs')).substitutionsBrowser(h,{original,cover,member:ana,publish})
     assert.ok(conflicting.id)
   },{auth:{MAIL_PROVIDER:'resend',MAIL_API_KEY:'test-only-key'},outbound:async request=>{

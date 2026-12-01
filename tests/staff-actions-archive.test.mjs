@@ -66,6 +66,8 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const substitute=await h.person('Noor','instructor')
     await h.cmd('substitution.qualification.save',{instructorId:substitute.id,service:visit.service,qualified:true,requestId:'archive-qualification'})
     const cover=await h.cmd('substitution.request',{classId:visit.id,reason:'Coverage for a workshop',requestId:'archive-coverage'},coach.cookie)
+    const invitation=await h.cmd('substitution.invite',{requestId:cover.id,instructorId:substitute.id,invitationKey:'archive-invitation'})
+    await h.cmd('substitution.respond',{id:invitation.id,response:'accept'},substitute.cookie)
     const substitution=await h.cmd('substitution.prepare',{requestId:cover.id,instructorId:substitute.id})
     const approvedSubstitution=await h.cmd('substitution.approve',{id:substitution.id,impact:substitution.impact.key})
     const originalSubstitutions=(await h.state()).substitutions
@@ -113,7 +115,7 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const receiptCount=before.payments.length
     await h.cmd('fee.collect',{id:receipt.id,reference:'ARCHIVE-FEE-RECEIPT',reason:'Courtesy fee waiver',requestId:'archive-fee-collect'},owner)
     assert.equal((await h.state(owner)).payments.length,receiptCount,'ATT-002 replay after restore records no second receipt')
-    assert.deepEqual(before.substitutions,originalSubstitutions,'SCHED-004 qualifications, requests and exact approved preview survive native restore')
+    assert.deepEqual(before.substitutions,originalSubstitutions,'SCHED-004 qualifications, invitations, responses and the exact approved preview survive native restore')
     assert.deepEqual(before.classes.find(c=>c.id===visit.id),originalAssignment,'SCHED-004 roster assignment, pay provenance and history survive native restore')
     assert.deepEqual(before.pipeline.leads,originalPipeline.leads,'LEAD-002 linked lead, assignment, stage and next action survive native restore')
     assert.deepEqual(before.pipeline.events,originalPipeline.events,'LEAD-002 conversation and stage provenance survive native restore')
