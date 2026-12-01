@@ -30,6 +30,8 @@ import { profileSaveStatus } from './domain/profiles'
 import { historyExport, historyCsv } from './staff-history'
 import { retentionReport } from './retention-report'
 import { leadReport } from './lead-report'
+import { submitWebsiteInquiry } from './domain/leads'
+import { inquiryPage } from './ui/leads'
 import { renewalWorklist } from './domain/renewals'
 import { reconcileReminderFailures } from './domain/class-reminders'
 import { teachingPay } from './domain/teaching-pay'
@@ -167,7 +169,7 @@ async function execute(request: Request, env: Bindings, who: Actor, name: string
 
 async function guard(env: Bindings, who: Actor, path: string, name = '', input: Record<string, unknown> = {}) {
   if ((who.role === 'front-desk' || who.staffAccess && who.role === 'manager') && !['/app/widget','/app/revenue','/app/reports','/api/strap/reports/revenue','/api/strap/reports/revenue.csv','/api/strap/reports/revenue.xlsx','/api/strap/reports/attendance','/api/strap/reports/attendance.csv','/api/strap/reports/attendance.xlsx','/app/courses','/app/retail','/api/strap/retail','/app/referrals','/app','/app/intake','/app/people','/app/profile','/app/security','/api/strap/state','/api/strap/member-history','/api/strap/profile-save','/api/strap/preferences.json','/api/strap/mfa','/app/action','/api/strap/command'].includes(path)) fail('member_record_right_required',403);
-  if (who.role === 'front-desk' && name && !delegatedCommandRight(name) && !delegatedBillingRight(name) && !['waiver.launch','waiver.tablet.launch','attendance.availability.launch','attendance.plan.prepare','attendance.plan.accept.staff','appointment.client.accept','appointment.client.move.prepare','appointment.client.cancel.prepare','appointment.client.change.confirm','appointment.reservation.prepare','appointment.reservation.confirm','appointment.move.prepare','appointment.cancel.prepare','appointment.change.confirm','appointment.restore.prepare','lead.referral.record','intake.tablet.launch','intake.submit.staff','member.record.create','member.record.invite','profile.save.staff','preferences.save.staff','member.message.send.staff','session.signout'].includes(name) && !name.startsWith('mfa.') && !['retail.sell','retail.return','retail.gift.issue','retail.gift.adjust','retail.gift.refund'].includes(name)) fail('member_record_right_required',403);
+  if (who.role === 'front-desk' && name && !delegatedCommandRight(name) && !delegatedBillingRight(name) && !['waiver.launch','waiver.tablet.launch','attendance.availability.launch','attendance.plan.prepare','attendance.plan.accept.staff','appointment.client.accept','appointment.client.move.prepare','appointment.client.cancel.prepare','appointment.client.change.confirm','appointment.reservation.prepare','appointment.reservation.confirm','appointment.move.prepare','appointment.cancel.prepare','appointment.change.confirm','appointment.restore.prepare','lead.referral.record','lead.capture.desk','intake.tablet.launch','intake.submit.staff','member.record.create','member.record.invite','profile.save.staff','preferences.save.staff','member.message.send.staff','session.signout'].includes(name) && !name.startsWith('mfa.') && !['retail.sell','retail.return','retail.gift.issue','retail.gift.adjust','retail.gift.refund'].includes(name)) fail('member_record_right_required',403);
   if (who.role === 'finance' && !(who.staffAccess && delegatedBillingRight(name) === 'collection' && ['/api/strap/command','/app/action'].includes(path)) && !financeRoute(path) && !name.startsWith('mfa.') && name !== 'session.signout') fail('finance_reports_only', 403)
   if (who.role === 'manager' && !who.staffAccess && !managerRoute(path) && !['/app/time-clock','/api/strap/time-clock'].includes(path) && name !== 'clock.approve' && !name.startsWith('mfa.') && name !== 'session.signout') fail('manager_reports_only', 403)
   if (who.staffAccess && /^\/api\/strap\/reports\/.*\.(csv|xlsx)$/.test(path)) {const current=await load(env.DB,who);if(!hasStaffRight(current.state,current.who,'exports'))fail('staff_right_required',403);}
@@ -197,6 +199,35 @@ export async function strapScheduled(original: Bindings) {
 
 export async function strapResponse(request: Request, original: Bindings): Promise<Response | null> {
   const url = new URL(request.url), path = url.pathname
+  if (path === '/inquiry') {
+    const env = runtimeBindings(original)
+    try {
+      if (url.origin !== env.AUTH_ORIGIN || request.headers.has('host') && request.headers.get('host') !== url.host) fail('wrong_origin',403)
+      if (request.method === 'GET') return inquiryPage()
+      if (request.method !== 'POST') fail('method_not_allowed',405)
+      if (request.headers.get('origin') !== env.AUTH_ORIGIN || request.headers.get('sec-fetch-site') === 'cross-site') fail('Cross-site request refused',403)
+      if (request.headers.get('content-type')?.split(';')[0] !== 'application/x-www-form-urlencoded') fail('Unsupported inquiry form',415)
+      const body = request.body
+      if (!body) return inquiryPage(400)
+      const reader = body.getReader()
+      const decoder = new TextDecoder()
+      let raw = '', bytes = 0
+      for (;;) {
+        const {done,value} = await reader.read()
+        if (done) break
+        bytes += value.byteLength
+        if (bytes > 4096) { await reader.cancel(); fail('Request too large',413) }
+        raw += decoder.decode(value,{stream:true})
+      }
+      const fields = new URLSearchParams(raw + decoder.decode())
+      const allowed = fields.get('contactAllowed')
+      if (allowed !== 'true' && allowed !== 'false') fail('Choose a contact option',400)
+      await submitWebsiteInquiry(env.DB,{...Object.fromEntries(fields),contactAllowed:allowed === 'true'})
+      return inquiryPage(200,true)
+    } catch (error) {
+      return inquiryPage(Number((error as any).status) || 500)
+    }
+  }
   if(path==='/booking/join') {
     const env=runtimeBindings(original);
     try {
@@ -436,6 +467,8 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         }
         if (['agent.create','integration.create','integration.rotate','kiosk.pair'].includes(name)) return actionResultRedirect(env, who, back, { result })
         if (name === 'person.invite') return actionResultRedirect(env, who, back, { message: (result as { message: string }).message })
+        if (name === 'lead.capture.desk') return actionResultRedirect(env, who, back, { message: 'Desk inquiry recorded for owner review.' })
+        if (name === 'lead.capture.review') return actionResultRedirect(env, who, '/app/leads?lead='+encodeURIComponent((result as { id: string }).id)+'#lead', { message: 'Inquiry reviewed and linked to the member profile.' })
         if (name === 'payment.record') return actionResultRedirect(env, who, back, { message: `Payment ${(result as { reference: string }).reference} recorded.` })
         if (name === 'person.erase') return actionResultRedirect(env, who, back, { message: 'Personal data erased.' })
         if(name==='privacy.export' || name==='privacy.retained')return new Response(JSON.stringify(result,null,2)+'\n',{headers:{...headers,'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="strap-privacy.json"'}})

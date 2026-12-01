@@ -4,6 +4,166 @@ import { readFile, rename, writeFile } from 'node:fs/promises'
 import { run } from './harness.mjs'
 import { leadsClock } from './leads-clock.mjs'
 
+test('LEAD-001: website and desk inquiries review into one member profile with an intro purchase',{timeout:process.env.STRAP_PROOF_DIR?240000:120000},()=>run(async h=>{
+  await h.confirmSetup(h.owner)
+  const email='lead-capture@studio.example', interest='Beginner mat Pilates', name='Jamie Park'
+  const submitForm=(path,fields,cookie='',origin=h.origin)=>h.mf.dispatchFetch(h.origin+path,{method:'POST',redirect:'manual',
+    headers:{origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields).toString()})
+  const hiddenValue=(html,key)=>html.match(new RegExp(`name="${key}" value="([^"]+)"`))?.[1]
+  const publicPage=await h.send('/inquiry')
+  assert.equal(publicPage.status,200)
+  assert.match(publicPage.text,/Ask about studio classes/)
+  const website={name,email:'  LEAD-CAPTURE@STUDIO.EXAMPLE  ',classInterest:interest,contactAllowed:'true',requestId:hiddenValue(publicPage.text,'requestId')}
+  assert.ok(website.requestId)
+  assert.equal((await submitForm('/inquiry',website,'','https://other.example')).status,403)
+  assert.equal((await submitForm('/inquiry',{...website,contactAllowed:''})).status,400)
+  assert.equal((await submitForm('/inquiry',{...website,classInterest:'x'.repeat(4100)})).status,413)
+  const [submitted,duplicate]=await Promise.all([submitForm('/inquiry',website),submitForm('/inquiry',website)])
+  assert.equal(submitted.status,200)
+  assert.equal(duplicate.status,200)
+  const receipt=await submitted.text()
+  assert.match(receipt,/Inquiry received/)
+  assert.doesNotMatch(receipt,/Jamie|lead-capture@|Pilates/)
+  assert.equal(await (await submitForm('/inquiry',website)).text(),receipt)
+  assert.equal((await submitForm('/inquiry',{...website,classInterest:'Changed submission'})).status,409)
+  const desk={name,email,classInterest:'Reformer fundamentals',contactAllowed:false,requestId:'lead-capture-desk'}
+  const readOnly=await h.person('LeadDeskReadOnly')
+  await h.cmd('member.record.grant',{personId:readOnly.id,enabled:true,memberIds:[],canCreate:false})
+  readOnly.cookie=await h.signIn(readOnly.email);await h.enroll(readOnly.cookie)
+  assert.equal((await h.cmd('lead.capture.desk',desk,readOnly.cookie,403)).error,'member_record_create_right_required')
+  assert.doesNotMatch((await h.send('/app/people',undefined,readOnly.cookie)).text,/Record a desk inquiry/)
+  const staff=await h.person('LeadDesk'), grant={personId:staff.id,enabled:true,memberIds:[]}
+  await h.cmd('member.record.grant',{...grant,canCreate:true})
+  staff.cookie=await h.signIn(staff.email);await h.enroll(staff.cookie)
+  const deskPage=await h.send('/app/people',undefined,staff.cookie)
+  assert.equal(deskPage.status,200)
+  assert.match(deskPage.text,/Record a desk inquiry/)
+  assert.doesNotMatch(deskPage.text,/Jamie|lead-capture@|Pilates/)
+  const reviewPage=await h.send('/app/leads',undefined,h.owner)
+  assert.match(reviewPage.text,/Inquiries to review/)
+  assert.match(reviewPage.text,/Beginner mat Pilates/)
+  const staleIds=hiddenValue(reviewPage.text,'captureIds')
+  assert.ok(staleIds)
+  const deskAction='/app/action?name=lead.capture.desk&returnTo=%2Fapp%2Fpeople'
+  const deskSaved=await submitForm(deskAction,{...desk,contactAllowed:'false'},staff.cookie)
+  assert.equal(deskSaved.status,303)
+  const flash=deskSaved.headers.get('set-cookie').split(';')[0]
+  assert.match((await h.send(deskSaved.headers.get('location'),undefined,`${staff.cookie}; ${flash}`)).text,/Desk inquiry recorded for owner review/)
+  assert.deepEqual(await h.cmd('lead.capture.desk',desk,staff.cookie),{received:true})
+  const pending=await h.state()
+  assert.equal(pending.people.filter(p=>p.email===email).length,0)
+  assert.equal(pending.pipeline.leads.length,0)
+  assert.equal(pending.pipeline.pendingInquiries.length,1)
+  const [webSource,deskSource]=pending.pipeline.pendingInquiries[0]
+  assert.deepEqual([webSource.channel,deskSource.channel],['website','desk'])
+  assert.equal(deskSource.actorId,(await h.state(staff.cookie)).actor.id)
+  assert.doesNotMatch(JSON.stringify(await h.state(staff.cookie)),/lead-capture@|Reformer fundamentals/)
+  const review={id:webSource.id,captureIds:[webSource.id,deskSource.id].join(','),ownerId:pending.actor.id,
+    nextAction:'Review interest in a starter class',dueAt:'2099-01-01T13:00:00',requestId:'review-captured-inquiry'}
+  await h.cmd('lead.capture.review',review,staff.cookie,403)
+  await h.cmd('lead.capture.review',{...review,captureIds:staleIds,dueAt:review.dueAt+'Z'},h.owner,409)
+  const approved=await submitForm('/app/action?name=lead.capture.review&returnTo=%2Fapp%2Fleads',review,h.owner)
+  assert.equal(approved.status,303)
+  const lead=await h.cmd('lead.capture.review',{...review,dueAt:review.dueAt+'Z'})
+  assert.equal(approved.headers.get('location'),'/app/leads?lead='+encodeURIComponent(lead.id)+'#lead')
+  assert.equal(lead.source,'Website')
+  const {personId}=lead
+  assert.equal((await h.state()).people.filter(p=>p.email===email).length,1)
+  await h.cmd('member.record.grant',{...grant,enabled:false,canCreate:true})
+  await h.cmd('lead.capture.desk',desk,staff.cookie,401)
+  staff.cookie=await h.signIn(staff.email)
+  await h.cmd('lead.capture.desk',desk,staff.cookie,403)
+  assert.equal((await h.send('/app/leads',undefined,staff.cookie)).status,403)
+
+  await h.cmd('person.invite',{id:personId})
+  const memberCookie=await h.signIn(email)
+  assert.equal((await h.state(memberCookie)).memberPreferences.preference.marketing.email,'denied')
+  await h.cmd('intro.identity.verify',{personId,householdChecked:true,reason:'Owner reviewed intro eligibility'})
+  const intro=await h.cmd('intro.offer.save',{name:'Pilates first week',days:7,credits:2,amountCents:2500,eligibility:'new',limit:'person',eligibleServices:[interest]})
+  const preview=await h.cmd('intro.preview',{offerId:intro.id,requestId:'captured-lead-intro'},memberCookie)
+  const sale=await h.cmd('intro.purchase',{id:preview.id,key:preview.key,confirm:true},memberCookie)
+  const current=await h.state()
+  assert.deepEqual(current.pipeline.leads.map(l=>l.id),[lead.id])
+  assert.equal(current.pipeline.pendingInquiries.length,0)
+  const sources=current.pipeline.captureSources
+  assert.deepEqual(sources.map(s=>[s.personId,s.leadId,s.classInterest,s.contactPermission.allowed]),
+    [[personId,lead.id,interest,true],[personId,lead.id,desk.classInterest,false]])
+  assert.ok(sources.every(s=>s.at&&s.reviewedBy===pending.actor.id&&s.reviewedAt&&s.contactPermission.statement.includes('about this inquiry')))
+  assert.deepEqual(current.pipeline.introPurchases.map(p=>[p.leadId,p.personId,p.saleId]),[[lead.id,personId,sale.id]])
+  assert.equal(current.charges.filter(c=>c.introSaleId===sale.id).length,1)
+  const profile=await h.send('/api/strap/member-history?personId='+personId,undefined,h.owner)
+  assert.equal(profile.status,200)
+  assert.deepEqual(profile.value.timeline.filter(e=>e.kind==='leadCapture').map(e=>e.id).sort(),sources.map(s=>s.id).sort())
+  assert.equal(profile.value.timeline.find(e=>e.kind==='introSale').id,sale.id)
+  const profilePage=await h.send('/app/people?person='+personId,undefined,h.owner)
+  assert.match(profilePage.text,/Website inquiry · Beginner mat Pilates/)
+  assert.match(profilePage.text,/Front desk inquiry · Reformer fundamentals/)
+  assert.match(profilePage.text,/Intro purchase/)
+  const details=await h.send('/app/leads?lead='+encodeURIComponent(lead.id),undefined,h.owner)
+  assert.match(details.text,/Inquiry history/)
+  assert.match(details.text,/Pilates first week/)
+  assert.equal((await h.state(memberCookie)).pipeline,null)
+  const later={...website,name:'Jamie P.',requestId:'existing-person-inquiry'}
+  assert.equal((await submitForm('/inquiry',later)).status,200)
+  const [newSource]=(await h.state()).pipeline.pendingInquiries[0]
+  const linked=await h.cmd('lead.capture.review',{id:newSource.id,captureIds:newSource.id,profileId:personId,leadId:lead.id,requestId:'review-existing-member'})
+  assert.equal(linked.id,lead.id)
+  assert.equal(linked.personId,personId)
+  assert.equal(linked.nextAction,lead.nextAction)
+  assert.deepEqual((await h.state()).people.filter(p=>p.email===email).map(p=>p.name),[name])
+  const exit=await h.send('/api/strap/exit.json',undefined,h.owner)
+  assert.equal(exit.status,200)
+  assert.equal(exit.value.tables.st_records.filter(r=>r.kind==='leadCapture'&&JSON.parse(r.data).leadId===lead.id).length,3)
+  const erasure=await h.cmd('privacy.request',{personId,type:'erasure',channel:'desk',requestId:'erase-reviewed-inquiry'})
+  await h.cmd('privacy.verify',{id:erasure.id,method:'in-person-document',confirm:true})
+  const removal=await h.cmd('privacy.erase.prepare',{id:erasure.id,obligations:'retain',documents:'delete',reason:'Retain the intro balance',
+    retainUntil:'2099-12-31T00:00:00Z',retireAccess:true})
+  await h.cmd('privacy.erase.confirm',{id:removal.id,confirm:true})
+  assert.equal(await (await submitForm('/inquiry',website)).text(),receipt)
+  const afterErasure=await h.state()
+  assert.equal(afterErasure.pipeline.pendingInquiries.length,0)
+  assert.equal(afterErasure.pipeline.captureSources.length,0)
+  assert.equal(afterErasure.pipeline.leads.length,0)
+  assert.equal(afterErasure.charges.find(c=>c.introSaleId===sale.id).amountCents,2500)
+  if(process.env.STRAP_PROOF_DIR) {
+    const browserStaff=await h.person('BrowserDesk')
+    await h.cmd('member.record.grant',{...grant,personId:browserStaff.id,canCreate:true})
+    const deskCookie=await h.signIn(browserStaff.email)
+    await h.enroll(deskCookie)
+    const {inquiryCaptureBrowser}=await import('./leads-browser.mjs')
+    await inquiryCaptureBrowser(h,deskCookie)
+  }
+}))
+
+test('LEAD-001: review follows a confirmed member merge without duplicating the lead',{timeout:120000},()=>run(async h=>{
+  await h.confirmSetup(h.owner)
+  const original=await h.person('LeadOriginal'), current=await h.person('LeadCurrent')
+  const ownerId=(await h.state()).actor.id, nextAction='Follow up on evening classes', dueAt='2099-01-01T13:00:00Z'
+  const lead=await h.cmd('lead.create',{personId:original.id,ownerId,nextAction,dueAt,requestId:'original-merge-lead'})
+  await h.cmd('lead.capture.desk',{name:original.name,email:original.email,classInterest:'Evening classes',contactAllowed:false,requestId:'desk-merge-lead'})
+  const [source]=(await h.state()).pipeline.pendingInquiries[0]
+  const input={id:source.id,captureIds:source.id,profileId:original.id,leadId:lead.id,requestId:'review-merge-lead'}
+  const merge=await h.cmd('member.merge.prepare',{sourceId:original.id,targetId:current.id,reason:'Owner confirmed the two profiles belong to the same member'})
+  await h.cmd('member.merge.confirm',{id:merge.id,key:merge.key})
+  assert.equal((await h.cmd('lead.capture.review',input,h.owner,409)).error,'lead_inquiry_target_changed')
+  const review=await h.send('/app/leads',undefined,h.owner)
+  assert.match(review.text,/existing lead keeps its assignment, stage and next action/)
+  const linked=await h.cmd('lead.capture.review',{...input,profileId:current.id})
+  assert.equal(linked.id,lead.id)
+  assert.equal(linked.nextAction,nextAction)
+
+  await h.cmd('intro.identity.verify',{personId:current.id,householdChecked:true,reason:'Owner verified the current profile'})
+  const offer=await h.cmd('intro.offer.save',{name:'Evening intro',days:7,credits:1,amountCents:1900,eligibility:'new',limit:'person'})
+  const preview=await h.cmd('intro.preview',{offerId:offer.id,requestId:'merged-profile-intro'},current.cookie)
+  const purchase=await h.cmd('intro.purchase',{id:preview.id,key:preview.key,confirm:true},current.cookie)
+  const {pipeline}=await h.state()
+  assert.deepEqual(pipeline.leads.map(row=>row.id),[lead.id])
+  assert.equal(pipeline.captureSources[0].personId,current.id)
+  assert.deepEqual(pipeline.introPurchases.map(row=>[row.leadId,row.saleId]),[[lead.id,purchase.id]])
+  assert.match((await h.send('/app/leads?lead='+encodeURIComponent(lead.id),undefined,h.owner)).text,
+    new RegExp(`href="/app/people\\?person=${current.id}"`))
+}))
+
 test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, external membership outcome and retained stage history through HTTP',{timeout:process.env.STRAP_PROOF_DIR?300000:120000},()=>run(async h=>{
   await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
   await h.cmd('studio.save',{location:'Brooklyn Studio',timeZone:'America/New_York'})

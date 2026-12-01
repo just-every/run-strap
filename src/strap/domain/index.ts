@@ -54,6 +54,7 @@ import { collectFee, waiveFee, fees } from './fees';
 import { saveQualification, requestSubstitution, prepareSubstitution, approveSubstitution, substitutionSnapshot } from './substitutions';
 import { requestPlanChange, preparePlanChange, acceptPlanChange, applyDuePlanChanges, planChangeSnapshot } from './plan-changes';
 import { createLead, updateLead, appendLeadNote, leadSnapshot, saveSuccessRule, prepareSuccess, confirmSuccess, saveRecoveryRule, processRecovery, completeRecovery, prepareEmptyPlaces, approveEmptyPlaces, acceptEmptyPlace, settleEmptyPlace, emptyPlaceSnapshot, saveNurtureSequence, pauseNurtureSequence, reviewNurture, purchaseNurture, suppressNurture, nurtureSnapshot, recordReferral, prepareWinback, approveWinback, purchaseWinback, reviewReferralReward, suppressWinback, winbackSnapshot } from './leads';
+import { captureDeskInquiry, reviewInquiry } from './leads';
 import { saveMilestone, saveRecognitionPreference, processRecognition, completeRecognition, recognitionSnapshot } from './recognition';
 import { launchRecognition } from './recognition-launch';
 import { savePayRule, adjustTeachingPay, teachingPay } from './teaching-pay';
@@ -270,6 +271,8 @@ export const handlers = {
   'lead.winback.purchase':defineCommand(purchaseWinback,['owner','member'],{member:{staff:'lead.winback.purchase',right:'membership-sale'},staffRight:'membership-sale'}),
   'lead.winback.reward':defineCommand(reviewReferralReward,['owner'],{staffRight:'price'}),
   'lead.create':defineCommand(createLead,['owner']),
+  'lead.capture.desk':defineCommand(captureDeskInquiry,['owner','front-desk']),
+  'lead.capture.review':defineCommand(reviewInquiry,['owner']),
   'lead.update':defineCommand(updateLead,['owner']),
   'lead.note':defineCommand(appendLeadNote,['owner']),
   'recognition.milestone.save':defineCommand(saveMilestone,['owner']),
@@ -418,7 +421,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }
   if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : replay;
   const before = staff ? staffBefore(tx,name,input) : null, priorIds = new Set([...list(tx.state,'bookingAction'),...list(tx.state,'profileChange')].map(a => a.id));
-  const privatePreparation = name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
+  const privatePreparation = name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || name.startsWith('lead.capture.') || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
   // Private preparations and reviews must not execute unrelated due billing, notices or entitlements.
   if (!privatePreparation && !name.startsWith('appointment.')) {
     applyDueCancellations(tx); applyDueFreezes(tx); await deliverRenewalDisclosures(tx); if(!['plan.recurring.stop','plan.cancellation.stop','plan.cancellation.statutory'].includes(name)) await applyDueRecurringInvoices(tx); applyDuePlanChanges(tx);

@@ -242,6 +242,7 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
   if (name === 'lead.success.rule.save') {input.maxPer30Days=Number(input.maxPer30Days);input.version=Number(input.version);input.enabled=input.enabled === 'true';}
   if (name === 'lead.recovery.rule.save') { for(const key of ['minVisits','missedWeeks','lookbackWeeks'])input[key]=Number(input[key]);input.enabled=input.enabled === 'true'; }
   if (name.startsWith('lead.')) {
+    if (name==='lead.capture.desk' && ['true','false'].includes(String(input.contactAllowed))) input.contactAllowed=input.contactAllowed==='true';
     if ('version' in input) input.version=Number(input.version)
     if (input.dueAt) input.dueAt=String(input.dueAt)+'Z'
     for (const key of ['bookingId','externalMembershipReference','lostReason','note']) if (input[key]==='') delete input[key]
