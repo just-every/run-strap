@@ -73,8 +73,6 @@ test(
       assert.doesNotMatch(categoryPage.text, /<td[^>]*>SHIRT-S<\/td>/);
       const noMatch = await h.send(`/app/retail?category=apparel&barcode=${small.barcode}`, undefined, h.owner);
       assert.match(noMatch.text, /No matching stock/);
-      const exit = (await h.send("/api/strap/exit.json", undefined, h.owner)).value;
-      assert.equal(JSON.parse(exit.tables.st_records.find(row => row.id === large.id).data).category, "Apparel");
       const annex = await h.cmd("location.save", {
         name: "Annex",
         timeZone: "America/Los_Angeles",
@@ -247,6 +245,7 @@ test(
           kind: r.kind,
           data: JSON.parse(r.data),
         }));
+      assert.equal(records.find(row => row.data.id === large.id).data.category, "Apparel");
       for (const kind of [
         "sku",
         "supplier",

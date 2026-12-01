@@ -1,0 +1,43 @@
+diff --git a/public/fonts/fonts.css b/public/fonts/fonts.css
+index 9ae625b..36f9ca9 100644
+--- a/public/fonts/fonts.css
++++ b/public/fonts/fonts.css
+@@ -14,3 +14,3 @@
+   --strap-plum: #580934;
+-  --strap-plum-button: #6E1041;
++  --strap-plum-button: #5A263D;
+   --strap-plum-band: #3A0B25;
+diff --git a/public/rer-theme.css b/public/rer-theme.css
+index 9a11d8d..b76dce2 100644
+--- a/public/rer-theme.css
++++ b/public/rer-theme.css
+@@ -54,6 +54,6 @@
+   --rer-border: #8C93A0;
+-  --rer-focus: #6E1041;
+-  --rer-accent: #6E1041;
++  --rer-focus: #5A263D;
++  --rer-accent: #5A263D;
+   --rer-accent-text: #FFFFFF;
+-  --rer-link: #6E1041;
++  --rer-link: #5A263D;
+   --rer-radius: 14px;
+diff --git a/src/branding.json b/src/branding.json
+index 2504ae3..d472d3f 100644
+--- a/src/branding.json
++++ b/src/branding.json
+@@ -1,4 +1,4 @@
+ {
+-  "name": "Strap",
+-  "primaryColor": "#6E1041"
++  "name": "Harbour & Vine",
++  "primaryColor": "#5A263D"
+ }
+diff --git a/src/strap/ui/member.ts b/src/strap/ui/member.ts
+index c13d7da..636aaed 100644
+--- a/src/strap/ui/member.ts
++++ b/src/strap/ui/member.ts
+@@ -44,3 +44,3 @@ export function memberHome(s: any) {
+   const schedule = list.length ? `<div class="table-wrap">${weekTable(s, list, c => bookAction(s, c))}</div>` : emptyState('calendar', 'No classes open for booking', 'The studio has not published upcoming classes yet.')
+-  return `<div class="page"><div class="page-main"><div class="page-title"><h1>Classes</h1><p>A booking uses one credit; the waitlist holds none until you move up.</p></div>${(s.intake?.missing ?? []).some((m: any) => m.personId === s.actor.personId)?'<p class="notice"><a href="/app/intake">Complete the current intake forms</a> before your next relevant enrollment.</p>':''}${noticesPanel(s)}${!signed ? `<p class="notice">Acknowledge the studio’s waiver before you book.</p>` : ''}${attendancePlanControls(s,s.actor.personId,'/app#attendance-plan')}${panel('Book a class', schedule, { icon: 'calendar' })}${reservationsPanel(s,s.actor.personId,'/app#recurring-reservations')}${clientAppointmentsPanel(s,s.actor.personId,'/app#client-appointments')}</div><aside class="rail">${memberCheckin(s)}${creditPanel}${messagePreferencePanel(s)}${waiver}${serviceDocuments(s,s.actor.personId,'/app')}${rows(s,'acknowledgements').filter(a=>a.personId===s.actor.personId).map(a=>`<p><a href="/api/strap/waiver-evidence.json?id=${h(a.id)}">Download document evidence · ${h(a.signature?.documentVersion ?? a.waiverId)}</a> · <a href="/api/strap/waiver-evidence.html?id=${h(a.id)}">Download readable copy</a></p>`).join('')}${!waiver ? panel('Waiver', emptyLine('The studio has not published a waiver.'), { id: 'waiver' }) : ''}</aside></div>`
++  return `<div class="page"><div class="page-main"><div class="page-title"><h1>Wine tastings</h1><p>Reserve a seat for a guided flight in Fitzroy or Carlton. A confirmed seat uses one tasting credit.</p></div>${(s.intake?.missing ?? []).some((m: any) => m.personId === s.actor.personId)?'<p class="notice"><a href="/app/intake">Complete the current intake forms</a> before your next relevant enrollment.</p>':''}${noticesPanel(s)}${!signed ? `<p class="notice">Acknowledge the studio’s waiver before you book.</p>` : ''}${attendancePlanControls(s,s.actor.personId,'/app#attendance-plan')}${panel('Book a class', schedule, { icon: 'calendar' })}${reservationsPanel(s,s.actor.personId,'/app#recurring-reservations')}${clientAppointmentsPanel(s,s.actor.personId,'/app#client-appointments')}</div><aside class="rail">${memberCheckin(s)}${creditPanel}${messagePreferencePanel(s)}${waiver}${serviceDocuments(s,s.actor.personId,'/app')}${rows(s,'acknowledgements').filter(a=>a.personId===s.actor.personId).map(a=>`<p><a href="/api/strap/waiver-evidence.json?id=${h(a.id)}">Download document evidence · ${h(a.signature?.documentVersion ?? a.waiverId)}</a> · <a href="/api/strap/waiver-evidence.html?id=${h(a.id)}">Download readable copy</a></p>`).join('')}${!waiver ? panel('Waiver', emptyLine('The studio has not published a waiver.'), { id: 'waiver' }) : ''}</aside></div>`
+ }

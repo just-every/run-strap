@@ -45,6 +45,22 @@ erasing the member removes it and keeps only who changed what and when.
 Open **Sign-in and access** on a member's card (or **Edit** for an instructor) and set their status to **Inactive**.
 Their access ends on their next request, and their bookings and payment history stay on record.
 
+## Give a staff member limited access
+
+Create a separate active identity in **People**. Use **Member** for front desk, manager or finance, or **Instructor**
+for a teaching identity. Invite the person from their card. In **Security → Staff rights**, select their identity and
+role, then explicitly select the rights, affected members and locations. The form uses the same selection of members
+and locations for each checked right. Saving replaces the previous selection. Read back the saved scopes in this panel
+and keep the person's sign-in and second factor separate from yours.
+
+For a shop assistant who records sales at one location, select **front desk** and **sale**, check that location and
+the customers they serve, and leave the other rights unchecked. Ask them to sign in, enroll or verify a second factor,
+and open **Retail sales**. Confirm that the assigned location appears, sales at another location are refused, and
+refunds and the studio exit download are unavailable. Locally, use the separate browser profile and one-click sign-in
+procedure above. After a grant change, repeat your scope check with the person's ordinary sign-in. To end delegated
+access, use **Revoke staff access** in the same panel. To end the underlying account's access too, deactivate it in
+People.
+
 ## Erase personal data
 
 **Erase personal data** is the shortcut for an unused identity. For a used or imported member, open **Privacy requests** on their card. Only the owner, with a verified second factor and privacy authority, can complete these requests. A manager's member-record permission does not grant privacy authority.
@@ -61,7 +77,7 @@ Unsupported related work is refused before anything is erased. Pending or uncert
 
 ## Act for a member
 
-Open a member in People. Under **Check-in code and key tag**, read their existing code or issue the first one; reading keeps the tag working. Replacing a lost tag is a separate action with a required reason. Under **Member waiver link**, review the exact current waiver and request the member’s secure sign-in link. The member signs in and acknowledges for themselves; a request never confirms delivery or acknowledgment. Under **Member notices**, mark a notice read for the named member. Its content stays unchanged and the member sees that staff marked it read. Choose how the request arrived (desk, phone or inbox). Staff action history retains each action’s right and before/after effect. Until staff roles ship, these controls belong to the native owner.
+Open a member in People. Under **Check-in code and key tag**, read their existing code or issue the first one; reading keeps the tag working. Replacing a lost tag is a separate action with a required reason. Under **Member waiver link**, review the exact current waiver and request the member’s secure sign-in link. The member signs in and acknowledges for themselves; a request never confirms delivery or acknowledgment. Under **Member notices**, mark a notice read for the named member. Its content stays unchanged and the member sees that staff marked it read. Choose how the request arrived (desk, phone or inbox). Staff action history retains each action’s right and before/after effect. Staff access depends on the granted right and scope.
 
 After a restore, staff waiver links stay paused with member email. Review and reconnect member email in Studio before requesting a new link; an old launch record never resends itself. Members can still request their own ordinary sign-in link.
 

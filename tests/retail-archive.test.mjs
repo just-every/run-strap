@@ -216,6 +216,10 @@ test(
       const restoredDesk=await h.signIn(deskPerson.email);
       assert.equal((await h.send("/api/strap/retail",undefined,restoredDesk)).status,403);
       await h.enroll(restoredDesk);
+      const deskView = (await h.send("/api/strap/retail", undefined, restoredDesk)).value;
+      assert.deepEqual(deskView.locations.map(location => location.id), ["studio"]);
+      assert.equal(deskView.retailPermissions.refund, false);
+      assert.equal((await h.send("/api/strap/exit.json", undefined, restoredDesk)).status, 403);
       assert.deepEqual(await h.cmd("retail.sell", giftInput, restoredDesk), giftSale);
       const restoredManager=await h.signIn(manager.email);
       await h.enroll(restoredManager);

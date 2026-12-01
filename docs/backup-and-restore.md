@@ -1,7 +1,14 @@
 # Backup and restore
 
-Strap exports the whole studio to one archive file and restores it into a fresh copy. Keep archives private: they hold
-your members' details.
+Use a portable exit bundle to read or move your records and a native archive to recover your Strap installation.
+Keep both private. They hold your members' details.
+
+## Download your records
+
+Sign in as the owner and open **Import → Download exit bundle**. Complete any second-factor check when prompted.
+The single JSON file contains structured tables, CSV strings, document files and the manifest that describes them.
+See [Portable studio exit bundle](EXIT-EXPORT.md) for parsing, null values, preserved IDs and the list of exclusions.
+Use the native archive below when you want to run the data in another copy of Strap.
 
 ## Export
 
@@ -10,28 +17,36 @@ Install the launcher and configure its PATH using [Getting started](getting-star
 ```sh
 rer dev --stop
 rer export --output exports/strap.rer
+git rev-parse HEAD
 ```
 
 The archive holds the owner and every member and instructor, classes, packs, bookings, payments, approvals, waiver
-acknowledgements, members' check-in codes and phones, and the originals and journals of member imports. Sessions,
+acknowledgements, members' check-in codes and phones, staff grants, the location and booking settings, and the
+originals and journals of member imports. Record the exact commit alongside the archive. Commit the adapted source
+before exporting so you can reproduce it. Sessions,
 sign-in links, second factors (authenticator apps, passkeys and recovery codes), agent keys, integration keys with their subscriptions and request logs, paired kiosk devices, provider
 credentials and local mail are not included; you sign in again after a restore, create new agent and integration keys
 and pair your kiosks again.
 
 ## Restore
 
-Restore into a fresh clone of the same version of Strap, before running setup or entering any data:
+From the existing Git checkout, create a separate checkout at the recorded commit, including any business source
+changes. Substitute the actual commit and absolute archive path. Run import before setup or entering any data:
 
 ```sh
-rer install just-every/run-strap
-cd run-strap
+git worktree add --detach ../strap-restore YOUR_BACKUP_COMMIT
+cd ../strap-restore
 rer import --input /private/path/strap.rer --yes
 rer setup --owner-email original-owner@example.com
 rer dev
 ```
 
-Use the same owner email the archive was made with. Strap refuses a damaged archive, and it refuses to restore over a
-copy that already holds data.
+Use the same owner email the archive was made with. Use `rer setup --port 8899 --owner-email original-owner@example.com`
+if the original port is busy. Open the new private launch link and complete setup if prompted. Compare locations,
+booking rules, stock and a few stable record IDs from the old and new exit downloads. In **Security → Staff rights**,
+review saved scopes, then have a staff member sign in afresh, enroll a second factor and verify one permitted action and
+one expected refusal. The old sessions and factors are excluded by design. Complete each provider's connection review
+before turning on delivery or payments. A damaged archive or a destination that holds data is refused.
 
 ## After erasing someone
 

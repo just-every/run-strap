@@ -66,7 +66,7 @@ The first time you open Strap you see **Finish setup**. Check the owner name and
 | Classes | Published classes, repeating timetables, class-week drafts and the current waiver |
 | Packs and payments | Class packs and credits, member balances, payments and balance reminders |
 | People | Members and instructors, invitations and access |
-| Import | Bringing members across from a Mindbody CSV |
+| Import | Move in from a Mindbody CSV or download the portable studio exit bundle |
 | Agent access | Keys that let an assistant prepare drafts for you |
 | Studio | Location, time zone, legal studio identity, US address, receipt details and weekly business hours |
 
@@ -92,4 +92,4 @@ On a hosted installation, invitations and email sign-in use your configured mail
 
 Open **Studio** to save the legal studio name, US address and receipt details. An address needs its street, city, state or territory code and five-digit ZIP (optionally ZIP+4). Clear every address field to remove it. Receipt details are saved for future invoices and receipts; saving them issues no document or message.
 
-Weekly business hours use your studio time zone. Give each open day one opening and closing time on the same day; leave both blank for closed days. These hours describe the studio. Class availability and booking windows keep their separate rules. Multiple locations and US phone defaults are not available.
+Weekly business hours use each location's time zone. Give each open day one opening and closing time on the same day. Leave both blank for closed days. These hours describe the location. Class availability and booking windows follow their own rules. The first location is your studio in **Studio settings**. Add another under **Studio → Locations**, then select its name when preparing classes and receiving stock. The address and phone fields use US formats.

@@ -35,6 +35,7 @@ export function studioPage(s: any, notice: any = {}) {
     + automationSettings(s)
     + terminationReasonsPanel(s)
     + locationsPanel(s)
+    + panel('Data export and recovery', body('<p>Download the portable JSON and CSV records from Import. Use <code>rer export</code> and <code>rer import</code> to back up and recover this installation.</p><a class="btn-quiet" href="/app/import#exit-bundle">Open data export</a>'), { icon: 'report' })
     + appointmentPricesPanel(s)
     + successSettingsPanel(s)
     + classRemindersPanel(s)

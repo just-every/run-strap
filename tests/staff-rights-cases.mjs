@@ -34,6 +34,9 @@ export async function staffBookingRights(h) {
   const s=await rightsSeed(h),{desk,manager,finance,ana,ben,full,open,other,grant,refuse}=s;
   const base=['booking','member-record','check-in'];
   await grant(desk,'front-desk',base);await h.enroll(desk.cookie);
+  const accessPage = await h.send('/app/security', undefined, h.owner);
+  assert.equal(accessPage.status, 200);
+  assert.match(accessPage.text, /Members: (?:Ana, Ben|Ben, Ana)\. Locations: Brooklyn\./);
   const otherBooking=await h.cmd('booking.book',{classId:full.id},ben.cookie);
   const request={personId:ana.id,classId:full.id,pay:'auto',channel:'phone',requestId:randomUUID()};
   await refuse('booking.desk',{...request,override:'Member requested a capacity exception'},desk.cookie);

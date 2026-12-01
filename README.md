@@ -5,6 +5,7 @@
 Classes, class packs and member balances for a US yoga, Pilates or boutique fitness studio, priced in US dollars. You own the records and run the app in your Cloudflare account. Payments stay with your existing processor. MIT licensed. [First release](ACCEPTANCE.md); the [product contract](CONTRACT.md) is the full studio system it is growing into.
 
 The owner guides start at [Getting started](docs/getting-started.md); the run site serves them at `/docs`.
+For a business-specific copy, start with [Adapt and upgrade Strap](docs/SOURCES.md#adapt-and-upgrade-strap).
 
 ## Run
 
@@ -56,24 +57,26 @@ Deactivate a person in **People** to revoke studio access immediately. Revoke pr
 
 ## Back up and restore
 
-Stop the app, and keep exports private:
+For a readable export, sign in as the owner and open **Import → Download exit bundle**. For recovery, keep a native archive and the exact source revision of your installation. Keep both downloads private.
+
+Stop the app before creating a native archive:
 
 ```sh
 rer dev --stop
 rer export --output exports/strap.rer
 ```
 
-Restore into a fresh clone of the same revision before setup or entering data:
+Restore into a separate checkout of the installation's exact commit, including your adaptation. Run import before owner setup or starting the app. Replace the paths and revision with your own:
 
 ```sh
-rer install just-every/run-strap
-cd run-strap
+git worktree add --detach ../strap-restore YOUR_BACKUP_COMMIT
+cd ../strap-restore
 rer import --input /private/path/strap.rer --yes
 rer setup --owner-email original-owner@example.com
 rer dev
 ```
 
-The original owner/member identities, classes, packs, bookings, payments, approvals, waiver acknowledgements, import originals and journals travel. Sessions, sign-in links, agent keys, integration keys, provider credentials and the development outbox do not. Re-enter private configuration and sign in again. Setup uses the archived owner's email. Damaged archives and populated destinations are refused. After erasure, restore the current post-erasure archive. An older archive plus a later `--journal` may be refused with `erasure_epoch`; the journal is an erasure fence, not a guarantee that older data can be recovered. `--input` accepts an absolute archive path, but this launcher requires `--journal` to name a file inside the destination checkout, such as `exports/LATER.rer`. See [Backup and restore](docs/backup-and-restore.md) for that limited path. Offline older backups cannot discover later erasure; protect and retire old copies. `rer reset --yes` destroys local data and settings; export first if needed.
+Use the archived owner's email. Staff grants and studio records travel. After restore, everyone signs in again and re-enrolls any required second factor. Re-enter private configuration and review connections before turning them on. See [Backup and restore](docs/backup-and-restore.md) for exclusions, recovery checks and the rules for restoring after an erasure.
 
 ## Deploy
 
@@ -90,6 +93,8 @@ Stop local development before deploying: it owns the local state while it runs. 
 ## Develop
 
 Package mode pins `@runeditrun/rer@0.2.80`. The committed Base foundation was `c7cb0613120074c5ffca63f610533802afbda6bd`. [Source adaptation](docs/SOURCES.md), [operations](RUN-LOCALLY.md), [agent guide](AGENTS.md).
+
+Install Playwright's Chromium with `pnpm exec playwright install chromium` before running browser tests or the full verify plan.
 
 ```sh
 pnpm run test:strap
