@@ -3630,7 +3630,7 @@
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "4310ec885b8b5a5857c4d5c77ff902874840de4cc17871f59654de685af3df38",
+      "sha256": "ede938bee4e958d2428a48f4821735fe5a0540896509f65e97f0d801fd30e65f",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -3978,7 +3978,7 @@
       "executable": false
     },
     "src/strap/ui/inbox.ts": {
-      "sha256": "575572a55eedd745b65a6ae4e5a535d22f1e58b1f4f24e28b13722bcfc5dec39",
+      "sha256": "a8ee1ca8f1c81eb9b6ab6b906d142c1d92f56cf534ff8211cfab62a819268caf",
       "executable": false
     },
     "src/strap/ui/index.ts": {

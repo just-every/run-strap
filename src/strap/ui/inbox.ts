@@ -9,8 +9,9 @@ const threadPath = (personId: string) => `${path}?person=${encodeURIComponent(pe
 export function conversationTimeline(s: any, messages: RecordData[], memberName: string) {
   if (!messages.length) return emptyLine('No messages yet.')
   return `<div class="records">${messages.map(m => {
-    const author = m.actorRole === 'system' ? 'Studio automation'
-      : m.staffMade ? s.messageAuthors?.[m.actorId] || 'Studio staff' : memberName
+    const author = m.actorRole === 'member' ? memberName
+      : m.actorRole === 'system' ? 'Studio automation'
+      : m.channel === 'in-app-marketing' ? 'Studio campaign' : s.messageAuthors?.[m.actorId] || 'Studio staff'
     return `<article class="record">${avatar(author)}<div><h3>${h(author)}</h3><p><time datetime="${h(m.at)}">${when(s,m.at)}</time></p></div><div class="record-body"><p class="conversation-message">${h(m.text)}</p></div></article>`
   }).join('')}</div>`
 }

@@ -105,7 +105,7 @@ async function revenueState(env: Bindings, who: Actor) {
 }
 
 async function conversationAuthors(env: Bindings, messages: RecordData[]) {
-  const ids = new Set(messages.filter(m => m.staffMade && m.actorRole !== 'system').map(m => m.actorId))
+  const ids = new Set(messages.filter(m => m.staffMade && m.actorRole !== 'system' && m.channel !== 'in-app-marketing').map(m => m.actorId))
   if (!ids.size) return {}
   const { results } = await env.DB.prepare("SELECT id,display_name AS name FROM oa_operators WHERE email NOT LIKE 'erased-%@invalid.local'").all<{id:string;name:string}>()
   return Object.fromEntries(results.filter(a => ids.has(a.id)).map(a => [a.id,a.name]))
