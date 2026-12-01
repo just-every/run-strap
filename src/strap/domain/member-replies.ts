@@ -1,6 +1,6 @@
 import { countsCredits } from './entitlements';
 import { placed } from './locations';
-import { memberMessageForMember, sendMemberMessage } from './member-records';
+import { memberMessageForMember, memberMessageOrder, sendMemberMessage } from './member-records';
 import type { Transaction } from './store';
 import { humanOwner, id, insist, list, now, record, text, type RecordData, type State } from './types';
 
@@ -77,12 +77,12 @@ function openInquiries(state: State) {
 export function replyWork(state: State) {
   const at = now();
   return openInquiries(state).filter(m => m.inquiry.topic !== 'staff' && !m.inquiry.handoff && !draftIsCurrent(state, m, at))
-    .map(m => ({ id: m.id, topic: m.inquiry.topic }));
+    .sort(memberMessageOrder).map(m => ({ id: m.id, topic: m.inquiry.topic }));
 }
 
 export function replyReviewQueue(state: State) {
   const at = now();
-  return openInquiries(state).reverse().map(m => ({
+  return openInquiries(state).sort((a, b) => memberMessageOrder(b, a)).map(m => ({
     id: m.id, personId: m.personId, at: m.at, text: m.text, ...m.inquiry,
     stale: !!m.inquiry.draft && !draftIsCurrent(state, m, at),
   }));

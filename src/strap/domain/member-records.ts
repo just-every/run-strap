@@ -108,6 +108,14 @@ export function memberMessageForMember(message: RecordData) {
   };
 }
 
+export const memberMessageOrder = (a: RecordData, b: RecordData) =>
+  String(a.at ?? '').localeCompare(String(b.at ?? '')) || a.id.localeCompare(b.id);
+
+export function memberConversation(state: State, personId: string) {
+  return list(state, 'memberMessage').filter(m => m.personId === personId)
+    .sort(memberMessageOrder).map(memberMessageForMember);
+}
+
 export function sendMemberMessage(tx: Transaction,input: Record<string,unknown>, details: Record<string,unknown> = {}, validateNew?: () => void) {
   const memberId = tx.who.role === 'member' ? tx.who.personId : input.personId;
   if (tx.who.role === 'member') insist(input.personId === undefined || input.personId === memberId,'own_conversation_required',403);
