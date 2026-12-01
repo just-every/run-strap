@@ -29,7 +29,7 @@ export function workbook(sheets: Sheet[]): Uint8Array {
 }
 
 /** JSON-valued data cells match Strap's existing portable and cancellation CSVs. */
-export function csv(rows: Cell[][]): string {
+export function csv(rows: Cell[][], format: 'json' | 'plain' = 'json'): string {
   const quote = (value: string) => '"'+value.replace(/"/g,'""')+'"'
-  return rows.map((row,i)=>row.map(value=>quote(i === 0 ? String(value ?? '') : JSON.stringify(value ?? null))).join(',')).join('\r\n')+'\r\n'
+  return rows.map((row,i)=>row.map(value=>quote(i === 0 || format === 'plain' ? String(value ?? '') : JSON.stringify(value ?? null))).join(',')).join('\r\n')+'\r\n'
 }

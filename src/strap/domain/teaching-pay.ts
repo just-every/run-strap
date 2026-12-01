@@ -69,11 +69,12 @@ function classPay(state: State, entry: RecordData) {
  * Inclusive exact-instant start filters, UTC comparison; no local-date guessing.
  * Incomplete rows keep null amounts; a partial sum never masquerades as total.
  * Private sessions earn pay only with retained attended booking provenance. */
-export function teachingPay(state: State, instructorId?: string, from?: string, to?: string) {
+export function teachingPay(state: State, instructorId?: string, from?: string, to?: string, includesStart?: (start: string) => boolean) {
   const lower = from === undefined ? null : instant(from,'from'), upper = to === undefined ? null : instant(to,'to');
   insist(!lower || !upper || lower <= upper,'invalid_pay_date_range');
   const at = now();
   const rows = list(state,'class').filter(c => (!instructorId || c.instructorId === instructorId)
+    && (!includesStart || includesStart(c.start))
     && (c.appointmentReservationId ? c.status !== 'cancelled' && instant(c.end,'end') <= at && list(state,'booking').some(b=>b.classId === c.id && b.attendance === 'attended') : c.status === 'cancelled' || instant(c.end,'end') <= at)
     && (!lower || instant(c.start,'start') >= lower) && (!upper || instant(c.start,'start') <= upper))
     .sort((a,b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id)).map(entry => classPay(state,entry));

@@ -32,6 +32,7 @@ export function tabs(s: any): Tab[] {
     { href: '/app/reports', label: 'Attendance reports', glyph: 'report' },
     { href: '/app/time-clock', label: 'Time clock', glyph: 'today' },
     { href: '/app/teaching-pay', label: 'Teaching pay', glyph: 'report' },
+    { href: '/app/payroll', label: 'Payroll', glyph: 'report' },
     { href: '/app/substitutions', label: 'Instructor substitutions', glyph: 'users' },
     { href: '/app/import', label: 'Import', glyph: 'upload' },
     { href: '/app/agent', label: 'Agent access', glyph: 'sparkles' },

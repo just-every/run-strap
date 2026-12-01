@@ -1,8 +1,9 @@
 import { retentionReport, retentionCsv, retentionColumns } from './retention-report'
 import { renewalWorklist, renewalCsv, renewalColumns } from './domain/renewals'
 import { teachingPay } from './domain/teaching-pay'
+import { payrollReport } from './domain/payroll'
 import { studioSettings } from './domain/studio'
-import { humanOwner, type Actor, type State } from './domain/types'
+import { humanOwner, insist, type Actor, type State } from './domain/types'
 import { attendanceReport } from './attendance-report'
 import { revenueReport } from './revenue-report'
 import { cancellationTable } from './cancellations'
@@ -37,6 +38,15 @@ function downloadResponse(name: string, format: string, sheets: Sheet[], csvCont
   const literalSheets = sheets.map(sheet => ({...sheet,rows:sheet.rows.map(row => row.map(value => value !== null && typeof value === 'object' ? JSON.stringify(value) : value))}))
   return format === 'csv' ? new Response(csvContent ?? csv(sheets[0].rows),{headers:{...headers,'content-type':'text/csv; charset=utf-8'}})
     : new Response(workbook(literalSheets) as BodyInit,{headers:{...headers,'content-type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}})
+}
+
+export function payrollDownload(report: ReturnType<typeof payrollReport>, expectedFingerprint: string | null) {
+  insist(report.approval,'payroll_period_approval_required',409)
+  insist(expectedFingerprint === null || expectedFingerprint === report.fingerprint,'payroll_preview_changed',409)
+  // Importable scalars only. Worker names and free-text shift details stay on the preview.
+  const rows = table(['workerId','classification','teachingCompensationCents','approvedClockMinutes','periodFrom','periodThrough','timeZone','currency'],
+    report.rows.map(row => ({...row,periodFrom:report.from,periodThrough:report.to,timeZone:report.timeZone,currency:report.currency})))
+  return downloadResponse(`payroll-${report.from}-${report.to}`,'csv',[{name:'Payroll',rows}],csv(rows,'plain'))
 }
 
 /** Current native projections only; each export retains the report's own filters and authority. */

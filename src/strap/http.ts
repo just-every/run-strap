@@ -33,9 +33,11 @@ import { leadReport } from './lead-report'
 import { renewalWorklist } from './domain/renewals'
 import { reconcileReminderFailures } from './domain/class-reminders'
 import { teachingPay } from './domain/teaching-pay'
+import { payrollReport, payrollWorkers } from './domain/payroll'
+import { DomainError } from './domain/types'
 import { load, loadSystem, Transaction } from './domain/store'
 import { operatorAuth, runtimeBindings, type Bindings } from '../auth.server'
-import { reportDownload, nativeReportDownload } from './report-exports'
+import { reportDownload, nativeReportDownload, payrollDownload } from './report-exports'
 import { revenueReport, recurringRevenueSources } from './revenue-report'
 import { financeReport, financeDownload } from './finance-report'
 import { attendanceReport } from './attendance-report'
@@ -63,7 +65,7 @@ const downloadName = (name: string) => name.normalize('NFKD').replace(/[\u0300-\
 
 const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers })
-const pages = new Set(['/app/payouts','/app/widget','/app/courses','/app/time-clock', '/app/retail', '/app/referrals', '/app/offers', '/app/intake', '/app/tuition', '/app/households', '/app/household', '/app/makeups', '/app', '/app/classes', '/app/people', '/app/packs', '/app/import', '/app/agent', '/app/studio', '/app/reports', '/app/revenue', '/app/renewals', '/app/retention', '/app/teaching-pay', '/app/recognition', '/app/leads', '/app/substitutions', '/app/profile', '/app/integrations', '/app/security'])
+const pages = new Set(['/app/payroll','/app/payouts','/app/widget','/app/courses','/app/time-clock', '/app/retail', '/app/referrals', '/app/offers', '/app/intake', '/app/tuition', '/app/households', '/app/household', '/app/makeups', '/app', '/app/classes', '/app/people', '/app/packs', '/app/import', '/app/agent', '/app/studio', '/app/reports', '/app/revenue', '/app/renewals', '/app/retention', '/app/teaching-pay', '/app/recognition', '/app/leads', '/app/substitutions', '/app/profile', '/app/integrations', '/app/security'])
 const preparations = ['plan.cancellation.prepare','lead.success.prepare','attendance.plan.prepare','recommendation.prepare', 'classes.prepare', 'pack.prepare', 'reminder.prepare', 'booking.change.prepare', 'series.prepare', 'series.change.prepare']
 
 /** The owner's list of people who can sign in, with their factor counts, for resets and finance grants. */
@@ -104,6 +106,20 @@ async function revenueState(env: Bindings, who: Actor) {
 
 async function appState(env: Bindings, who: Actor, target: string) {
   const url = new URL(target,env.AUTH_ORIGIN)
+  if (url.pathname === '/app/payroll') {
+    const loaded = await load(env.DB,who)
+    const workers = payrollWorkers(loaded.state,loaded.who)
+    const from = url.searchParams.get('from'), to = url.searchParams.get('to')
+    let payroll = null, payrollError = null
+    if (from !== null || to !== null) {
+      try { payroll = payrollReport(loaded.state,loaded.who,{from,to},workers) }
+      catch (error) {
+        if (!(error instanceof DomainError) || error.status !== 400) throw error
+        payrollError = error.message
+      }
+    }
+    return {...await state(env,who),payroll,payrollError,payrollWorkers:[...workers.values()]}
+  }
   if(url.pathname==='/app/payouts')return {...await state(env,who),payoutReconciliation:await payoutReport(env,who)}
   if (url.pathname === '/app/revenue') {
     const current = await revenueState(env,who)
@@ -236,6 +252,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
   if (!path.startsWith('/api/strap/') && path !== '/app' && !path.startsWith('/app/')) return null
   const env = runtimeBindings(original), isAgent = path.startsWith('/api/strap/agent/')
   let who: Actor | undefined
+  const signInTarget = path === '/app/widget' || path === '/app/payroll' ? path + url.search : path
   // Back to the page (and its view, such as one person or one class) the form came from.
   const returnTo = url.searchParams.get('returnTo') ?? ''
   const back = /^\/app[\w/-]*(?:\?[\w=&%+.-]*)?(?:#[\w-]+)?$/.test(returnTo) && pages.has(returnTo.split(/[?#]/)[0]) ? returnTo : '/app'
@@ -290,6 +307,11 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         const loaded=await load(env.DB,who)
         if(path.endsWith('.csv')) return new Response('approvalId,shiftId,employeeId,locationId,job,startAt,endAt,breakMinutes,minutes,approvedBy\n'+approvedHours(loaded.state).map(r=>[r.id,r.shiftId,r.employeeId,r.locationId,r.job,r.startAt,r.endAt,r.breakMinutes,r.minutes,r.approvedBy].map(v=>'"'+JSON.stringify(v).replace(/"/g,'""')+'"').join(',')).join('\n')+'\n',{headers:{...headers,'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="approved-hours.csv"'}})
         return json(timeSnapshot(loaded.state,who))
+      }
+      if (path === '/api/strap/payroll' || path === '/api/strap/payroll.csv') {
+        const loaded = await load(env.DB,who)
+        const report = payrollReport(loaded.state,loaded.who,{from:url.searchParams.get('from'),to:url.searchParams.get('to')})
+        return path.endsWith('.csv') ? payrollDownload(report,url.searchParams.get('fingerprint')) : json(report)
       }
       if(path==='/app/retail') {
         if(!['owner','front-desk','manager'].includes(who.role)) fail('owner_required',403)
@@ -479,11 +501,11 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       return held || message === 'step_up_required' ? new Response(page.body, { status: 403, headers: { ...Object.fromEntries(page.headers), 'x-strap-refusal': message } }) : page
     }
     if (pages.has(path) && held && who) {
-      const target = `/app/security?returnTo=${encodeURIComponent(path === '/app/widget' ? path + url.search : path)}&hold=${message}`
+      const target = `/app/security?returnTo=${encodeURIComponent(signInTarget)}&hold=${message}`
       const page = await renderApp(await appState(env, who, target), target)
       return new Response(page.body, { status: 403, headers: { ...Object.fromEntries(page.headers), 'x-strap-refusal': message } })
     }
-    if (pages.has(path) && status === 401) return new Response(null, { status: 303, headers: { ...headers, location: '/signin?returnTo=' + encodeURIComponent(path === '/app/widget' ? path + url.search : path) } })
+    if (pages.has(path) && status === 401) return new Response(null, { status: 303, headers: { ...headers, location: '/signin?returnTo=' + encodeURIComponent(signInTarget) } })
     if (pages.has(path) && status === 403 && request.headers.get('accept')?.toLowerCase().includes('text/html')) return unavailablePage('/app', 'denied')
     if (pages.has(path) && status >= 500) return unavailablePage(path + url.search)
     return json({ error: message }, status)

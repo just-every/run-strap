@@ -17,6 +17,10 @@ const messages: Record<string,string> = {
   conflict_refresh_and_retry: 'Another booking changed your available place or credit. Refresh Classes to see the current result before trying again.',
   balances_changed: 'The balance or member details changed after this reminder was prepared. Prepare a new reminder and review it before approval.',
   erased_identity: 'This person’s information was erased. Their identity cannot be added or imported again.',
+  invalid_pay_date_range: 'The through date must be on or after the start date.',
+  payroll_preview_changed: 'The pay period changed. Review the current preview before approving or downloading it.',
+  payroll_preview_incomplete: 'Set each worker’s classification and resolve missing teaching pay before approval.',
+  payroll_worker_not_found: 'This worker is no longer available. Reload Payroll and choose a worker.',
 }
 export function errorText(message: string) {
   return messages[message] ?? message.replaceAll('_',' ')

@@ -330,5 +330,6 @@ export function approvedHours(s: State): RecordData[] {
     .map((r) => ({
       ...record(s, r.approvalId, "clockApproval"),
       employee: r.employee,
+      personId: r.personId ?? null,
     }));
 }
