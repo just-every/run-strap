@@ -1,4 +1,6 @@
 import { localDate, mondayOf } from '../zone';
+import { windowOpen } from './booking-policy';
+import { acknowledged, bookingPack } from './bookings';
 import { checkAllocations, classFields } from './classes';
 import { approveDraft } from './drafts';
 import { mailBasis, seriesBasis } from './series-model';
@@ -9,7 +11,7 @@ import { studioSettings } from './studio';
 import { qualifiedForService } from './substitutions';
 import { humanOwner, id, insist, list, now, preparer, record, text, type RecordData, type State } from './types';
 import type { Transaction } from './store';
-import { mailNotConfigured, type NoticeContext } from './notices';
+import { mailNotConfigured, messageBody, putNotice, titleOf, whenText, type NoticeContext } from './notices';
 
 /** Facts, not a forecast: each count retains the public source identities. */
 export function demandEvidence(state: State, classIds?: string[]) {
@@ -41,6 +43,26 @@ function availableInstructors(state: State, entry: RecordData, excluded: string[
   }));
 }
 
+function additionalClassImpact(state: State, entry: RecordData, sources: string[]) {
+  const waiting = new Set(list(state,'booking').filter(b => b.status === 'waitlisted' && sources.includes(b.classId)).map(b => b.personId));
+  const members = seatCapacity(state,entry).onlineOpen > 0 ? state.people.filter(p => {
+    if (!waiting.has(p.id) || p.role !== 'member' || !p.active || p.erasedAt || !acknowledged(state,p.id,entry)) return false;
+    const pack = bookingPack(state,p.id,entry);
+    return !!pack && windowOpen(state,entry,pack);
+  }) : [];
+  const title = titleOf(entry), subject = `Extra class added: ${title}`;
+  const place = entry.location ?? studioSettings(state)?.location ?? 'Studio';
+  const body = messageBody(state,`${title} was added on ${whenText(state,entry.start,entry.timeZone)} at ${place}${entry.room ? `, ${entry.room}` : ''} with ${entry.instructorName}. Book in Strap while spots are available. Your existing waitlist positions stay the same.`,[]);
+  const waitlistNotices = members.map(p => ({personId:p.id,subject,body})).sort((a,b) => a.personId.localeCompare(b.personId));
+  return {classes:[],bookings:0,members:members.length,notices:waitlistNotices.length,emails:0,creditsChanged:0,moneyMoved:0,waitlistNotices};
+}
+
+function additionalPreviewChanged(state: State, draft: RecordData) {
+  if (draft.recommendation.action !== 'additional') return false;
+  const sources = draft.recommendation.evidence.map((c: {classId: string}) => c.classId);
+  return JSON.stringify(draft.impact.waitlistNotices) !== JSON.stringify(additionalClassImpact(state,draft.classes[0],sources).waitlistNotices);
+}
+
 /** The connected agent supplies the proposal; Strap freezes its cited facts and
  * evaluates it with the same capacity, credit, resource and notification rules. */
 export async function prepareRecommendation(tx: Transaction, input: Record<string,unknown>, context: NoticeContext = {}) {
@@ -66,12 +88,12 @@ export async function prepareRecommendation(tx: Transaction, input: Record<strin
   const evidence = demandEvidence(tx.state,sources);
   insist(evidence.some(c => c.service === after.service),'matching_service_source_required');
   checkAllocations(tx,[after],before ? [before.id] : []);
-  const impact = before ? {...changeImpact(tx.state,[before],[after]),key:id()} : {classes:[],bookings:0,members:0,notices:0,emails:0,creditsChanged:0,moneyMoved:0,key:id()};
+  const impact = {...(before ? changeImpact(tx.state,[before],[after]) : additionalClassImpact(tx.state,after,sources)),key:id()};
   for (const c of impact.classes) for (const b of c.bookings) b.body += ` Reason: ${reason}.`;
   const recommendation = {action,reason,evidence,availability:demandAvailability(tx.state),
     instructors:availableInstructors(tx.state,after,before ? [before.id] : []),
-    notification:impact.bookings ? 'in-app-and-email' : 'no-affected-reservations',
-    email:context.mailConfigured ? 'configured; provider outcome recorded after approval' : mailNotConfigured};
+    notification:impact.bookings ? 'in-app-and-email' : !before && impact.notices ? 'in-app-waitlist' : 'no-affected-reservations',
+    email:!before ? 'In-app only' : context.mailConfigured ? 'configured; provider outcome recorded after approval' : mailNotConfigured};
   const draft = {id:id(),type:'classes',status:'draft',week:after.week,classes:[after],before,impact,recommendation,
     demandBasis:await demandBasis(tx.state),mailBasis:mailBasis(context),createdAt:now(),createdBy:tx.who.id,createdByRole:tx.who.role};
   tx.put('draft',draft); return draft;
@@ -83,7 +105,7 @@ export async function approveRecommendation(tx: Transaction, input: Record<strin
   insist(draft.recommendation,'recommendation_required');
   insist(input.impact === draft.impact.key && input.notification === draft.recommendation.notification,'recommendation_preview_changed',409);
   if (draft.status === 'approved') return {id:draft.id,status:'approved',classes:draft.classes};
-  insist(draft.demandBasis === await demandBasis(tx.state) && draft.mailBasis === mailBasis(context),'recommendation_facts_changed',409);
+  insist(draft.demandBasis === await demandBasis(tx.state) && draft.mailBasis === mailBasis(context) && !additionalPreviewChanged(tx.state,draft),'recommendation_facts_changed',409);
   checkAllocations(tx,draft.classes,draft.before ? [draft.before.id] : []);
   if (draft.before) changeImpact(tx.state,[draft.before],draft.classes);
   approveDraft(tx,draft);
@@ -94,9 +116,12 @@ export async function approveRecommendation(tx: Transaction, input: Record<strin
       ...(draft.recommendation.action === 'coverage' ? {substitution:provenance,substitutionHistory:[...(entry.substitutionHistory ?? []),provenance]} : {})});
   }
   if (draft.before) applyChangeNotices(tx,draft,context);
+  for (const notice of draft.impact.waitlistNotices ?? []) {
+    putNotice(tx,{...notice,id:`notice:additional:${draft.id}:${notice.personId}`,classId:draft.classes[0].id,seriesChangeId:draft.id,kind:'additional-class'},true);
+  }
   return {id:draft.id,status:'approved',classes:draft.classes};
 }
 
 export async function recommendationStale(state: State, draft: RecordData) {
-  return !!draft.recommendation && draft.status === 'draft' && draft.demandBasis !== await demandBasis(state);
+  return !!draft.recommendation && draft.status === 'draft' && (draft.demandBasis !== await demandBasis(state) || additionalPreviewChanged(state,draft));
 }
