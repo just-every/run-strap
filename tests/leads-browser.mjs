@@ -237,3 +237,22 @@ export async function successBrowser(h,{ana,proposal,queued}) {
     await context.close()
   }}finally{await browser.close()}
 }
+
+export async function recoveryBookingBrowser(h,{ana,staff,staffOffer}) {
+  const browser=await chromium.launch(launchOptions)
+  try {
+    const context=await offerContext(browser,h,staff.cookie,390),page=await context.newPage()
+    await page.goto(h.origin+'/app/people?person='+encodeURIComponent(ana.id))
+    await page.locator('#attendance-plan summary').click()
+    const offer=page.locator(`[data-attendance-offer="${staffOffer.id}"]`)
+    assert.ok(await offer.getByText(staffOffer.messageText,{exact:true}).isVisible())
+    const accept=offer.locator('form[action*="name=attendance.plan.accept.staff"]')
+    const requestId=await accept.locator('[name=requestId]').inputValue()
+    await accept.getByLabel('Request channel').selectOption('phone')
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+    await accept.getByRole('button',{name:'Book option for member',exact:true}).click()
+    await page.locator('#attendance-plan summary').click()
+    await offer.getByText('Booked from this offer',{exact:false}).waitFor()
+    return requestId
+  } finally {await browser.close()}
+}
