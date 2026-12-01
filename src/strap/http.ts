@@ -411,6 +411,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       if (path === '/app/action') {
         const name = url.searchParams.get('name') ?? ''
         await guard(env, who, path, name)
+        if (name === 'import.preview' && who.role !== 'owner') fail('owner_required', 403)
         const current = await state(env, who)
         const memberFileUpload = name === 'import.preview' && /^multipart\/form-data\b/i.test(request.headers.get('content-type') ?? '')
         if (memberFileUpload && who.role !== 'owner') fail('owner_required', 403)
@@ -444,7 +445,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         const personalBillingLaunch=name.startsWith('billing.')&&name.endsWith('.launch')
         const freezeLaunch=['freeze.accept.launch','freeze.end.accept.launch'].includes(name)
         if (!personalBillingLaunch && !freezeLaunch && !['billing.setup.start','billing.checkout.start','waiver.tablet.launch','intake.tablet.launch', 'import.preview', 'import.journal', 'booking.bulk.cancel', 'recognition.launch', 'mfa.totp.start', 'mfa.totp.confirm', 'mfa.recovery.renew', 'mfa.reset', 'mfa.remove', 'mfa.step-up'].includes(name)) return new Response(null, { status: 303, headers: { ...headers, location: back } })
-        return renderApp(await appState(env, who, back), back, { message: personalBillingLaunch || ['import.preview','import.journal'].includes(name) ? undefined : 'Saved.', result: name === 'import.preview' ? { ...(result as object), csv: input.csv, csvBase64: input.csvBase64, formatKey: input.format, workbook: input.workbook } : result })
+        return renderApp(await appState(env, who, back), back, { message: personalBillingLaunch || ['import.preview','import.journal'].includes(name) ? undefined : 'Saved.', result: name === 'import.preview' ? { ...(result as object), csv: input.csv, csvBase64: input.csvBase64, formatKey: input.format, workbook: input.workbook, report: input.report } : result })
       }
       if (path === '/api/strap/command' || path === '/api/strap/agent/command') {
         const body = await inputBody(request)

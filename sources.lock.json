@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "15c4100c0e68b697aea8945062ad30d6c1df2a588831334603740eefb5fd5ccc",
+      "sha256": "f8a5b9555e0cf1589ea9efc4786085d4792227f5348aa558401b5cdcb57aa49c",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "e7469505c868e6df8efd20afd5a64634a865c62b59059c59bd3431efe8e6fcd2",
+      "sha256": "87c151cb46a823811265f3b336286bc30e1648fab80b952601990f83995aed36",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "5912275159cbb3d6000425e4dec392d2b5bd9125c470e3088afd0c343bef3af2",
+      "sha256": "3d767c16e88ee07d7b4304092f613eeda114034cd0ed53d4ca34703699573a60",
       "executable": false
     },
     "docs/classes.md": {
@@ -386,7 +386,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "457e3e8ec32148a56c7578d541a55594a09de18e470a3416b9e9e84f758268fe",
+      "sha256": "48119f3da67777a62a072303538872c516ee27257e9abd30bab870c4af4d4672",
       "executable": false
     },
     "docs/INTEGRATIONS.md": {
@@ -398,11 +398,11 @@
       "executable": false
     },
     "docs/MOVE-IN-INTEGRATION.md": {
-      "sha256": "0b2f874b7d25596f5b6809c934d138bbe75d53bfb49f148a3a2502ff44c839ea",
+      "sha256": "b905306a70f859ae5e922c6ede9c7df2d92d6cc876fe3e0b3fc9bac347be14c2",
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "634d8cb4a1750de04acacd4ea24cd65a0848714f52fd99f30227ae06b5fe7c38",
+      "sha256": "83efae2206e4b145769f3b41673e47031f990f1d26be256659cca7e439d1a0db",
       "executable": false
     },
     "docs/packs-and-payments.md": {
@@ -422,11 +422,11 @@
       "executable": false
     },
     "docs/site.json": {
-      "sha256": "bf6214acf35a1cf93fd6b42e8fec12dfda8185a6c51be8a857edeaeae1ec8459",
+      "sha256": "ce25d19245ae28edebb715f7cc112667d8fdf02ac326e22f138b6e12e1b02033",
       "executable": false
     },
     "docs/SOURCES.md": {
-      "sha256": "565eb5e1cb93d8031573d87a635842b926d843f4577b9b5c5006070a1e99acb8",
+      "sha256": "885f8f0fef6006ba5ab40fdb6d923348fe69ac303829f897f874d248246381d3",
       "executable": false
     },
     "docs/TAX.md": {
@@ -650,7 +650,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "a875d5d721872cc04fb4251031e10e2e1bea2632a0e3d34e94892cedcf2c5db8",
+      "sha256": "9a111a9fb1d2fdbbb3e9e3348d22ae15d945ac5cb65175b4adea230312253608",
       "executable": false
     },
     "packaging.json": {
@@ -658,7 +658,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "b6dcdf5cb430c976c0501d2cc7042c846a089e3608131cb2560a93122764fe8d",
+      "sha256": "be8e3f10bc1225ffaba35e206fd2f17b6d25197242b87350ffc598b55ea4b8aa",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -910,7 +910,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "4b3ee826952c9c1993ad37b26a4d621f71f6b3a5e102a5253a468413093dbb65",
+      "sha256": "ab29c62f2f9de3756eff98dba49598d866af0b903d5f5e547a14148a9e32eee8",
       "executable": false
     },
     "RELEASE.json": {
@@ -3458,7 +3458,7 @@
       "executable": false
     },
     "src/strap/domain/people.ts": {
-      "sha256": "d004d0ed9ae77b62c5b6e578017bddde128b31e1fa17027c852cf8268fc5a588",
+      "sha256": "59f24148533bf810dc05d3108b597a1f25679df5e4c094b06b40e466afe943f1",
       "executable": false
     },
     "src/strap/domain/phone.ts": {
@@ -3630,7 +3630,7 @@
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "4d461f89de62dfc0f6740d8e575500791324ab049f9eb29710169ca6bd446b45",
+      "sha256": "11e3938cdfe1f3f038187fa20f9bf9c7437d44ac6b5558a2aa9e45486de0ca71",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -3670,7 +3670,7 @@
       "executable": false
     },
     "src/strap/movein/csv.ts": {
-      "sha256": "a2db4d3b0dd503b1af88c7373664bb846f6c243bef08c8bc21f730c2da9da898",
+      "sha256": "da91cab5724d97618e4edcbd99e70e0d093f315ae184e85690b78ea04350901e",
       "executable": false
     },
     "src/strap/movein/errors.ts": {
@@ -3678,7 +3678,11 @@
       "executable": false
     },
     "src/strap/movein/index.ts": {
-      "sha256": "3688150ff1e3d3b674b81dfc2a04abdafac2e0eaf29b3b0cf9e5f2cf79850850",
+      "sha256": "408bc25e923b7f4819af5efeeff2e43acaf73a23644b3da47db69a4912ad57e8",
+      "executable": false
+    },
+    "src/strap/movein/mindbody.ts": {
+      "sha256": "4d531db86c8d09a8e5f232594a3cec0f2083c1d7f0af598f79e075ff6188e0b5",
       "executable": false
     },
     "src/strap/movein/snapshots.ts": {
@@ -3690,7 +3694,7 @@
       "executable": false
     },
     "src/strap/movein/upload.ts": {
-      "sha256": "fc4c5c418d0087743517434c1bd53c3303844c4404b4c4c4b2efc8af3179637b",
+      "sha256": "9bc08c3aa30154eaf76a2832a814523de2b9f405c1735c846ad0bb188ceae49c",
       "executable": false
     },
     "src/strap/movein/vagaro-workbook.ts": {
@@ -3734,7 +3738,7 @@
       "executable": false
     },
     "src/strap/privacy-import-custody.ts": {
-      "sha256": "d9b9c2a4dd2bbd9bae1c198f2f58c8d4a3bf92234ce8562784b16000979366bc",
+      "sha256": "b8465d109bf4a95f42a2356473eba0e8882280a9474bf77341e40e092d96b3f2",
       "executable": false
     },
     "src/strap/privacy-related.ts": {
@@ -3778,7 +3782,7 @@
       "executable": false
     },
     "src/strap/security/gate.ts": {
-      "sha256": "060e47d9c6db4454fc01c01b42a9b3fb582e49f70fd8d2445f17990f0eb94bcb",
+      "sha256": "455464eb19f19f563dc95e56a6dd1d3a6f382f6e5a6bbc6f41f4fb44cde3c7ff",
       "executable": false
     },
     "src/strap/security/manager.ts": {
@@ -3954,7 +3958,7 @@
       "executable": false
     },
     "src/strap/ui/errors.ts": {
-      "sha256": "e515b06a4ef56a15f2a9e8a31179a8b67270373e2e941cac92266ef82f251d54",
+      "sha256": "60848d1452a3c9ee5ea50e39ddd1b41f2090a6ab2f1b462cf5a9464cf517a73e",
       "executable": false
     },
     "src/strap/ui/facts.ts": {
@@ -3990,7 +3994,7 @@
       "executable": false
     },
     "src/strap/ui/import-journal.ts": {
-      "sha256": "1b875fc34aa355deb053196a333ad044cb59c36ed8c00feab23ce1555bad6dea",
+      "sha256": "45397c931f4aafa579bd6b8c4b9ffefa365e554dfa884e829bf45542b887fe79",
       "executable": false
     },
     "src/strap/ui/import-wellnessliving.ts": {
@@ -3998,7 +4002,7 @@
       "executable": false
     },
     "src/strap/ui/import.ts": {
-      "sha256": "ca6a5071e3aa3c265f1c2590628b8d46f63d609aaa7b9607f0489c309d7355ee",
+      "sha256": "5b806ecdb904f462d3d74b0e2d0e522df46d5d0cf5435a4bee5af93ec9cd6109",
       "executable": false
     },
     "src/strap/ui/index.ts": {
@@ -4258,7 +4262,7 @@
       "executable": false
     },
     "tests/archive.test.mjs": {
-      "sha256": "6b44be249cf43fcdf352844310f987328fc642e7f6b063124b0680420f13f098",
+      "sha256": "3feda8512232885a894a25d00e0c9893ca033a4081707e43ca0a419415f699ac",
       "executable": false
     },
     "tests/attendance-browser.mjs": {
@@ -4499,6 +4503,10 @@
     },
     "tests/fixtures/members.csv": {
       "sha256": "ebd51c09bd49fc90281d989b80c3d44ed5f4b4e13e3924260e47b257145c296f",
+      "executable": false
+    },
+    "tests/fixtures/mindbody-sales-list.xls": {
+      "sha256": "bcd0b890fc2809b21c7250dc12acc710cab07c63d90bfc1123ba09df0d3b57fa",
       "executable": false
     },
     "tests/fixtures/vagaro-customer-list.xlsx": {
@@ -4766,7 +4774,7 @@
       "executable": false
     },
     "tests/security.test.mjs": {
-      "sha256": "55f74eff7c663ac7ea79cd881e818ba91ac48950b5349b7c85a59fd917331b56",
+      "sha256": "679d05ce07b41bdc9f86fad866cfd9a10f3bbc3bf830a21d842cbd4bd1b2271c",
       "executable": false
     },
     "tests/series-browser.mjs": {
@@ -4834,7 +4842,7 @@
       "executable": false
     },
     "tests/strap.test.mjs": {
-      "sha256": "2c48a84fa29743304ba1c126a6843a8c4a722be28a09126c92b5bb34f6d2fda2",
+      "sha256": "5aa2bfdf4e0b9ab6a147a8906bc365752f47ef26885b09993056b231f6cf32b5",
       "executable": false
     },
     "tests/studio-audit-cases.mjs": {

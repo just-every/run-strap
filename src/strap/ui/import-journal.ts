@@ -1,4 +1,5 @@
 import { body, cell, h, panel, result, table, textarea } from './shared'
+import { reportArtifactName } from '../movein/mindbody'
 
 const states: Record<string, string> = { completed: 'Imported', applying: 'Importing', queued: 'Waiting to import', failed: 'Stopped', undone: 'Undone', rolled_back: 'Rolled back', undoing: 'Undoing', rolling_back: 'Rolling back' }
 const reasons: Record<string, string> = {
@@ -16,6 +17,9 @@ export function importJournal(notice: any) {
   const facts = `<dl class="facts"><dt>State</dt><dd>${h(states[job.state] ?? job.state)}</dd><dt>Rows</dt><dd>${h(job.checkpoint)} of ${h(job.total)} applied</dd>${Array.isArray(data.batches) ? `<dt>Steps</dt><dd>${data.batches.length} recorded</dd>` : ''}</dl>`
   const sources = originals.map((o: any, i: number) => {
     const name = o.name ?? 'members.csv'
+    if (name === reportArtifactName && o.original?.status === 'retained') {
+      return `<h3>${h(name)}</h3><p class="meta">${h(o.size)} bytes · retained original source</p><p><a class="btn" download="${h(name)}" href="data:application/octet-stream;base64,${h(o.original.base64)}">Download original Mindbody export</a></p>`
+    }
     if (name.endsWith('.xlsx') || job.namespace === 'strap.vagaro.customer-list.v1') {
       const source = o.original?.status === 'retained'
         ? `<p><a class="btn-quiet" download="${h(name)}" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${h(o.original.base64)}">Download original workbook</a></p>`

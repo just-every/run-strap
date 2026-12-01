@@ -7,6 +7,7 @@ import { importContext, type ImportActor } from './movein'
 import { wellnessLivingArtifact, wellnessLivingOriginalMatches } from './movein/wellnessliving'
 import { sha256 } from '../modules/import-kit/src/d1/index'
 import { vagaroArtifact, vagaroOriginalHasIdentity } from './movein/vagaro-workbook'
+import { reportArtifactName, reportContainsMember } from './movein/mindbody'
 import { insist } from './domain/types'
 
 /** Collect the existing portability checkpoint as inert SQL for the custody transaction. */
@@ -47,16 +48,19 @@ export async function commitMemberErasure(db: D1Database, actor: ImportActor, me
   } }
   const values = [...new Set(identities)]
   const emails = new Set(values.filter(value => value.includes('@')).map(value => value.toLowerCase()))
-  const noOriginal = "NOT EXISTS(SELECT 1 FROM ik_originals WHERE kind='artifact' AND name IN (?,?))"
-  const empty = await db.prepare(`SELECT 1 WHERE ${noOriginal}`).bind(wellnessLivingArtifact, vagaroArtifact).first()
+  const noOriginal = "NOT EXISTS(SELECT 1 FROM ik_originals WHERE kind='artifact' AND name IN (?,?,?))"
+  const empty = await db.prepare(`SELECT 1 WHERE ${noOriginal}`).bind(wellnessLivingArtifact, vagaroArtifact, reportArtifactName).first()
   const emailHashes = new Set([...emails].map(sha256))
   const related = empty ? undefined : {
-    original: (bytes: Uint8Array, artifact: { name: string }) => artifact.name === vagaroArtifact ? vagaroOriginalHasIdentity(bytes, emailHashes)
-      : wellnessLivingOriginalMatches(bytes, artifact.name, emails, memberId),
+    original(bytes: Uint8Array, { name }: { name: string }) {
+      if (name === vagaroArtifact) return vagaroOriginalHasIdentity(bytes, emailHashes)
+      if (name === reportArtifactName) return reportContainsMember(bytes, memberId, emails)
+      return wellnessLivingOriginalMatches(bytes, name, emails, memberId)
+    },
   }
   const statements = empty ? [{
     sql: `INSERT INTO st_assert(value) SELECT CASE WHEN ${noOriginal} THEN 1 ELSE 0 END`,
-    params: [wellnessLivingArtifact, vagaroArtifact],
+    params: [wellnessLivingArtifact, vagaroArtifact, reportArtifactName],
   }, ...native] : native
   await retireD1ImportCustody({ target: { kind: 'member', id: memberId }, values, related },
     statements, { ...context, storage: { ...context.storage, targets: privacyTargets } }, await checkpoint(db))

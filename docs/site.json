@@ -23,7 +23,7 @@
     {
       "title": "Your data",
       "pages": [
-        { "slug": "move-in", "file": "MOVE-IN.md", "title": "Move in from Mindbody", "summary": "Bring your members across from a CSV: preview it, apply it, and undo it later if you need to." },
+        { "slug": "move-in", "file": "MOVE-IN.md", "title": "Move in from Mindbody", "summary": "Upload your Mindbody client export, review the member records, and apply the import." },
         { "slug": "backup-and-restore", "file": "backup-and-restore.md", "title": "Backup and restore", "summary": "Export the whole studio to one archive and restore it into a fresh copy of Strap." }
       ]
     }

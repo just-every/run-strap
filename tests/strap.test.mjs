@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { run } from './harness.mjs'
-import { privacyJourney } from './privacy-journey.mjs'
+import { chromium } from '@playwright/test'
+import { harness, run } from './harness.mjs'
+import { privacyDecision, privacyJourney, verifiedPrivacyRequest } from './privacy-journey.mjs'
 import { vagaroImport } from './vagaro-import.mjs'
 
 // Future ISO week keeps the actual time-bound booking rules meaningful.
@@ -254,6 +255,157 @@ test('Mindbody documented-shape CSV previews, journals originals, applies exact 
 }))
 
 test('Vagaro Customer List imports reviewed member rows once in the owner’s studio', () => run(vagaroImport))
+
+test('MOVE-001: owners can upload the Mindbody Sales List, review skipped rows, and apply it once within their studio', () => run(async h => {
+  const fixture = await readFile('tests/fixtures/mindbody-sales-list.xls')
+  const report = fixture.toString('base64')
+  await h.confirmSetup(h.owner)
+  const action = async (name, body, cookie = h.owner, origin = h.origin) => {
+    const request = new Request(`${h.origin}/app/action?name=${name}&returnTo=%2Fapp%2Fimport`, {
+      method: 'POST', headers: { origin, cookie }, body, redirect: 'manual',
+    })
+    return h.mf.dispatchFetch(request.url, { method: request.method, headers: request.headers,
+      body: await request.arrayBuffer(), redirect: request.redirect })
+  }
+  const upload = new FormData()
+  upload.set('report', new Blob([fixture], { type: 'application/vnd.ms-excel' }), 'MailingLists.xls')
+  const page = await h.send('/app/import', undefined, h.owner)
+  assert.match(page.text, /enctype="multipart\/form-data"/)
+  const denied = await action('import.preview', upload, h.owner, 'https://other.example.test')
+  assert.equal(denied.status, 403)
+  const previewPage = await action('import.preview', upload)
+  assert.equal(previewPage.status, 200)
+  const review = await previewPage.text()
+  assert.match(review.match(/<section[^>]* id="review"[\s\S]*?<\/section>/)?.[0] ?? review.match(/<div class="notice error"[^>]*>[^<]*/)?.[0] ?? '', /12 member rows from Mindbody Mailing Lists/)
+  assert.match(review, /William &quot;Will&quot; Cheng, Jr\./)
+  assert.match(review, /Skipped a client without an email address/)
+  assert.match(review, /Skipped a repeat of the same client/)
+  assert.match(review, /Kept in the original file only: Mobile Phone, Creation Date, Last Contact Date/)
+  assert.equal((await h.state()).people.length, 0)
+  const preview = await h.cmd('import.preview', { report })
+  assert.deepEqual(preview.diagnostics.map(d => d.code), [
+    'duplicate_client', 'invalid_client_row', 'ambiguous_client', 'ambiguous_client',
+    'ambiguous_client', 'ambiguous_client', 'unused_report_columns',
+  ])
+  assert.equal(preview.diagnostics[1].location.row, 16)
+  assert.equal(review.match(/name="report" value="([^"]+)"/)?.[1], report)
+  assert.equal(review.match(/name="fingerprint" value="([^"]+)"/)?.[1], preview.fingerprint)
+  await h.cmd('import.preview', { report: Buffer.from('<table><tr><td>Other report</td></tr></table>').toString('base64') }, h.owner, 422)
+  const changed = Buffer.from(fixture.toString().replace('9/3/2024', '9/4/2024')).toString('base64')
+  await h.cmd('import.apply', { report: changed, fingerprint: preview.fingerprint }, h.owner, 409)
+  assert.equal((await h.state()).people.length, 0)
+  assert.equal((await action('import.apply', new URLSearchParams({ report, fingerprint: preview.fingerprint }))).status, 303)
+  const first = (await h.state()).importJobs[0]
+  assert.equal(first.checkpoint, 10)
+  const resumed = await h.cmd('import.resume', { jobId: first.id })
+  assert.equal(resumed.job.state, 'completed')
+
+  const state = await h.state()
+  assert.deepEqual(state.people.map(p => [p.id, p.name, p.email]).sort(), [
+    ['00042', 'María Ríos', 'maria.rios@example.test'],
+    ['00043', 'William "Will" Cheng, Jr.', 'will.cheng@example.test'],
+    ['00044', 'Siobhán O’Connor', 'siobhan.oconnor@example.test'],
+    ['00045', 'An Nguyễn', 'an.nguyen@example.test'],
+    ['00046', '澪 古川', 'mio.furukawa@example.test'],
+    ['00047', 'Amara', 'amara@example.test'],
+    ['00048', 'Noa Ben-David', 'noa.bendavid@example.test'],
+    ['00049', 'Renée Vos', 'renee.vos@example.test'],
+    ['00050', 'Sam James', 'sam.james@example.test'],
+    ['00051', 'Jules Mercado', 'jules.mercado@example.test'],
+    ['00052', 'Leila Hassan', 'leila.hassan@example.test'],
+    ['00053', 'Casey Fox', 'casey.fox@example.test'],
+  ])
+  assert.ok(state.people.every(p => p.role === 'member' && !p.active))
+  assert.equal(state.packs.length + state.charges.length + state.payments.length, 0)
+  const replay = await h.cmd('import.apply', { report, fingerprint: preview.fingerprint })
+  assert.equal(replay.job.id, first.id)
+  assert.equal((await h.state()).version, state.version)
+  const replayPage = await action('import.preview', upload)
+  assert.match(await replayPage.text(), /already an import for this exact file/)
+  const journal = await h.cmd('import.journal', { jobId: first.id })
+  assert.equal(journal.originals[0].original.base64, report)
+  const journalPage = await action('import.journal', new URLSearchParams({ jobId: first.id }))
+  assert.match(await journalPage.text(), /download="mindbody-sales-list.xls"/)
+  assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM oa_operators').first()).count, 1)
+
+  const browser = await chromium.launch()
+  try {
+    const context = await browser.newContext({ viewport: { width: 390, height: 850 }, acceptDownloads: true })
+    const split = h.owner.indexOf('=')
+    await context.addCookies([{ name: h.owner.slice(0, split), value: h.owner.slice(split + 1), url: h.origin }])
+    const page = await context.newPage()
+    await page.goto(h.origin + '/app/import')
+    await page.getByLabel('Mindbody Sales List (.xls)').setInputFiles('tests/fixtures/mindbody-sales-list.xls')
+    await page.getByRole('button', { name: 'Preview export' }).click()
+    await page.locator('#review').getByRole('button', { name: 'View journal' }).click()
+    const [download] = await Promise.all([
+      page.waitForEvent('download'), page.getByRole('link', { name: 'Download original Mindbody export' }).click(),
+    ])
+    assert.equal(download.suggestedFilename(), 'mindbody-sales-list.xls')
+    assert.deepEqual(await readFile(await download.path()), fixture)
+  } finally { await browser.close() }
+
+  const other = await harness({ auth: { OWNER_EMAIL: 'owner@other-studio.example' } })
+  try {
+    assert.equal((await other.state()).people.length, 0)
+    await other.cmd('import.journal', { jobId: first.id }, other.owner, 404)
+    await other.cmd('import.resume', { jobId: first.id }, other.owner, 404)
+    await other.cmd('import.apply', { report, fingerprint: preview.fingerprint }, other.owner, 409)
+    const otherPreview = await other.cmd('import.preview', { report })
+    let otherJob = (await other.cmd('import.apply', { report, fingerprint: otherPreview.fingerprint })).job
+    while (otherJob.state === 'applying') otherJob = (await other.cmd('import.resume', { jobId: otherJob.id })).job
+    assert.equal(otherJob.state, 'completed')
+    const otherMember = (await other.state()).people.find(p => p.id === '00042')
+    await other.cmd('person.save', { id: otherMember.id, name: 'Other studio member', email: otherMember.email, role: 'member' })
+    assert.equal((await other.state()).people.find(p => p.id === '00042').name, 'Other studio member')
+    assert.equal((await h.state()).people.find(p => p.id === '00042').name, 'María Ríos')
+  } finally { await other.close() }
+  const edit = state.people.find(p => p.id === '00042')
+  await h.cmd('person.save', { id: edit.id, name: 'Edited after import', email: edit.email, role: 'member', active: false })
+  let { job } = await h.cmd('import.undo', { jobId: first.id })
+  while (job.state === 'undoing') ({ job } = await h.cmd('import.resume', { jobId: first.id }))
+  assert.equal(job.state, 'undone')
+  assert.deepEqual((await h.state()).people.map(p => p.name), ['Edited after import'])
+}))
+
+test('MOVE-001: Sales List previews account for rejected rows and erasure withdraws originals that include skipped clients', () => run(async h => {
+  const makeReport = rows => `<table><tr><th>Client ID</th><th>First Name</th><th>Last Name</th><th>Email Address</th><th>Mobile Phone</th></tr>${rows.map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</table>`
+  const skipped = ['404', 'Renée', '', 'rene.person@example.test', '6155550101']
+  const empty = makeReport([['501', 'Missing', '', '', ''], ['502', 'Invalid', '', 'invalid', '']])
+  const rejected = Buffer.from(empty).toString('base64')
+  const review = await h.cmd('import.preview', { report: rejected })
+  assert.equal(review.members.length, 0)
+  assert.deepEqual(review.diagnostics.map(d => d.code), ['invalid_client_row', 'invalid_client_row', 'unused_report_columns'])
+  await h.cmd('import.apply', { report: rejected, fingerprint: review.fingerprint }, h.owner, 422)
+
+  const visible = ['403', 'Inès', '', 'household@example.test', '']
+  const source = makeReport([visible, skipped, ['405', 'Rory', '', skipped[3], '']])
+  const report = Buffer.from(source, 'latin1').toString('base64')
+  const preview = await h.cmd('import.preview', { report })
+  assert.deepEqual(preview.members.map(p => p.name), ['Inès'])
+  const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(source, 'utf16le')]).toString('base64')
+  const utf16Preview = await h.cmd('import.preview', { report: utf16 })
+  assert.deepEqual(utf16Preview.members, preview.members)
+  assert.notEqual(utf16Preview.fingerprint, preview.fingerprint)
+  const utf16be = Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(source, 'utf16le').swap16()]).toString('base64')
+  assert.deepEqual((await h.cmd('import.preview', { report: utf16be })).members, preview.members)
+
+  const person = await h.cmd('person.save', { name: 'Renée', email: skipped[3], role: 'member', active: false })
+  const { job } = await h.cmd('import.apply', { report, fingerprint: preview.fingerprint })
+  assert.equal(job.state, 'completed')
+  assert.equal((await h.cmd('import.journal', { jobId: job.id })).originals[0].original.base64, report)
+  const unrelated = await h.cmd('person.save', { name: 'Unrelated', email: 'unrelated@example.test', role: 'member', active: false })
+  await h.cmd('person.erase', { id: unrelated.id })
+  await h.cmd('person.erase', { id: person.id }, h.owner, 409)
+  const request = await verifiedPrivacyRequest(h, person, 'erasure', '-sales-list')
+  const decision = await h.cmd('privacy.erase.prepare', { id: request.id, ...privacyDecision })
+  await h.cmd('privacy.erase.confirm', { id: decision.id, confirm: true })
+  const journal = await h.cmd('import.journal', { jobId: job.id })
+  assert.equal(journal.originals[0].original.reason, 'unavailable-after-erasure')
+  assert.ok((await h.state()).people.some(p => p.id === '403'))
+  assert.equal((await h.cmd('import.preview', { report })).blockedOriginal, true)
+  await h.cmd('import.apply', { report, fingerprint: preview.fingerprint }, h.owner, 409)
+}))
 
 test('unused identity erasure clears PII and blocks recreation or CSV reimport', () => run(async h => {
   const p = { name: 'Never joined', email: 'unused@studio.example', role: 'member', active: false }

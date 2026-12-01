@@ -1,6 +1,6 @@
 import { quantity } from '../readable'
 import { importJournal } from './import-journal'
-import { body, cell, emptyLine, form, h, hidden, panel, result, rows, statusPill, table, textarea } from './shared'
+import { body, cell, emptyLine, field, form, h, hidden, panel, result, rows, statusPill, table, textarea } from './shared'
 import { wellnessLivingPanel } from './import-wellnessliving'
 
 const reasons: Record<string, string> = { erased_identity: 'This person’s data was erased; they cannot be imported again', existing_member_requires_review: 'Already in Strap: review before importing', existing_access_requires_review: 'Already has sign-in access: review before importing' }
@@ -23,9 +23,13 @@ function preview(notice: any) {
     ? `<p>These columns stay in the original workbook and are omitted from member records.</p><ul>${data.unmappedColumns.map((column: string) => `<li>${h(column)}</li>`).join('')}</ul>` : ''
   const retained = data.retainedColumns?.length ? `<p>Kept only in the original CSV: ${data.retainedColumns.map(h).join(', ')}.</p>` : ''
   const source = workbook ? hidden('workbook', data.workbook)
-    : data.csvBase64 ? hidden('csvBase64', data.csvBase64) : hidden('csv', data.csv)
+    : data.report ? hidden('report', data.report) : data.csvBase64 ? hidden('csvBase64', data.csvBase64) : hidden('csv', data.csv)
   const format = data.formatKey ? hidden('format', data.formatKey) : ''
-  const apply = data.erasedOriginal ? '<p class="notice">This file contains an erased identity. Remove the affected data in the source before uploading it again.</p>'
+  const apply = data.jobId
+    ? '<p class="notice">There is already an import for this exact file. View its journal for the current status.</p>'
+      + form('import.journal', '/app/import', hidden('jobId', data.jobId), 'View journal', 'quiet')
+    : data.blockedOriginal ? '<p class="notice">This file includes an erased identity. Exclude that client in Mindbody and export the report again.</p>'
+    : data.erasedOriginal ? '<p class="notice">This file contains an erased identity. Remove the affected data in the source before uploading it again.</p>'
     : data.conflicts.length ? '<p class="notice">Resolve the rows marked for review before importing.</p>'
     : !data.members.length ? '<p class="notice">There are no member rows to import.</p>'
     : form('import.apply', '/app/import', source + format + hidden('fingerprint', data.fingerprint) + `<label class="check"><input type="checkbox" required>I reviewed ${data.members.length === 1 ? 'this' : 'these'} ${quantity(data.members.length, 'member row')} and approve this import.</label>`, 'Import these members')
@@ -42,7 +46,8 @@ export function importPage(s: any, notice: any) {
     return `<article class="record"><span class="approval-mark"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg></span><div><h3>${h(j.format ?? `Import ${jobs.length - i}`)}</h3><p>${h(j.checkpoint)} of ${h(j.total)} ${j.total === 1 ? 'member row' : 'member rows'}${j.error ? ` · ${h(String(j.error).replace(/_/g, ' '))}` : ''}</p></div>${statusPill(stateText[j.state] ?? j.state)}<div class="record-body"><div class="actions">${controls}</div>${undo}${rollback}</div></article>`
   }).join('')
   return `<div class="page"><div class="page-main"><div class="page-title"><h1>Import</h1><p>Bring member records into Strap</p></div>${preview(notice)}${importJournal(notice)}`
-    + panel('Preview a CSV', body(`<p>Use these exact column headers: <code>MemberId,FirstName,LastName,Email</code>. Paste 1 to 1,000 member rows (up to 1 MB). Quoted fields are fine.</p>${form('import.preview', '/app/import', textarea('csv', 'Mindbody member CSV', '', 'required spellcheck="false" class="mono"'), 'Preview members')}`), { icon: 'upload' })
+    + panel('Preview a Mindbody export', body(`<p>In Mindbody, open <strong>Reports → Clients → Mailing Lists</strong>, choose <strong>Sales List</strong> and export to Excel. Upload the downloaded .xls file (up to 1,000 clients and 1 MB).</p>${form('import.preview', '/app/import', field('report', 'Mindbody Sales List (.xls)', '', 'file', 'required accept=".xls"'), 'Preview export', 'primary', '', 'multipart/form-data')}
+      <details class="more"><summary>Paste a Strap member CSV</summary><p>Use the headers <code>MemberId,FirstName,LastName,Email</code>. Paste 1 to 1,000 member rows (up to 1 MB).</p>${form('import.preview', '/app/import', textarea('csv', 'Strap member CSV', '', 'required spellcheck="false" class="mono"'), 'Preview members')}</details>`), { icon: 'upload' })
     + panel('Vagaro Customer List', body(`<p>In Vagaro, open Reports → Customers and export to Excel. Strap imports names and emails from the workbook’s first worksheet. The limits are 1,000 customer rows and 1 MB.</p>${form('import.preview', '/app/import', '<label class="field">Customer List workbook (.xlsx)<input name="workbook" type="file" accept=".xlsx" required></label>', 'Preview Vagaro customers', 'primary', '', 'multipart/form-data')}`), { icon: 'upload' })
     + wellnessLivingPanel()
     + panel('Take your studio records with you', body('<p>Download the portable CSV/JSON bundle with stable IDs, credit and payment histories, waiver acknowledgments and retained import originals. It includes no sign-in sessions, keys or delivery connections. Waiver acknowledgments are receipts, not signed waivers.</p><p><a class="btn" href="/api/strap/exit.json" download>Download exit bundle</a></p><p class="meta">For native backup and recovery, use <code>rer export</code> and <code>rer import</code>. Review and reconnect providers separately before enabling studio billing or delivery.</p>'), { icon: 'report' })

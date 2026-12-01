@@ -1,3 +1,7 @@
+import { Buffer } from 'node:buffer';
+import { readD1ImportOriginals } from '../../modules/import-kit/src/d1/index.ts';
+import { importContext } from '../movein';
+import { reportArtifactName, reportContainsMember } from '../movein/mindbody';
 import { requireMemberRecord } from './member-records';
 import { humanOwner, id, insist, integer, person, text } from './types';
 import { phoneDigits, savePhone } from './checkin';
@@ -56,6 +60,23 @@ export async function erasePerson(tx: Transaction, input: Record<string,unknown>
   const identityHash = await hash(previous.email!.toLowerCase());
   const workbook = await unusedWorkbookIdentity(tx.db,tx.who,identityHash);
   insist(workbook,'member_email_in_retained_workbook_use_verified_privacy_erasure',409);
+  // Skipped client data can exist only in the retained original.
+  const reportInventory = `SELECT o.job_id,o.sha256,j.principal_id FROM ik_originals o JOIN ik_jobs j ON j.id=o.job_id
+    WHERE o.kind='artifact' AND o.name=? ORDER BY o.job_id`;
+  const reports = (await tx.db.prepare(reportInventory).bind(reportArtifactName)
+    .all<{job_id:string;sha256:string;principal_id:string}>()).results;
+  const emails = new Set([previous.email!.toLowerCase()]);
+  const context = importContext(tx.db, tx.who);
+  for (const report of reports) {
+    insist(report.principal_id === tx.who.id,'use_verified_privacy_erasure_to_check_mindbody_originals',409);
+    const originals = await readD1ImportOriginals(report.job_id, context);
+    const original = originals.find(entry => entry.name === reportArtifactName && entry.sha256 === report.sha256);
+    insist(original?.original.status === 'retained' && !reportContainsMember(Buffer.from(original.original.base64, 'base64'), previous.id, emails),
+      'use_verified_privacy_erasure_to_check_mindbody_originals',409);
+  }
+  tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN
+    (SELECT json_group_array(json_array(job_id,sha256,principal_id)) FROM (${reportInventory}))=? THEN 1 ELSE 0 END`,
+    reportArtifactName,JSON.stringify(reports.map(report => [report.job_id,report.sha256,report.principal_id]))));
   tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN (${unused}) THEN 1 ELSE 0 END`,...args));
   tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN (${workbook.sql}) THEN 1 ELSE 0 END`,...workbook.params));
   tx.erasure = { memberId: previous.id, identities: [previous.email!] };

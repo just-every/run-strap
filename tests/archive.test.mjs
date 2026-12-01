@@ -115,6 +115,42 @@ async function archiveCopyTablet(h,owner,waiver,suffix) {
 }
 const integrationKey = async h => (await (await formResult(h, await h.mf.dispatchFetch(h.origin + '/app/action?name=integration.create&returnTo=%2Fapp%2Fintegrations', { method: 'POST', redirect: 'manual', headers: { origin: h.origin, cookie: h.owner, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ label: 'Excluded integration', 'sc_roster:read': 'true', 'sc_attendance:read': 'true', location: 'studio', 'ev_booking.changed': 'true', 'ev_attendance.changed': 'true' }).toString() }))).text()).match(/<p class="token">(strap_int_[0-9a-f]{64})<\/p>/)[1]
 const integrationRead = (h, token, resource = 'roster') => h.mf.dispatchFetch(h.origin + '/api/strap/integration/' + resource, { headers: { host: new URL(h.origin).host, authorization: `Bearer ${token}`, 'strap-schema-version': '1' } })
+test('ARCHIVE-001 / MOVE-001: native restore retains the original Mindbody Sales List and its journal', { timeout: 240_000 }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'strap-sales-archive-'))
+  const source = join(temporary, 'source'), restored = join(temporary, 'restored')
+  const archive = join(temporary, 'sales-list.rer')
+  let h
+  try {
+    await Promise.all([checkout(source), checkout(restored)])
+    await exec(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'd1', 'migrations', 'apply', 'foundation', '--local'],
+      { cwd: source, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, maxBuffer: 2e6 })
+    h = await harness({ root: source })
+    assert.equal((await h.confirmSetup(h.owner)).status, 303)
+    const report = (await readFile('tests/fixtures/mindbody-sales-list.xls')).toString('base64')
+    const preview = await h.cmd('import.preview', { report })
+    let { job } = await h.cmd('import.apply', { report, fingerprint: preview.fingerprint })
+    while (job.state === 'applying') ({ job } = await h.cmd('import.resume', { jobId: job.id }))
+    assert.equal(job.state, 'completed')
+    const journal = await h.cmd('import.journal', { jobId: job.id })
+    assert.equal(journal.originals[0].original.base64, report)
+    const exit = await h.send('/api/strap/exit.json', undefined, h.owner)
+    assert.ok(exit.value.tables.ik_originals.some(row => row.job_id === job.id && row.name === 'mindbody-sales-list.xls'))
+    const identity = { auth: h.auth, owner: h.owner }
+    await h.close()
+    h = undefined
+    await command(source, ['export', '--output', archive, '--no-queue'])
+    await command(restored, ['import', '--input', archive, '--yes', '--no-queue'])
+    h = await harness({ root: restored, ...identity })
+    const owner = await h.signIn(identity.auth.OWNER_EMAIL)
+    assert.equal((await h.send('/api/strap/state', undefined, identity.owner)).status, 401)
+    await h.enroll(owner)
+    assert.deepEqual(await h.cmd('import.journal', { jobId: job.id }, owner), journal)
+  } finally {
+    await h?.close()
+    await rm(temporary, { recursive: true, force: true })
+  }
+})
+
 test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API-002 / API-003 / RPT-007: portable exit reconstruction and public CLI archive round trip refuses damaged or populated stores and respects erasure, including a member’s emergency contact and its history', { timeout: 240_000 }, async () => {
   const temporary = await mkdtemp(join(tmpdir(),'strap-archive-')), source=join(temporary,'source'), restored=join(temporary,'restored'), erased=join(temporary,'erased')
   let h

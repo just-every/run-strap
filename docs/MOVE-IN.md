@@ -1,6 +1,16 @@
 # Move members into Strap
 
-The first named format is **Mindbody member CSV v1**. This is a documented column mapping, not a verified adapter for a real vendor export. The fixture at `tests/fixtures/members.csv` contains synthetic examples only; it was not exported from Mindbody. Prepare and check your own file against the shape below.
+## Mindbody Mailing Lists export
+
+In Mindbody, go to **Insights → Reports → Clients → Mailing Lists**. Select **Sales List** in the email list dropdown, choose the clients you want to move, click **Generate**, then **Export to Excel**. In Strap, sign in as owner, open **Import** and upload the downloaded `.xls` file. Preview and review it before choosing **Import these members**. The limit is 1,000 client rows and 1 MB per file. If the download exceeds either limit, generate separate reports for nonoverlapping creation-date ranges or tagged client groups. [Mindbody report instructions](https://support.mindbodyonline.com/s/article/203256833-Mailing-Lists?language=en_US) · [Mindbody creation-date filters](https://support.mindbodyonline.com/s/article/How-to-search-by-Profile-Creation-Date?language=en_US)
+
+Strap reads the HTML table in the download and creates inactive members from the client ID, first and last names, and email. Preview identifies rows with missing or invalid required values, repeats and conflicting client IDs or emails. A repeat is imported once. Rows with conflicting identities are skipped for you to review in Mindbody. Preview names the report columns kept only in the retained original, such as phone numbers and dates. This report moves member identities. Credits, balances, memberships, bookings, waivers and payment arrangements require separate cutover work.
+
+For a rehearsal, upload the invented fixture at `tests/fixtures/mindbody-sales-list.xls` in the checkout.
+
+## Strap member CSV
+
+You can also use **Paste a Strap member CSV** with the four-column member template. The fixture at `tests/fixtures/members.csv` has example rows.
 
 Use UTF-8 CSV, optionally with a UTF-8 BOM, with exactly these columns in this order:
 
@@ -34,7 +44,7 @@ Review the line-by-line skipped rows and the list of columns kept only in the pr
 
 ## Review and apply
 
-Sign in as the owner, open Import and preview the source. Paste the Mindbody CSV or upload the WellnessLiving CSV or Vagaro workbook. Check the member names, counts, diagnostics and conflicts before applying. Apply requires the fingerprint from that exact preview. Any source-byte change, including whitespace or a line ending, requires another preview. Preview changes no member records.
+Sign in as the owner, open Import and preview the source. Upload the Mindbody Sales List, WellnessLiving CSV or Vagaro workbook, or paste the compatible member CSV. Check the member names, counts, diagnostics and conflicts before applying. Apply requires the fingerprint from that exact preview. Any source-byte change, including whitespace or a line ending, requires another preview. Preview changes no member records. Uploading the same Sales List again links to its existing import.
 
 On a laptop, scroll the sidebar to reach **Import**, **Agent access**, **Integrations**, **Security**, **Sign-in settings** and **Sign out**. On a phone, open **Menu** and scroll its navigation list.
 
@@ -46,10 +56,12 @@ Imports create inactive members only. They grant no access, send no invitation, 
 
 The private journal retains the original file, reviewed plan, batches, checkpoints and reversal dispositions. It contains personal data and must stay within the owner interface. Use **Undo** for a completed job and **Rollback** for an unfinished job, then **Resume** while a reversal is in progress.
 
-Choose **View journal** beside an import. **Original CSV** shows the retained UTF-8 source as readable, selectable text; select and copy it to save your own CSV. This read-only view does not alter the source. After undo or rollback, open **View journal** again to read the row-by-row **Undo report**, including which records were reversed and which were preserved because of later edits or related work.
+Enroll a second factor in **Security** to open import journals. Choose **View journal** beside an import to download the original Mindbody file or copy the original CSV. After undo or rollback, open **View journal** again to read the row-by-row **Undo report**, including which records were reversed and which were preserved because of later edits or related work.
 
 Undo removes untouched imported members. It preserves native edits, activation, invitations, active access and dependent work such as bookings, attendance, credits and billing. Unknown record kinds containing the member ID are conservatively treated as dependent work. The journal explains which members were preserved. Undo and rollback retain the original file and audit journal. Use a verified privacy request for personal-data erasure.
 
 Verified erasure withdraws a retained Vagaro workbook if it contains the erased member's email, including in a skipped row. Strap keeps the journal and the other members. A workbook containing an erased email cannot be imported again. Export a file without that address and preview the new file.
 
 Erasure also withdraws a WellnessLiving original containing the person’s Client ID or email, including a skipped row.
+
+For Mindbody, verified erasure withdraws Sales Lists containing the client even when their row was skipped. Exclude the erased client when generating another report.
