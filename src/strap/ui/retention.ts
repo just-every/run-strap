@@ -15,8 +15,8 @@ function recoveryPanel(s: any, report: Report['recovery']) {
       const reasons = [cohort.small ? 'small cohort' : '',cohort.incomplete ? 'follow-up incomplete' : ''].filter(Boolean)
       const rows = cohort.rows.map(row => `<tr data-recovery-offer="${h(row.offerId)}">`
         + cell('Offer',`<a href="${h(row.offerUrl)}">${h(row.member)}’s offer</a><small>${when(s,row.respondedAt)}</small>`)
-        + cell('Later visits',row.laterVisits.map(visit => `<div><a href="${h(visit.url)}">${h(visit.title)}</a> · ${when(s,visit.start)}</div>`).join('') || 'No visits recorded')
-        + cell('Collected renewals',money(row.collectedRenewalCents)+row.renewals.map(renewal => `<div><a href="${h(renewal.url)}">Renewal charge</a> · ${money(renewal.collectedCents)} collected${renewal.receipts.map(receipt => ` · <a href="${h(receipt.url)}">Receipt for ${money(receipt.amountCents)}</a>`).join('')}</div>`).join(''))
+        + cell('Later visits',row.laterVisits.map(visit => `<div><a href="${h(visit.url)}">${h(visit.title)}</a> · ${when(s,visit.start,visit.timeZone)}</div>`).join('') || 'No visits recorded')
+        + cell('Collected renewals',money(row.collectedRenewalCents)+row.renewals.map(renewal => `<div><a href="${h(renewal.url)}">Renewal charge</a> · ${money(renewal.collectedCents)} collected${renewal.voidedUnpaidCents ? ' · '+money(renewal.voidedUnpaidCents)+' unpaid amount voided' : ''}${renewal.receipts.map(receipt => ` · <a href="${h(receipt.url)}">Receipt for ${money(receipt.amountCents)}</a>`).join('')}</div>`).join(''))
         + '</tr>').join('')
       const response = cohort.response === 'accepted' ? 'Accepted' : 'Declined'
       return `<details><summary>${response} · ${cohort.memberCount} member${cohort.memberCount === 1 ? '' : 's'} · ${status}${reasons.length ? ' ('+reasons.join(', ')+')' : ''}</summary>`
@@ -26,7 +26,7 @@ function recoveryPanel(s: any, report: Report['recovery']) {
     }).join('')
     return `<article data-recovery-campaign="${h(campaign.campaignId)}"><h3>${h(campaign.title)}</h3><p>Approved ${when(s,campaign.approvedAt)} · ${campaign.unansweredOffers} unanswered</p>${cohorts}</article>`
   }).join('')
-  return panel('Recovery outcomes',body(`<p>Follow-up covers ${report.followupDays} days after each response. Collections use receipts allocated to renewal charges. Members can leave this report by opting out of in-app offers.</p><p>Fewer than ${report.minimumMembersPerResponse} members or unfinished follow-up makes a cohort inconclusive. These observations cannot establish the effect of an offer.</p>`
+  return panel('Recovery outcomes',body(`<p>Follow-up covers ${report.followupDays} days after each response. Visits and check-ins must fall within that window. Collections are gross amounts from receipts allocated to renewal charges. Members can leave this report by opting out of in-app offers.</p><p>Fewer than ${report.minimumMembersPerResponse} members or unfinished follow-up makes a cohort inconclusive. Campaigns are measured separately and may include the same visits or receipts. These observations cannot establish the effect of an offer.</p>`
     + (campaigns || '<p>No approved class offer campaigns.</p>')),{id:'recovery-outcomes'})
 }
 

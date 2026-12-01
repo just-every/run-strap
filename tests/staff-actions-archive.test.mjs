@@ -165,9 +165,30 @@ test('MEM-001 / MEM-006 / MSG-008 / MOVE-011: native restore preserves original 
     const rule=await h.cmd('renewal.sequence.approve',{id:preview.id,key:preview.key})
     const row=(await h.send('/api/strap/reports/renewals',undefined,h.owner)).value.rows.find(r=>r.packId===pack.id)
     const queued=await h.cmd('renewal.sequence.enroll',{packId:pack.id,sequenceId:rule.id,basis:row.basis})
+    const recoveryCoach=await h.person('ArchiveRecoveryCoach','instructor')
+    const recoveryStart=new Date(Date.now()+86400_000)
+    recoveryStart.setUTCHours(16,0,0,0)
+    const recoveryWeek=new Date(recoveryStart)
+    recoveryWeek.setUTCDate(recoveryStart.getUTCDate()-(recoveryStart.getUTCDay()+6)%7)
+    const recoveryClass=await h.cmd('classes.prepare',{week:recoveryWeek.toISOString().slice(0,10),classes:[{
+      title:'Archived recovery class',start:recoveryStart.toISOString(),end:new Date(+recoveryStart+3600_000).toISOString(),capacity:4,instructorId:recoveryCoach.id
+    }]})
+    const offered=(await h.cmd('classes.publish',{id:recoveryClass.id})).classes[0]
+    const waiver=await h.cmd('waiver.publish',{text:'Archive recovery class waiver.'})
+    await h.cmd('waiver.acknowledge',{id:waiver.id},member.cookie)
+    const recoveryPreview=await h.cmd('lead.empty.prepare',{classId:offered.id,personIds:[member.id],leadMinutes:2880,maxPer30Days:1,incentiveCents:0,budgetCents:0,text:'A place in the archived recovery class'})
+    const recoveryCampaign=await h.cmd('lead.empty.approve',{id:recoveryPreview.id,key:recoveryPreview.key})
+    const recoveryOffer=(await h.state(member.cookie)).emptyPlaces.offers.find(offer=>offer.campaignId===recoveryCampaign.id)
+    const decline=await h.cmd('lead.empty.decline',{id:recoveryOffer.id,requestId:'archive-recovery-decline',channel:'phone'})
+    const recoveryPath='/api/strap/reports/retention'
+    const recoveryBefore=(await h.send(recoveryPath,undefined,h.owner)).value.recovery
     const portable=(await h.send('/api/strap/exit.json',undefined,h.owner)).value
     assert.ok(portable.tables.st_records.some(r=>r.kind==='memberPreferenceEvent'))
     assert.ok(portable.manifest.relationships.some(r=>r.from==='st_records.data.sourceId'&&r.to==='st_people.id'))
+    assert.ok(portable.manifest.relationships.some(r=>r.from==='st_records.data.campaignId'&&r.kind==='emptyPlaceCampaign'))
+    const recoveryRecords=bundle=>bundle.tables.st_records.filter(record=>['emptyPlaceOffer','emptyPlaceCampaign'].includes(record.kind))
+    assert.deepEqual(JSON.parse(recoveryRecords(portable).find(record=>record.id===decline.id).data),decline)
+    assert.deepEqual(JSON.parse(recoveryRecords(portable).find(record=>record.id===recoveryCampaign.id).data),recoveryCampaign)
     const child=await h.person('ArchiveTuitionChild'),household=await h.cmd('household.save',{name:'Archived tuition family'});
     await h.cmd('household.participant.add',{id:household.id,personId:child.id});await h.cmd('household.payer.propose',{id:household.id,payerId:member.id});await h.cmd('household.payer.accept',{id:household.id},member.cookie);
     const tuition=await h.cmd('family.tuition.save',{householdId:household.id,name:'Archived tuition',service:'Mat',startsMonth:'2098-01',endsMonth:'2098-03',discountBps:1000,rows:[{personId:child.id,amountCents:10000,credits:4}],requestId:'synthetic-strap-archive-tuition'});
@@ -180,6 +201,7 @@ test('MEM-001 / MEM-006 / MSG-008 / MOVE-011: native restore preserves original 
     // Private appointments and canonical booking scope travel as retained data;
     // neither a source session nor its second factor grants restored access.
     const privateMember=await h.person('ArchivePrivateMember'),privateCoach=await h.person('ArchivePrivateCoach','instructor')
+    await h.cmd('waiver.acknowledge',{id:waiver.id},privateMember.cookie)
     const privatePack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:privateMember.id,credits:3,amountCents:24000,expiresAt:'2099-12-31T00:00:00Z',eligibleServices:['Archived private Pilates']})).id})
     const privateScope={memberIds:[member.id,privateMember.id],locationIds:['studio'],doors:['all']}
     const privateGrantInput={personId:desk.id,role:'front-desk',enabled:true,rights:{booking:{enabled:true,scopes:[privateScope]},'member-record':{enabled:true,canCreate:true,scopes:[privateScope]}}}
@@ -268,7 +290,10 @@ test('MEM-001 / MEM-006 / MSG-008 / MOVE-011: native restore preserves original 
     }
     console.log('PROBE STAFF-001 native restore: manager and front desk at two locations retain original retail records, grants and audit; source sessions fail, fresh MFA is required and revoked restored replay changes nothing.');
     const privateRestoredState=await h.state(owner)
-    assert.deepEqual(privateRecords((await h.send('/api/strap/exit.json',undefined,owner)).value.tables.st_records),privateOriginals,'native restore keeps private classes, bookings, previews, original funding movements, notices, canonical grants and actions')
+    const restoredPortable=(await h.send('/api/strap/exit.json',undefined,owner)).value
+    assert.deepEqual(privateRecords(restoredPortable.tables.st_records),privateOriginals,'native restore keeps private classes, bookings, previews, original funding movements, notices, canonical grants and actions')
+    assert.deepEqual(recoveryRecords(restoredPortable),recoveryRecords(portable),'offer response fields and campaign evidence survive native restore')
+    assert.deepEqual((await h.send(recoveryPath,undefined,owner)).value.recovery,recoveryBefore,'the restored owner can read the same recovery evidence')
     assert.deepEqual(privateRestoredState.staffAccessGrants.find(g=>g.id===privateGrant.id),privateGrant)
     assert.deepEqual(privateRestoredState.appointments.find(r=>r.id===privateSeries.id).occurrences.map(o=>[o.id,o.bookingId,o.packId]),privateIdentities)
     assert.deepEqual(privateRestoredState.packs.find(p=>p.id===privatePack.id),privatePackBefore)

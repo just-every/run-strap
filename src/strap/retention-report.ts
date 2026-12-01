@@ -26,22 +26,28 @@ function recoveryOutcomes(state: State, asOf: string, timeZone: string) {
   const visits = list(state,'booking').filter(b => members.has(b.personId) && b.status === 'booked' && b.attendance === 'attended')
     .flatMap(booking => {
       const entry = state.records.get(booking.classId)
-      if (entry?.kind !== 'class' || entry.data.start > asOf) return []
+      if (entry?.kind !== 'class' || entry.data.start > asOf || !booking.checkedInAt) return []
       const {id:classId,title,start} = entry.data
-      const date = localDate(start,entry.data.timeZone ?? timeZone)
-      return [{personId:booking.personId,bookingId:booking.id,classId,title,start,
+      const classZone = entry.data.timeZone ?? timeZone
+      const date = localDate(start,classZone)
+      return [{personId:booking.personId,bookingId:booking.id,classId,title,start,timeZone:classZone,checkedInAt:booking.checkedInAt,
         url:`/app?day=${date}&class=${encodeURIComponent(classId)}#booking-${encodeURIComponent(booking.id)}`}]
     })
-  const renewalCharges = list(state,'charge').filter(charge => {
-    if (!members.has(charge.personId) || charge.amountCents <= 0 || charge.createdAt > asOf) return false
+  const renewalCharges = list(state,'charge').flatMap(charge => {
+    if (!members.has(charge.personId) || charge.amountCents <= 0 || charge.createdAt > asOf) return []
     const successor = state.records.get(charge.packId)
     const previousPackId = successor?.data.renewedFromPackId
-    if (successor?.kind !== 'pack' || successor.data.personId !== charge.personId || !previousPackId) return false
+    if (successor?.kind !== 'pack' || successor.data.personId !== charge.personId || !previousPackId) return []
     const change = state.records.get(charge.planChangeId), invoice = state.records.get(charge.invoiceId)
-    return (change?.kind === 'planChange' && change.data.status === 'applied' && change.data.mode === 'renewal'
-      && change.data.packId === previousPackId && change.data.appliedPackId === charge.packId)
-      || (invoice?.kind === 'recurringInvoice' && invoice.data.status !== 'void'
-        && invoice.data.previousPackId === previousPackId && invoice.data.packId === charge.packId)
+    if (change?.kind === 'planChange' && change.data.status === 'applied' && change.data.mode === 'renewal'
+      && change.data.packId === previousPackId && change.data.appliedPackId === charge.packId && change.data.chargeId === charge.id) {
+      return [{charge,voidedUnpaidCents:0}]
+    }
+    if (invoice?.kind === 'recurringInvoice' && invoice.data.previousPackId === previousPackId
+      && invoice.data.packId === charge.packId && invoice.data.chargeId === charge.id) {
+      return [{charge,voidedUnpaidCents:invoice.data.voidedUnpaidCents ?? 0}]
+    }
+    return []
   })
   const allocations = list(state,'contractPrepayment').flatMap(allocation => {
     const payment = state.records.get(allocation.paymentId)
@@ -57,13 +63,13 @@ function recoveryOutcomes(state: State, asOf: string, timeZone: string) {
         if (!respondedAt || respondedAt > asOf) return []
         const through = new Date(Date.parse(respondedAt)+recoveryDays*day).toISOString()
         const inWindow = (at: string) => at > respondedAt && at <= through && at <= asOf
-        const laterVisits = visits.filter(visit => visit.personId === offer.personId && inWindow(visit.start))
-        const renewals = renewalCharges.filter(charge => charge.personId === offer.personId && inWindow(charge.createdAt)).map(charge => {
+        const laterVisits = visits.filter(visit => visit.personId === offer.personId && inWindow(visit.start) && inWindow(visit.checkedInAt))
+        const renewals = renewalCharges.filter(({charge}) => charge.personId === offer.personId && inWindow(charge.createdAt)).map(({charge,voidedUnpaidCents}) => {
           const receipts = allocations.filter(({allocation,payment}) => allocation.chargeId === charge.id
             && allocation.packId === charge.packId && inWindow(payment.createdAt)).map(({allocation,payment}) => ({
               allocationId:allocation.id,paymentId:payment.id,amountCents:allocation.amountCents,url:revenueSourceUrl(payment.id)
             }))
-          return {chargeId:charge.id,url:revenueSourceUrl(charge.id),receipts,
+          return {chargeId:charge.id,url:revenueSourceUrl(charge.id),receipts,voidedUnpaidCents,
             collectedCents:receipts.reduce((total,receipt) => total+receipt.amountCents,0)}
         })
         return [{offerId:offer.id,offerUrl:'/app/leads#empty-offer-'+encodeURIComponent(offer.id),

@@ -12,6 +12,7 @@ const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.
 test('SUCCESS-004: approved class-offer responses follow later visits and allocated renewal receipts, with small cohorts inconclusive', t => fixedClock(t,import.meta.url,'2032-02-02T12:00:00Z',() => run(async h => {
   await h.confirmSetup(h.owner)
   await h.cmd('studio.save',{location:'Brooklyn',timeZone:'America/New_York'})
+  const west = await h.cmd('location.save',{name:'Los Angeles',timeZone:'America/Los_Angeles'})
   const coach = await h.person('RecoveryCoach','instructor')
   const accepted = await h.person('RecoveryAccepted'), declined = await h.person('RecoveryDeclined'), unanswered = await h.person('RecoveryUnanswered')
   const base = Date.now(), at = hours => new Date(base+hours*hour).toISOString()
@@ -23,18 +24,22 @@ test('SUCCESS-004: approved class-offer responses follow later visits and alloca
   }
   const packs = new Map()
   for (const member of [accepted,declined,unanswered]) {
-    const draft = await h.cmd('pack.prepare',{personId:member.id,credits:5,amountCents:10000,expiresAt:at(4)})
+    const draft = await h.cmd('pack.prepare',{personId:member.id,credits:5,amountCents:10000,expiresAt:at(4),eligibleLocations:'all'})
     packs.set(member.id,await h.cmd('pack.approve',{id:draft.id}))
     await h.cmd('preferences.save',{revision:0,requestId:'recovery-consent',marketingInApp:true,consentStatement:'Send me in-app class offers'},member.cookie)
   }
-  const publish = async (title, hours) => {
+  const publish = async (title, hours, locationId = 'studio') => {
     const start = at(hours)
-    const draft = await h.cmd('classes.prepare',{week:monday(start),classes:[{title,room:title,start,end:at(hours+0.25),capacity:4,instructorId:coach.id}]})
+    const draft = await h.cmd('classes.prepare',{week:monday(start),classes:[{title,room:title,start,end:at(hours+0.25),capacity:4,instructorId:coach.id,locationId}]})
     return (await h.cmd('classes.publish',{id:draft.id})).classes[0]
   }
-  const prior = await publish('Earlier visit',0.25), offered = await publish('Return to class',1), other = await publish('Later independent class',2)
+  const prior = await publish('Earlier visit',0.25), offered = await publish('Return to class',1)
+  const premature = await publish('Checked in before the response',1.5)
+  const other = await publish('Later independent class',2,west.id)
   const oldBooking = await h.cmd('booking.book',{classId:prior.id},accepted.cookie)
   await h.cmd('attendance.checkin',{id:oldBooking.id},coach.cookie)
+  const earlyBooking = await h.cmd('booking.book',{classId:premature.id},declined.cookie)
+  await h.cmd('attendance.checkin',{id:earlyBooking.id},coach.cookie)
   await advance(0.5)
   const draft = await h.cmd('lead.empty.prepare',{classId:offered.id,personIds:[accepted.id,declined.id,unanswered.id],leadMinutes:90,maxPer30Days:1,incentiveCents:0,budgetCents:0,text:'Join an upcoming class'})
   await h.cmd('lead.empty.approve',{id:draft.id,key:draft.key})
@@ -57,8 +62,6 @@ test('SUCCESS-004: approved class-offer responses follow later visits and alloca
   assert.deepEqual(await h.cmd('lead.empty.decline',declineInput,declined.cookie),response)
   await h.cmd('lead.empty.accept',{id:declineOffer.id,requestId:'recover-reaccept'},declined.cookie,409)
   const declinedBooking = await h.cmd('booking.book',{classId:other.id},declined.cookie)
-  await h.cmd('attendance.checkin',{id:acceptedBooking.id},coach.cookie)
-  await h.cmd('attendance.checkin',{id:declinedBooking.id},coach.cookie)
   const path = '/api/strap/reports/retention'
   const read = async () => {
     const report = await h.send(path,undefined,h.owner)
@@ -66,34 +69,44 @@ test('SUCCESS-004: approved class-offer responses follow later visits and alloca
     assert.equal(report.headers.get('cache-control'),'no-store')
     return report.value.recovery.campaigns.find(campaign => campaign.campaignId===draft.id)
   }
-  assert.deepEqual((await read()).cohorts.map(cohort => cohort.attendedVisits),[0,0],'previous visits and future check-ins stay outside the observed results')
+  assert.deepEqual((await read()).cohorts.map(cohort => cohort.attendedVisits),[0,0],'past visits and future classes stay outside the observed results')
   await advance(2)
+  await h.cmd('attendance.checkin',{id:acceptedBooking.id},coach.cookie)
+  await h.cmd('attendance.checkin',{id:declinedBooking.id},coach.cookie)
   let campaign = await read()
   assert.equal(campaign.unansweredOffers,1)
   assert.deepEqual(campaign.cohorts.map(c => [c.response,c.memberCount,c.status,c.small,c.rows[0].laterVisits.map(v => v.bookingId)]),[
     ['accepted',1,'inconclusive',true,[acceptedBooking.id]],['declined',1,'inconclusive',true,[declinedBooking.id]]
   ])
-  for (const member of [accepted,declined]) {
-    const preview = await h.cmd('plan.change.prepare',{packId:packs.get(member.id).id,mode:'renewal',credits:5,amountCents:12000,expiresAt:at(24*30),requestId:'recovery-renew-'+member.id})
-    await h.cmd('plan.change.accept',{id:preview.id,key:preview.key},member.cookie)
-  }
+  assert.equal(campaign.cohorts[1].rows[0].laterVisits[0].timeZone,'America/Los_Angeles')
+  const recurring = await h.cmd('plan.recurring.prepare',{packId:packs.get(accepted.id).id,intervalMonths:1,requestId:'recovery-recurring'})
+  await h.cmd('plan.recurring.accept',{id:recurring.id,key:recurring.key},accepted.cookie)
+  const preview = await h.cmd('plan.change.prepare',{packId:packs.get(declined.id).id,mode:'renewal',credits:5,amountCents:12000,expiresAt:at(24*30),requestId:'recovery-renew'})
+  await h.cmd('plan.change.accept',{id:preview.id,key:preview.key},declined.cookie)
   await advance(2)
   await h.cmd('studio.save',{location:'Brooklyn',timeZone:'America/New_York'})
   let state = await h.state()
-  const renewalCharge = member => state.charges.find(charge => charge.planChangeId && charge.personId===member.id)
-  const paidCharge = renewalCharge(accepted), unpaidCharge = renewalCharge(declined)
-  const payment = await h.cmd('payment.record',{personId:accepted.id,amountCents:12000,reference:'recovery-renewal-paid'})
+  const paidCharge = state.charges.find(charge => charge.invoiceId && charge.personId===accepted.id)
+  const unpaidCharge = state.charges.find(charge => charge.planChangeId && charge.personId===declined.id)
+  const payment = await h.cmd('payment.record',{personId:accepted.id,amountCents:7500,reference:'recovery-renewal-paid'})
   const allocation = await h.cmd('contract.prepayment.record',{packId:paidCharge.packId,chargeId:paidCharge.id,paymentId:payment.id,amountCents:7500,reference:'recovery-renewal-allocation'})
   await h.cmd('payment.record',{personId:declined.id,amountCents:12000,reference:'recovery-unallocated-receipt'})
+  await h.cmd('contract.jurisdiction.save',{personId:accepted.id,region:'NY',evidenceReference:'recovery-jurisdiction'})
+  const cancellation = await h.cmd('plan.cancellation.statutory',{packId:paidCharge.packId,reasonCode:'cooling-off',documentedAt:new Date().toISOString(),evidenceReference:'recovery-cooling-off',requestId:'recovery-cancel'},accepted.cookie)
   state = await h.state()
+  assert.equal(cancellation.status,'applied')
+  assert.equal(state.recurring.invoices.find(invoice => invoice.id===paidCharge.invoiceId).voidedUnpaidCents,2500)
   campaign = await read()
   const [paid,unpaid] = campaign.cohorts.map(cohort => cohort.rows[0])
   assert.deepEqual(campaign.cohorts.map(cohort => cohort.collectedRenewalCents),[7500,0])
+  assert.equal(paid.renewals[0].voidedUnpaidCents,2500)
   assert.deepEqual(paid.renewals[0].receipts.map(r => [r.paymentId,r.allocationId,r.amountCents]),[[payment.id,allocation.id,7500]])
   assert.deepEqual(unpaid.renewals.map(r => [r.chargeId,r.collectedCents,r.receipts]),[[unpaidCharge.id,0,[]]])
   const page = await h.send('/app/retention',undefined,h.owner)
   assert.equal(page.status,200)
   assert.match(page.text,/Inconclusive \(small cohort, follow-up incomplete\)/)
+  assert.match(page.text,/\$25\.00 unpaid amount voided/)
+  assert.match(page.text,/PST<\/time>/)
   assert.match(page.text,/1 later visit · \$0\.00 collected on renewals/)
   for (const row of [paid,unpaid]) {
     for (const url of [row.offerUrl,row.laterVisits[0].url,row.renewals[0].url,...row.renewals[0].receipts.map(r => r.url)]) {
@@ -107,6 +120,13 @@ test('SUCCESS-004: approved class-offer responses follow later visits and alloca
     assert.equal((await h.send(url,undefined,declined.cookie)).status,403)
     assert.equal((await h.send(url,undefined,coach.cookie)).status,403)
   }
+  await run(async otherStudio => {
+    await otherStudio.confirmSetup(otherStudio.owner)
+    assert.equal((await otherStudio.send(path,undefined,h.owner)).status,401)
+    const ownReport = await otherStudio.send(path,undefined,otherStudio.owner)
+    assert.equal(ownReport.status,200)
+    assert.deepEqual(ownReport.value.recovery.campaigns,[])
+  })
   assert.equal((await h.state()).version,state.version,'the report and evidence links are read-only')
   if (process.env.STRAP_PROOF_DIR || process.env.CI) await (await import('./reports-browser.mjs')).recoveryOutcomesBrowser(h,campaign)
   await h.cmd('preferences.save',{revision:1,requestId:'recovery-opt-out',marketingInApp:false},declined.cookie)
