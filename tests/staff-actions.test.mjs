@@ -596,6 +596,7 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
       if(entry.name==='lead.nurture.purchase')Object.assign(input,{id:nurtureDeskOffer.id,key:nurtureDeskOffer.key,confirm:true});
       if(entry.name==='intro.preview') Object.assign(input,{personId:introDeskMember.id,offerId:introStaffPreview.offerId});
       if(entry.name==='intro.purchase') Object.assign(input,{id:introStaffPreview.id,key:introStaffPreview.key,confirm:true});
+      if(entry.name==='appointment.client.slot.preview') input.personId=ben.id;
       if(entry.name==='contract.authority.revoke')input.id=contractGrant.id;
       if(['plan.cancellation.stop','plan.cancellation.statutory'].includes(entry.name))input.packId=contractPack.id;
       if (entry.name==='freeze.request') Object.assign(input,{packId:freezePack.id,freezeTypeId:freezeType.id,startAt:'2098-01-02',reason:'Unrelated member'});

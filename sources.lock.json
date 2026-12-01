@@ -4782,7 +4782,7 @@
       "executable": false
     },
     "tests/staff-actions.test.mjs": {
-      "sha256": "c9ac91c7e02c6549466d0c19dc7770aa6f014e4d14e2eb02046e6c5b2bca2962",
+      "sha256": "d31239cb4e13fef2260813283b6129db1c95bba8101ee1347b4bc57874e4287f",
       "executable": false
     },
     "tests/staff-rights-browser.mjs": {
