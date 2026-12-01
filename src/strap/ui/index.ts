@@ -12,6 +12,7 @@ import { teachingPayPage } from './teaching-pay'
 import { bulkResult } from './booking-actions'
 import { revenuePage } from './revenue'
 import { renewalsPage } from './renewals'
+import { renewalForecastPage } from './renewal-forecast'
 import { retentionPage } from './retention'
 import { reportsPage } from './reports'
 import { agentPage } from './agent'
@@ -48,6 +49,7 @@ export async function renderApp(state: any, target: string, notice: { message?: 
         : current === '/app/profile' ? memberProfilePage(state) : current === '/app/substitutions' ? substitutionsPage(state,notice) : current === '/app/referrals' ? referralsPage(state) : (current === '/app/leads' || current === '/app/offers') ? leadsPage(state,query) : current === '/app/people' ? peoplePage(state, query)
           : current === '/app/makeups' ? `<div class="page single"><div class="page-main"><div class="page-title"><h1>Absences and makeups</h1></div>${makeupsPanel(state)}</div></div>` : current === '/app/packs' ? packsPage(state, query)
             : current === '/app/renewals' ? renewalsPage(state, query)
+            : current === '/app/renewal-forecast' ? renewalForecastPage(state.renewalForecast)
             : current === '/app/retention' ? retentionPage(state)
             : current === '/app/import' ? importPage(state, notice)
               : current === '/app/agent' ? agentPage(state, notice)

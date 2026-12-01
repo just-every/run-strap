@@ -21,6 +21,9 @@ export function contractNotice(tx: Transaction, source: string, personId: string
 }
 export type BillingConnection = {connection_id:string;origin:string};
 const connectionSQL = "SELECT connection_id,origin FROM st_contract_connections WHERE id='billing'";
+export const readBillingConnection = (db: D1Database) => db.prepare(connectionSQL).first<BillingConnection>();
+export const recurringConnectionCurrent = (terms: RecordData, connection: BillingConnection | null, origin: string | undefined) =>
+  !!connection && connection.connection_id === terms.connectionId && connection.origin === origin && terms.billingOrigin === origin;
 const fenceConnection = (tx: Transaction, connection: BillingConnection) => tx.sql.push(tx.statement("INSERT INTO st_assert(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM st_contract_connections WHERE id='billing' AND connection_id=? AND origin=?) THEN 1 ELSE 0 END",connection.connection_id,connection.origin));
 const stopPathFor = (termsId: string) => `/app/packs#recurring-${encodeURIComponent(termsId)}`;
 const debtOnly = 'This authorizes studio-balance debt only. No card or bank payment is authorized or collected.';
@@ -115,32 +118,55 @@ export function remindRecurringTerms(tx: Transaction, terms: RecordData, at = no
     contractNotice(tx,reminderId,terms.personId,'Recurring invoice agreement reminder',body);
   }
 }
+export const recurringFreezeAtDue = (state: State, terms: RecordData) =>
+  list(state,'freeze').find(f => f.packId === terms.currentPackId && ['scheduled','active'].includes(f.status) && f.startAt <= terms.nextRenewalAt && (!f.endAt || f.endAt > terms.nextRenewalAt));
+
+export function recurringInvoiceSourceIssue(state: State, terms: RecordData, pack: RecordData) {
+  const member = state.people.find(p => p.id === terms.personId);
+  if (!member?.active || member.erasedAt || pack.expiresAt !== terms.nextRenewalAt || JSON.stringify(packTerms(pack)) !== JSON.stringify({credits:terms.credits,amountCents:terms.amountCents,entitlement:terms.entitlement,eligibleServices:terms.eligibleServices,priorityBooking:terms.priorityBooking,guestTerms:terms.guestTerms})) return 'source_terms_changed';
+  if (signingMissing(state,terms.personId,terms.eligibleServices ?? []).length) return 'waiver_signature_required';
+  if (intakeMissing(state,terms.personId,terms.eligibleServices ?? []).length) return 'intake_completion_required';
+  return null;
+}
+
+export function recurringInvoicePrice(state: State, terms: RecordData, packId: string) {
+  const due = terms.nextRenewalAt;
+  const amendment = list(state,'renewalDisclosure').find(d => d.termsId === terms.id && d.acceptedAtPrice && !d.appliedAtPrice && d.status === 'delivered');
+  if (amendment && (
+    amendment.packId !== packId || amendment.dueAt !== due || amendment.currentAmountCents !== terms.amountCents ||
+    amendment.acceptedTermsKey !== terms.key || amendment.acceptanceKey !== amendment.key ||
+    !Number.isInteger(amendment.requiredNoticeDays) || amendment.requiredNoticeDays !== terms.noticeLeadDays ||
+    !amendment.deliveredAt || Date.parse(amendment.deliveredAt) + amendment.requiredNoticeDays * 86400000 > Date.parse(due) ||
+    amendment.acceptByAt !== due || amendment.acceptedAtPrice >= amendment.acceptByAt ||
+    (terms.currentPriceDisclosureId ?? null) !== amendment.priorPriceDisclosureId
+  )) return null;
+  return {amendment,amountCents:amendment?.proposedAmountCents ?? terms.amountCents};
+}
+
 /** One sweep issues only the current due period; elapsed periods require review. */
 export async function applyDueRecurringInvoices(tx: Transaction) {
-  const at = now(), connection = await tx.db.prepare(connectionSQL).first<BillingConnection>();
+  const at = now(), connection = await readBillingConnection(tx.db);
   for (const terms of list(tx.state,'recurringTerms').filter(r => ['active','needs_review'].includes(r.status))) {
     // Native archives exclude the live connection epoch, even at the same origin.
-    if (!connection || connection.connection_id !== terms.connectionId || connection.origin !== tx.notices.origin || terms.billingOrigin !== tx.notices.origin) {
+    if (!connection || !recurringConnectionCurrent(terms,connection,tx.notices.origin)) {
       if (terms.status === 'active') tx.put('recurringTerms',{...terms,status:'needs_reconnection',failure:!connection || connection.connection_id !== terms.connectionId ? 'fresh_member_acceptance_required' : 'billing_origin_changed'}); continue;
     }
     fenceConnection(tx,connection);
     remindRecurringTerms(tx,terms,at);
     if (terms.status !== 'active' || terms.nextRenewalAt > at) continue;
-    if (list(tx.state,'freeze').some(f => f.packId === terms.currentPackId && ['scheduled','active'].includes(f.status) && f.startAt <= terms.nextRenewalAt && (!f.endAt || f.endAt > terms.nextRenewalAt))) continue;
+    if (recurringFreezeAtDue(tx.state,terms)) continue;
     const due = terms.nextRenewalAt, expiresAt = nextInvoiceAt(due,terms.intervalMonths,terms.billingDay,terms.timeZone);
     insist(expiresAt > due,'invalid_billing_cycle',409);
     if (expiresAt <= at) {
       tx.put('recurringTerms',{...terms,status:'needs_review',failure:'billing_period_already_ended',failedAt:at,reviewDueAt:due,reviewTermEndAt:expiresAt}); continue;
     }
-    const pack = record(tx.state,terms.currentPackId,'pack'), member = tx.state.people.find(p => p.id === terms.personId);
-    if (!member?.active || member.erasedAt || pack.expiresAt !== due || JSON.stringify(packTerms(pack)) !== JSON.stringify({credits:terms.credits,amountCents:terms.amountCents,entitlement:terms.entitlement,eligibleServices:terms.eligibleServices,priorityBooking:terms.priorityBooking,guestTerms:terms.guestTerms})) {
-      tx.put('recurringTerms',{...terms,status:'needs_review',failure:'source_terms_changed',failedAt:at}); continue;
+    const pack = record(tx.state,terms.currentPackId,'pack');
+    const sourceIssue = recurringInvoiceSourceIssue(tx.state,terms,pack);
+    const price = sourceIssue ? null : recurringInvoicePrice(tx.state,terms,pack.id);
+    if (!price) {
+      tx.put('recurringTerms',{...terms,status:'needs_review',failure:sourceIssue ?? 'accepted_price_source_changed',failedAt:at}); continue;
     }
-    if(signingMissing(tx.state,terms.personId,terms.eligibleServices ?? []).length) {tx.put('recurringTerms',{...terms,status:'needs_review',failure:'waiver_signature_required',failedAt:at});continue;}
-    if(intakeMissing(tx.state,terms.personId,terms.eligibleServices ?? []).length) {tx.put('recurringTerms',{...terms,status:'needs_review',failure:'intake_completion_required',failedAt:at});continue;}
-    const amendment=list(tx.state,'renewalDisclosure').find(d=>d.termsId===terms.id&&d.acceptedAtPrice&&!d.appliedAtPrice&&d.status==='delivered');
-    if(amendment&&(amendment.packId!==pack.id||amendment.dueAt!==due||amendment.currentAmountCents!==terms.amountCents||amendment.acceptedTermsKey!==terms.key||amendment.acceptanceKey!==amendment.key||!Number.isInteger(amendment.requiredNoticeDays)||amendment.requiredNoticeDays!==terms.noticeLeadDays||!amendment.deliveredAt||Date.parse(amendment.deliveredAt)+amendment.requiredNoticeDays*86400000>Date.parse(due)||amendment.acceptByAt!==due||amendment.acceptedAtPrice>=amendment.acceptByAt||(terms.currentPriceDisclosureId ?? null)!==amendment.priorPriceDisclosureId)){tx.put('recurringTerms',{...terms,status:'needs_review',failure:'accepted_price_source_changed',failedAt:at});continue;}
-    const invoiceAmountCents=amendment?.proposedAmountCents ?? terms.amountCents;
+    const {amendment,amountCents:invoiceAmountCents} = price;
     const invoiceId = `invoice:${terms.id}:${due}`;
     insist(!tx.state.records.has(invoiceId),'recurring_invoice_already_exists',409);
     tx.reached(due); tx.future(expiresAt);

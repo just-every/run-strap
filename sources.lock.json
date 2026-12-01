@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8c88735a9097486bccdd797835bb823df3d6179703a85a583f8ad0c69dcf6f2c",
+      "sha256": "8d1e13c3120fcbc96f0a98a41332d7e1688c9fa1aa90f857011a43614092ef39",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5bf2a98663551c36f5d40c8b5f6d9047862cd2cf172a83129e23ead54b737498",
+      "sha256": "fef08dff89c3881c8314236b0bace5f087d11cce76854072745527119a7ac78a",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "82905f3645b88b65916d0a8560f080680b4d0ceece40b78c11b5ef704e7b8241",
+      "sha256": "f99ef1e01d1b3185a179c56126faced0a7124c06664871d73311f166af4fe02a",
       "executable": false
     },
     "docs/classes.md": {
@@ -3306,7 +3306,7 @@
       "executable": false
     },
     "src/strap/domain/contract-billing.ts": {
-      "sha256": "ab42510d8ef592c513f726198e96b9cd42b648eadd762050f2e14330d599b9e9",
+      "sha256": "e58b853407fe5e98c1c7b2173c0db424e71f50f467a2c625a889c9900caea292",
       "executable": false
     },
     "src/strap/domain/contract-cancellations.ts": {
@@ -3630,7 +3630,7 @@
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "0277a630ef7bce0a0e812432dd2bbcfbcdc02541870b255a1226bb32ecfaa39c",
+      "sha256": "01a3e0c4738027a0ef1fbaeee4ad30af7fa331abccee4d937194603e179a7545",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -3729,6 +3729,10 @@
       "sha256": "442683633646028bf7476307eeffae79a8c36e2bdf350361ee716202527b4b6f",
       "executable": false
     },
+    "src/strap/renewal-forecast.ts": {
+      "sha256": "586568c9fbfd00e0367d10f97bd7e6138c6e3b9f7ddf36ce69881bebad4fc207",
+      "executable": false
+    },
     "src/strap/report-exports.ts": {
       "sha256": "7a041d8b9460c28194891760f1927ede3cf7a551ebd1c7d0fbb452f45cbf435f",
       "executable": false
@@ -3758,7 +3762,7 @@
       "executable": false
     },
     "src/strap/security/gate.ts": {
-      "sha256": "060e47d9c6db4454fc01c01b42a9b3fb582e49f70fd8d2445f17990f0eb94bcb",
+      "sha256": "b16016e8908a04b44478654d1ceca1b51ba42c08ea39389137baba40b75c713b",
       "executable": false
     },
     "src/strap/security/manager.ts": {
@@ -3978,7 +3982,7 @@
       "executable": false
     },
     "src/strap/ui/index.ts": {
-      "sha256": "6ea74079981e9de89a709bd09e4ecc785177be0e7b577d9a827aeb6e5d399870",
+      "sha256": "2f64f6577654fe7347479851af73d0ebeb997b75126f47ab11969ed2fb46abe7",
       "executable": false
     },
     "src/strap/ui/intake.ts": {
@@ -4081,6 +4085,10 @@
       "sha256": "9be18e3032e2a1b77a3897ab413f77637d0e3762c5fa9bfdc68dbd1340f3b6c0",
       "executable": false
     },
+    "src/strap/ui/renewal-forecast.ts": {
+      "sha256": "7623997cb6f0c3845b13a850308cad91c03ecf8f06d27544a02e176d8b638ea2",
+      "executable": false
+    },
     "src/strap/ui/renewals.ts": {
       "sha256": "c676a75983071ca974ea0963cfc631509de4e55e65fe3ae30be11c94c2267d43",
       "executable": false
@@ -4126,7 +4134,7 @@
       "executable": false
     },
     "src/strap/ui/shell.ts": {
-      "sha256": "cc362943de773344064363e11316a30e3d578ce048a805877aad1bc294ccd6b6",
+      "sha256": "16716767ee5b0ec64b0105366032270658b6a05640171bca2915c1b967fa069b",
       "executable": false
     },
     "src/strap/ui/signing-documents.ts": {
@@ -4702,7 +4710,7 @@
       "executable": false
     },
     "tests/reports.test.mjs": {
-      "sha256": "94d208b6fd5b7099033c8da4408d0cfb0804eb73ad7fee64956639ce382004c1",
+      "sha256": "f65e0a17523eb879f390badb1ff7ee93a9c324140ed8861f964c22ae4a160970",
       "executable": false
     },
     "tests/reservations-browser.mjs": {

@@ -7,6 +7,88 @@ import { parseCsv, assertReportDownloads, assertCancellationDownload, assertNati
 const hour = 3_600_000
 const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10) }
 
+test('BILL-013: the authorized renewal forecast follows freezes and terminations without issuing invoices or taking payments', t => fixedClock(t,import.meta.url,'2027-04-01T12:00:00Z',() => run(async h => {
+  await h.confirmSetup(h.owner)
+  await h.cmd('studio.save',{location:'East Studio',timeZone:'America/Chicago'})
+  const west = await h.cmd('location.save',{name:'West Studio',timeZone:'America/Los_Angeles'})
+  const frozen = await h.person('Frozen'), ending = await h.person('Ending'), westMember = await h.person('WestMember')
+  const finance = await h.person('Finance'), instructor = await h.person('Coach','instructor')
+  const due = '2027-06-02T02:00:00.000Z'
+  const agreement = async (member,planName,amountCents,locationId,accepted = true) => {
+    const draft = await h.cmd('pack.prepare',{personId:member.id,kind:'unlimited',planName,amountCents,expiresAt:due,locationId})
+    const pack = await h.cmd('pack.approve',{id:draft.id})
+    const proposal = await h.cmd('plan.recurring.prepare',{packId:pack.id,intervalMonths:1,requestId:`forecast-${pack.id}`})
+    return accepted ? h.cmd('plan.recurring.accept',{id:proposal.id,key:proposal.key},member.cookie) : proposal
+  }
+  const travel = await agreement(frozen,'Monthly Mat',12000,'studio')
+  const cancellation = await agreement(ending,'Monthly Barre',9000,'studio')
+  const westTerms = await agreement(westMember,'Monthly Mat',4000,west.id)
+  await agreement(frozen,'Unsigned plan',50000,'studio',false)
+
+  const api = '/api/strap/reports/renewal-forecast', pagePath = '/app/renewal-forecast'
+  const get = async (query = {}, cookie = h.owner) => {
+    const response = await h.send(api+'?'+new URLSearchParams(query),undefined,cookie)
+    assert.equal(response.status,200,response.text)
+    return response.value
+  }
+  const initial = await get({from:'2027-06-01',to:'2027-06-01'})
+  assert.deepEqual(new Set(initial.rows.map(row => row.agreementId)), new Set([travel.id,cancellation.id,westTerms.id]))
+  assert.ok(initial.rows.every(row => row.status === 'scheduled' && row.date === '2027-06-01' && row.dueAt === due))
+  assert.deepEqual(initial.dailyTotals,[{date:'2027-06-01',invoiceCount:3,expectedCents:25000}])
+  assert.equal((await get({from:'2027-06-02'})).rows.length,0)
+  assert.equal((await h.send(api+'?from=2027-02-30',undefined,h.owner)).status,400)
+
+  const type = await h.cmd('freeze.type.save',{name:'Travel',reason:'Agreed travel',feeCents:0,defaultLengthDays:5,maxLengthDays:30,allowedStartDays:[1,2,3,4,5,6,7]})
+  const freeze = await h.cmd('freeze.prepare',{packId:travel.packId,freezeTypeId:type.id,startAt:'2027-04-10',endAt:'2027-04-15',requestId:'forecast-freeze'})
+  await h.cmd('freeze.confirm',{id:freeze.id,key:freeze.key,requestId:'forecast-freeze-confirm'})
+  const shifted = await get()
+  const shiftedRow = shifted.rows.find(row => row.agreementId === travel.id)
+  assert.deepEqual([shiftedRow.date,shiftedRow.dueAt,shiftedRow.amountCents,shiftedRow.status],['2027-06-06',freeze.effects.revisedRenewalAt,12000,'scheduled'])
+  assert.deepEqual(shifted.dailyTotals,[{date:'2027-06-01',invoiceCount:2,expectedCents:13000},{date:'2027-06-06',invoiceCount:1,expectedCents:12000}])
+
+  await h.cmd('plan.cancellation.reason.save',{code:'relocation',label:'Moved away',active:true,revision:0})
+  const termination = await h.cmd('plan.cancellation.prepare',{packId:cancellation.packId,effectiveAt:'2027-04-30T12:00:00Z',reason:'Member is moving',reasonCode:'relocation',requestId:'forecast-terminate'})
+  await h.cmd('plan.cancellation.confirm',{id:termination.id,key:termination.key,requestId:'forecast-terminate-confirm'})
+  const before = await h.state()
+  const report = await get()
+  const canceled = report.rows.find(row => row.agreementId === cancellation.id)
+  assert.deepEqual([canceled.date,canceled.amountCents,canceled.status,canceled.terminationDate],['2027-06-01',9000,'canceled','2027-04-30'])
+  assert.deepEqual(report.dailyTotals,[{date:'2027-06-01',invoiceCount:1,expectedCents:4000},{date:'2027-06-06',invoiceCount:1,expectedCents:12000}])
+  assert.deepEqual(report.totals,{invoiceCount:2,expectedCents:16000})
+  const selected = await get({location:'studio',plan:'unlimited: Monthly Mat'})
+  assert.deepEqual(selected.rows.map(row => row.agreementId),[travel.id])
+  assert.deepEqual(selected.totals,{invoiceCount:1,expectedCents:12000})
+  const page = await h.send(pagePath+'?location=studio&plan=unlimited%3A+Monthly+Mat',undefined,h.owner)
+  assert.equal(page.status,200)
+  assert.match(page.text,/<h1>Renewal invoice forecast<\/h1>/)
+  assert.match(page.text,/\$120\.00<\/strong> expected across 1 scheduled invoice/)
+  assert.ok(page.text.includes(`data-agreement-id="${travel.id}"`))
+  assert.ok(!page.text.includes(`data-agreement-id="${westTerms.id}"`))
+  const after = await h.state()
+  assert.equal(after.version,before.version)
+  assert.deepEqual(after.recurring.invoices,before.recurring.invoices)
+  assert.deepEqual(after.charges,before.charges)
+  assert.deepEqual(after.payments,before.payments)
+
+  for (const person of [frozen,instructor]) for (const path of [api,pagePath]) {
+    assert.equal((await h.send(path,undefined,person.cookie)).status,403)
+  }
+  const grant = right => h.cmd('staff.access.grant',{personId:finance.id,role:'finance',enabled:true,rights:{
+    [right]:{enabled:true,scopes:[{memberIds:[frozen.id,westMember.id],locationIds:['studio'],doors:['all']}]},
+  }})
+  await grant('exports')
+  assert.equal((await h.send(api,undefined,finance.cookie)).value.error,'mfa_enrollment_required')
+  await h.enroll(finance.cookie)
+  const financeReport = await get({},finance.cookie)
+  assert.deepEqual(financeReport.rows.map(row => row.agreementId),[travel.id])
+  assert.deepEqual(financeReport.locations,[{id:'studio',name:'East Studio'}])
+  assert.deepEqual(financeReport.plans,['unlimited: Monthly Mat'])
+  assert.equal((await h.send(pagePath,undefined,finance.cookie)).status,200)
+  assert.equal((await get({location:west.id},finance.cookie)).totals.expectedCents,0)
+  await grant('collection')
+  for (const path of [api,pagePath]) assert.equal((await h.send(path,undefined,finance.cookie)).status,403)
+})))
+
 test('RPT-002 / RPT-006: attendance, usable-seat occupancy and historical member/staff cancellations drill to their public source records', () => run(async h => {
   await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
   await h.cmd('studio.save',{location:'Nashville',timeZone:'America/Chicago'})

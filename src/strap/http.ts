@@ -31,6 +31,8 @@ import { historyExport, historyCsv } from './staff-history'
 import { retentionReport } from './retention-report'
 import { leadReport } from './lead-report'
 import { renewalWorklist } from './domain/renewals'
+import { readBillingConnection } from './domain/contract-billing'
+import { canReadRenewalForecast, renewalForecast } from './renewal-forecast'
 import { reconcileReminderFailures } from './domain/class-reminders'
 import { teachingPay } from './domain/teaching-pay'
 import { load, loadSystem, Transaction } from './domain/store'
@@ -63,7 +65,7 @@ const downloadName = (name: string) => name.normalize('NFKD').replace(/[\u0300-\
 
 const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers })
-const pages = new Set(['/app/payouts','/app/widget','/app/courses','/app/time-clock', '/app/retail', '/app/referrals', '/app/offers', '/app/intake', '/app/tuition', '/app/households', '/app/household', '/app/makeups', '/app', '/app/classes', '/app/people', '/app/packs', '/app/import', '/app/agent', '/app/studio', '/app/reports', '/app/revenue', '/app/renewals', '/app/retention', '/app/teaching-pay', '/app/recognition', '/app/leads', '/app/substitutions', '/app/profile', '/app/integrations', '/app/security'])
+const pages = new Set(['/app/payouts','/app/widget','/app/courses','/app/time-clock', '/app/retail', '/app/referrals', '/app/offers', '/app/intake', '/app/tuition', '/app/households', '/app/household', '/app/makeups', '/app', '/app/classes', '/app/people', '/app/packs', '/app/import', '/app/agent', '/app/studio', '/app/reports', '/app/revenue', '/app/renewals', '/app/renewal-forecast', '/app/retention', '/app/teaching-pay', '/app/recognition', '/app/leads', '/app/substitutions', '/app/profile', '/app/integrations', '/app/security'])
 const preparations = ['plan.cancellation.prepare','lead.success.prepare','attendance.plan.prepare','recommendation.prepare', 'classes.prepare', 'pack.prepare', 'reminder.prepare', 'booking.change.prepare', 'series.prepare', 'series.change.prepare']
 
 /** The owner's list of people who can sign in, with their factor counts, for resets and finance grants. */
@@ -80,7 +82,7 @@ async function state(env: Bindings, who: Actor, report = false): Promise<Record<
   if (who.role === 'finance') {
     const operator = await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{ name: string }>()
     const loaded=await load(env.DB,who)
-    return { ...await financeSnapshot(env.DB, who), payoutAccessAvailable:await payoutAccessAvailable(env,loaded.state,loaded.who), classes: [], displayName: operator?.name ?? '', mfa }
+    return { ...await financeSnapshot(env.DB, who), payoutAccessAvailable:await payoutAccessAvailable(env,loaded.state,loaded.who), renewalForecastAvailable:canReadRenewalForecast(loaded.state,loaded.who), classes: [], displayName: operator?.name ?? '', mfa }
   }
   if (who.role === 'manager') {
     const operator = await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{ name: string }>()
@@ -102,9 +104,18 @@ async function revenueState(env: Bindings, who: Actor) {
   return {...current,locations:current.locations ?? locations(loaded.state).filter(l => !loaded.who.staffAccess || hasStaffRight(loaded.state,loaded.who,'exports',undefined,l.id)),recurringRevenueSources:recurringRevenueSources(loaded.state,loaded.who)}
 }
 
+async function renewalForecastState(env: Bindings, who: Actor, query: URLSearchParams) {
+  const loaded = await load(env.DB,who)
+  return renewalForecast(loaded.state,loaded.who,await readBillingConnection(env.DB),env.AUTH_ORIGIN,query)
+}
+
 async function appState(env: Bindings, who: Actor, target: string) {
   const url = new URL(target,env.AUTH_ORIGIN)
   if(url.pathname==='/app/payouts')return {...await state(env,who),payoutReconciliation:await payoutReport(env,who)}
+  if (url.pathname === '/app/renewal-forecast') {
+    const report = await renewalForecastState(env,who,url.searchParams)
+    return {...await state(env,who),renewalForecast:report}
+  }
   if (url.pathname === '/app/revenue') {
     const current = await revenueState(env,who)
     if (who.role !== 'owner') return current
@@ -356,6 +367,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         const loaded = await load(env.DB,who), report = renewalWorklist(loaded.state,loaded.who,url.searchParams)
         return json(report)
       }
+      if (path === '/api/strap/reports/renewal-forecast') return json(await renewalForecastState(env,who,url.searchParams))
       if (/^\/api\/strap\/reports\/finance(?:\.(csv|xlsx))?$/.test(path)) {
         if (who.role !== 'owner' || !who.isOwner) fail('owner_required',403)
         const loaded=await load(env.DB,who), report=financeReport(loaded.state,url.searchParams)
