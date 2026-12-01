@@ -22,7 +22,7 @@ test('SUCCESS-006 cited demand, additional/retimed/covered classes and fresh hum
     const at=hours=>new Date(+start+hours*3600000).toISOString()
     const monday=new Date(start);monday.setUTCDate(monday.getUTCDate()-((monday.getUTCDay()+6)%7))
     const fields=(title,hour,capacity=1)=>({title,service:'Mat',room:'Garden room',start:at(hour),end:at(hour+1),capacity,instructorId:original.id})
-    const raw=await h.cmd('classes.prepare',{week:monday.toISOString().slice(0,10),classes:[fields('Morning Mat',0),fields('Quiet Mat',3,8),fields('Evening Mat',9)]})
+    const raw=await h.cmd('classes.prepare',{week:monday.toISOString().slice(0,10),classes:[fields('Morning Mat',0),fields('Quiet Mat',3,8),fields('Evening Mat',8)]})
     const {classes:[full,quiet,evening]}=await h.cmd('classes.publish',{id:raw.id})
     const booked=await h.cmd('booking.book',{classId:full.id},ana.cookie)
     await h.cmd('booking.book',{classId:full.id},ben.cookie)

@@ -4410,7 +4410,7 @@
       "executable": false
     },
     "tests/demand.test.mjs": {
-      "sha256": "f0027de87ca5108be5f8da2b84cee3704a52a54630fee3b6f1e3332d192ea110",
+      "sha256": "46c3b62279d82bfdd631dcdf5906a7a96a3fc2b80701829669ce9f26b94d5b95",
       "executable": false
     },
     "tests/demo-worker.ts": {
