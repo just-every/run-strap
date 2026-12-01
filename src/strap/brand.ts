@@ -1,13 +1,15 @@
 import defaults from '../branding.json'
 import { profile } from './profile'
+import { installedTheme, installationThemeResponse } from '../installation-theme'
 import { ink } from '../base/theme-frame'
 
 export const branding = profile.brand ?? defaults
-export const themePath = profile.brand ? '/brand/installation.css' : '/rer-theme.css'
+export const themePath = profile.brand ? '/brand/installation.css' : installedTheme
 
 export function installationTheme(request: Request): Response | null {
-  const color = profile.brand?.primaryColor
-  if (!color || new URL(request.url).pathname !== themePath || !['GET', 'HEAD'].includes(request.method)) return null
+  if (!profile.brand) return installationThemeResponse(request)
+  const color = profile.brand.primaryColor
+  if (new URL(request.url).pathname !== themePath || !['GET', 'HEAD'].includes(request.method)) return null
   const css = `@import url('/rer-theme.css');
 :root:root {
   --rer-accent: ${color};

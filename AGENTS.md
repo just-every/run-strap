@@ -4,7 +4,7 @@ Run from the checkout root with `rer dev`. It installs and prepares a fresh chec
 
 Read README.md and ACCEPTANCE.md. Product HTTP routes live in src/strap/http.ts, domain services in src/strap/domain, server-rendered screens in src/strap/ui, and the member move-in adapter in src/strap/movein. D1 migrations are append-only in migrations/core. Every handler authenticates and authorizes independently. Agent keys prepare; native human owners approve exact drafts.
 
-For adapting the installed app, start with [Adapting Strap](docs/ADAPTING.md) and the [Juniper Legal example](examples/juniper-legal/README.md). Keep business-specific profile values under examples.
+For adaptation, use the [build-time profile guide](docs/ADAPTING.md) with the [Juniper Legal example](examples/juniper-legal/README.md), or the [brand and inquiry workflow guide](docs/ADAPT-STRAP.md) with the [Fernleaf example](examples/fernleaf-field-services/README.md). Keep business-specific profile values under examples.
 
 Run pnpm run test:strap and pnpm run test:archive for changed flows, pnpm run typecheck for source, and rer verify for the full local plan. GitHub Verify shards the same plan. Build and deploy do not run tests. Tests stay below the cap in test-budget.json. No mock application data or fallback behavior.
 

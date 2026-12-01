@@ -36,4 +36,4 @@ export const installedIdentity: LobbyIdentity = profile.brand ? {
   accentColor: profile.brand.primaryColor,
   theme: themePath,
   band: undefined,
-} : identity
+} : { ...identity, theme: themePath }

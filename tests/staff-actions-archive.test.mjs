@@ -30,7 +30,7 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
   try {
     await checkout(source);await checkout(restored)
     await exec(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'d1','migrations','apply','foundation','--local'],{cwd:source,env:{...process.env,CI:'true',WRANGLER_SEND_METRICS:'false'},maxBuffer:2e6})
-    h=await harness({root:source});await setup(h,h.owner)
+    h=await harness({root:source,customization:resolve('examples/fernleaf-field-services/customization.json')});await setup(h,h.owner)
     const member=await h.person('Maya'),waiver=await h.cmd('waiver.publish',{text:'Only Maya can acknowledge this current studio waiver.'})
     await h.cmd('waiver.launch',{personId:member.id,waiverId:waiver.id,requestId:'source-link',channel:'phone'})
     const {seedStudioAuditArchive,restoredStudioAudit}=await import('./studio-audit-cases.mjs')
@@ -64,9 +64,9 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const checkinAudit=(await h.state()).staffActions.find(a=>a.requestId===checkin.requestId)
     assert.equal(checkedIn.attendance,'attended');assert.equal(checkinAudit.after.id,reservation.id)
     const originalRecognition=(await h.state()).recognition
-    const inquiry={requestId:'archive-inquiry',personId:member.id,ownerId:(await h.state()).actor.id,nextAction:'Call after the first visit',dueAt:new Date(Date.now()+86400000).toISOString(),note:'Member asked about ongoing classes.'}
+    const inquiry={requestId:'archive-inquiry',personId:member.id,ownerId:(await h.state()).actor.id,category:'east',nextAction:'Call after the first visit',dueAt:new Date(Date.now()+86400000).toISOString(),note:'Member asked about ongoing classes.'}
     const lead=await h.cmd('lead.create',inquiry)
-    await h.cmd('lead.update',{id:lead.id,version:lead.version,requestId:'archive-first-visit',stage:'first-visit',bookingId:reservation.id,nextAction:'Discuss a membership offer',dueAt:inquiry.dueAt})
+    await h.cmd('lead.update',{id:lead.id,version:lead.version,requestId:'archive-first-visit',category:'west',stage:'first-visit',bookingId:reservation.id,nextAction:'Discuss a membership offer',dueAt:inquiry.dueAt})
     const originalPipeline=(await h.state()).pipeline
     const substitute=await h.person('Noor','instructor')
     await h.cmd('substitution.qualification.save',{instructorId:substitute.id,service:visit.service,qualified:true,requestId:'archive-qualification'})
@@ -97,6 +97,9 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const messagePortable=(await h.send('/api/strap/exit.json',undefined,h.owner)).value
     const originalInvitations=exportedInvitations(messagePortable)
     assert.deepEqual(originalInvitations.map(i=>[i.id,i.response,i.status]),[[invitation.id,'accept','approved']])
+    const portableInquiry=messagePortable.tables.st_records.filter(row=>row.id===lead.id || row.kind==='leadEvent' && JSON.parse(row.data).leadId===lead.id).map(row=>JSON.parse(row.data))
+    assert.equal(portableInquiry.find(row=>row.id===lead.id).category,'west')
+    assert.ok(portableInquiry.some(row=>row.before?.category==='east' && row.after?.category==='west'))
     const originalMessageRecords=messagePortable.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
     const checkinRecords=rows=>rows.filter(r=>[reservation.id,checkinAudit.id].includes(r.id) || r.kind==='packCreditEvent' && JSON.parse(r.data).bookingId===reservation.id)
     const originalCheckinRecords=checkinRecords(messagePortable.tables.st_records)
@@ -132,6 +135,9 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     assert.deepEqual(before.classes.find(c=>c.id===visit.id),originalAssignment,'SCHED-004 roster assignment, pay provenance and history survive native restore')
     assert.deepEqual(before.pipeline.leads,originalPipeline.leads,'LEAD-002 linked lead, assignment, stage and next action survive native restore')
     assert.deepEqual(before.pipeline.events,originalPipeline.events,'LEAD-002 conversation and stage provenance survive native restore')
+    const historicalQueue=await h.send('/app/leads?category=west&lead='+encodeURIComponent(lead.id),undefined,owner)
+    assert.match(historicalQueue.text,/data-label="Category">west/)
+    assert.match(historicalQueue.text,/east → west/)
     const byPerson=r=>({...r,preferences:[...r.preferences].sort((a,b)=>a.personId.localeCompare(b.personId)),progress:[...r.progress].sort((a,b)=>a.personId.localeCompare(b.personId))})
     assert.deepEqual(byPerson(before.recognition),byPerson(originalRecognition),'LEAD-006 consent, milestones, source evidence and permanent issuance identities survive native restore')
     assert.equal(before.recognition.recognitions.length,1,'restored processing cannot repeat recognition')

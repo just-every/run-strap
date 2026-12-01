@@ -19,3 +19,6 @@ delivery-artifact/
 
 # Private studio archives from the documented backup path.
 exports/
+
+# Browser evidence from local verification.
+/logs/proof/

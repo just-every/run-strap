@@ -7,6 +7,8 @@ import { attendanceReport } from './attendance-report'
 import { revenueReport } from './revenue-report'
 import { cancellationTable } from './cancellations'
 import { csv, workbook, type Cell, type Sheet } from './spreadsheet'
+import { leadSnapshot } from './domain/leads'
+import { filterInquiries, inquiryCategory, inquiryCategoryLabel } from './inquiry-queue'
 
 type Row = Record<string, any>
 const table = (columns: string[], rows: Row[]): Cell[][] => [columns,...rows.map(row=>columns.map(key=>row[key]))]
@@ -37,6 +39,20 @@ function downloadResponse(name: string, format: string, sheets: Sheet[], csvCont
   const literalSheets = sheets.map(sheet => ({...sheet,rows:sheet.rows.map(row => row.map(value => value !== null && typeof value === 'object' ? JSON.stringify(value) : value))}))
   return format === 'csv' ? new Response(csvContent ?? csv(sheets[0].rows),{headers:{...headers,'content-type':'text/csv; charset=utf-8'}})
     : new Response(workbook(literalSheets) as BodyInit,{headers:{...headers,'content-type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}})
+}
+
+export function inquiryDownload(state: State, who: Actor, query: URLSearchParams, owners: {id: string; name: string}[]): Response {
+  const snapshot = leadSnapshot(state, who)
+  const people = new Map(state.people.map(person => [person.id, person.name]))
+  const assigned = new Map(owners.map(owner => [owner.id, owner.name]))
+  const rows: Cell[][] = [
+    ['Inquiry ID', 'Person', 'Stage', inquiryCategory?.label ?? 'Category', 'Category ID', 'Assigned owner', 'Next action', 'Due at (UTC)', 'Overdue'],
+    ...filterInquiries(snapshot.leads, query).map(lead => [
+      lead.id, people.get(lead.personId), lead.stage, inquiryCategoryLabel(lead.category),
+      lead.category, assigned.get(lead.ownerId) ?? 'Inactive owner', lead.nextAction, lead.dueAt, lead.overdue,
+    ]),
+  ]
+  return downloadResponse('inquiries', 'xlsx', [{ name: 'Inquiries', rows }])
 }
 
 /** Current native projections only; each export retains the report's own filters and authority. */
