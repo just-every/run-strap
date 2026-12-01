@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8c88735a9097486bccdd797835bb823df3d6179703a85a583f8ad0c69dcf6f2c",
+      "sha256": "56e9089c86efca1485abb336f8220d4cdc0a7af8867eed61193348efaab6d21e",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5bf2a98663551c36f5d40c8b5f6d9047862cd2cf172a83129e23ead54b737498",
+      "sha256": "331b03bf2d6244c54840e6ed5f2c4176b47af369acd0aa7136ee50372df7539d",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "82905f3645b88b65916d0a8560f080680b4d0ceece40b78c11b5ef704e7b8241",
+      "sha256": "49bdf2d5061e6865884659559a3e9ae290c4de73bac4a947baf8a977d5f603ed",
       "executable": false
     },
     "docs/classes.md": {
@@ -663,6 +663,10 @@
     },
     "public/apple-touch-icon.png": {
       "sha256": "5c781f19b878642901420350f506310481a544403dc5f5cacc80c8f792b7cd55",
+      "executable": false
+    },
+    "public/brand/app/checkin-queue.js": {
+      "sha256": "7e02edee2510fcc197471fe1c91ddf756d22ed18d68f773e10c77ac7c663446f",
       "executable": false
     },
     "public/brand/app/intake-tablet.css": {
@@ -3222,7 +3226,7 @@
       "executable": false
     },
     "src/strap/domain/attendance.ts": {
-      "sha256": "0271e638ffc37005314b51cf97b5701f973009458789b3c51483cb1cfba4ed79",
+      "sha256": "57ac9f4d11031e4cb77588e724e0413eb1ee7ccdde1790b41a479904744ad3ab",
       "executable": false
     },
     "src/strap/domain/automation.ts": {
@@ -3402,7 +3406,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "9097fc27edddec23f25dfd2d93f3ad3f594526883ee22826628536c99501d49e",
+      "sha256": "0763bbf0f668ad55a5174e0c7ca77a2e7c95a3fee395a43709bd0fdfed6a77aa",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3554,7 +3558,7 @@
       "executable": false
     },
     "src/strap/domain/staff-snapshot.ts": {
-      "sha256": "018d1f3bdefc5a90cc4d605f6f295f74956ff76500c1ccd45a9713185576bb70",
+      "sha256": "4c2f6483784ad8c05c821ba92a92539ed4960e130526d08815fbc25d66a6140c",
       "executable": false
     },
     "src/strap/domain/store.ts": {
@@ -3885,6 +3889,10 @@
       "sha256": "7984942fcd76cbdd03c842ac2dda38da6503e330862c560f8cd66910e0a365b1",
       "executable": false
     },
+    "src/strap/ui/checkin-queue.ts": {
+      "sha256": "f390d0ae35978c15f4630b2b43e5c83005d22e07dbce19a8a907a5f1fa0d2ccf",
+      "executable": false
+    },
     "src/strap/ui/checkin.ts": {
       "sha256": "7b583a34f4a6e60917b8c82acb570b27598ae53374b6fc16fd5610afc8098b04",
       "executable": false
@@ -4106,7 +4114,7 @@
       "executable": false
     },
     "src/strap/ui/roster.ts": {
-      "sha256": "32ade3f32c732bc335962b688e513175c0514ef2d02c296e01c3b4de8f4dbdf4",
+      "sha256": "cb0833221c3c231210b98e75124f383896c25f00782f3edbf20cfdd5bd31ec03",
       "executable": false
     },
     "src/strap/ui/scheduling.ts": {
@@ -4146,7 +4154,7 @@
       "executable": false
     },
     "src/strap/ui/staff-desk.ts": {
-      "sha256": "496aae5a029aa078f051828872ade3d1e9449018a07f4f6d0b29f1c7a68e0421",
+      "sha256": "ea0588f30d189089df3988aee6b88799bc09944431b1e33a466bdf1face63039",
       "executable": false
     },
     "src/strap/ui/staff-rights.ts": {
@@ -4242,7 +4250,7 @@
       "executable": false
     },
     "tests/attendance.test.mjs": {
-      "sha256": "a2d152d4a3920b2ed461c2c33c1521112499005de3be28d043301507d0055554",
+      "sha256": "15a51f630016f30df8a1f1bc2432a0b01ad25b70ce541b34c8b3a20a6c72ec22",
       "executable": false
     },
     "tests/automation-archive.mjs": {
@@ -4322,7 +4330,7 @@
       "executable": false
     },
     "tests/checkin.test.mjs": {
-      "sha256": "df39eb004a92b90b92ce4250c8da6769ecd8680d4dd46249b6492b54d3a425dd",
+      "sha256": "2cc8f4433c65fb1579c98607b668d48e0f10888f50e4ffabc9e4a94427409204",
       "executable": false
     },
     "tests/class-reminders-archive.test.mjs": {
@@ -4563,6 +4571,10 @@
     },
     "tests/notices.test.mjs": {
       "sha256": "b2b253b32a9c26aede2b0a13a1a28e7a898d21ae86a2c0537643c741174ce215",
+      "executable": false
+    },
+    "tests/offline-checkin-browser.mjs": {
+      "sha256": "c1fd026a7ab4a22878116e15b70266d432814034df7886c0eab64f21e37579a0",
       "executable": false
     },
     "tests/pack-credits.test.mjs": {

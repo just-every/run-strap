@@ -70,7 +70,7 @@ import { moveBooking, restoreBooking, positionWaiter } from './booking-actions';
 import { bookingActions, cancellationReasons, saveCancellationReasons } from './booking-history';
 import { prepareBookingChange, approveBookingChange } from './booking-drafts';
 import { deskBook } from './desk';
-import { checkin, correctAttendance, markNoShow } from './attendance';
+import { authorizeQueuedCheckin, checkin, correctAttendance, markNoShow } from './attendance';
 import { closureImpact, dismissNotice } from './closures';
 import { confirmBooking, connectMemberMail, memberMail, type NoticeContext } from './notices';
 import { acceptOffer, promoteAll, saveWaitlistPolicy, waitlistPolicy } from './waitlist';
@@ -414,6 +414,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
     checkFreezeLaunch(tx,input,name.startsWith('freeze.end.'));
   }
   await validateWidgetBooking(tx,name,input);
+  if (name === 'attendance.checkin') authorizeQueuedCheckin(tx,input);
   const replay = staff ? priorStaffRequest(tx,name,input) : null;
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }
   if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : replay;
