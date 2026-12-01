@@ -650,7 +650,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "d31ec16543a2487a0a95faedcdd3f2f593f7b7322be4831683f1896a6f8ad2c3",
+      "sha256": "5205d9d5da683bff0ad204543430e5ccc1a54047caaf46977155bd823821f90d",
       "executable": false
     },
     "packaging.json": {
@@ -658,7 +658,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "8256612997d822e520e207c25b97982ab186f62e14ee91fbbf8261e93deb90b0",
+      "sha256": "7252a7d3f4d49f421c78a5e8dac15dc1ff60f0214c7a809876ab3d4ff4c42cb2",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -3670,7 +3670,7 @@
       "executable": false
     },
     "src/strap/movein/csv.ts": {
-      "sha256": "5fce4a8adc9bc49f1cc4460a5a733083129bbfb47422a1e9591742d8c8c93661",
+      "sha256": "51f4c457d76723ad4e1592e68edcd3c2b115685c40ba8d1eb611201b56a6e980",
       "executable": false
     },
     "src/strap/movein/errors.ts": {
@@ -3679,6 +3679,10 @@
     },
     "src/strap/movein/index.ts": {
       "sha256": "6b619d0bf64badd243a2a47c805ec17b2c5be366198e9b2e7319255180a1dd49",
+      "executable": false
+    },
+    "src/strap/movein/mindbody.ts": {
+      "sha256": "f5fd8bddfd44a1193b2d483e33835c2919d3db3912539f3ccb4dc40d20045c46",
       "executable": false
     },
     "src/strap/movein/snapshots.ts": {
@@ -4475,6 +4479,10 @@
     },
     "tests/fixtures/members.csv": {
       "sha256": "ebd51c09bd49fc90281d989b80c3d44ed5f4b4e13e3924260e47b257145c296f",
+      "executable": false
+    },
+    "tests/fixtures/mindbody-sales-list.xls": {
+      "sha256": "bcd0b890fc2809b21c7250dc12acc710cab07c63d90bfc1123ba09df0d3b57fa",
       "executable": false
     },
     "tests/form-result.mjs": {
