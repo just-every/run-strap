@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { run } from './harness.mjs'
+import { privacyDecision, verifiedPrivacyRequest } from './privacy-journey.mjs'
 
 export async function vagaroImport(h) {
   const bytes = await readFile('tests/fixtures/vagaro-customer-list.xlsx')
@@ -41,7 +43,13 @@ export async function vagaroImport(h) {
     [20, 'Row 20 skipped: missing or invalid email.'],
   ])
   await h.cmd('import.preview', { ...input, workbook: Buffer.from('not an Excel workbook').toString('base64') }, h.owner, 422)
-  await h.cmd('import.apply', { ...input, fingerprint: 'different' }, h.owner, 409)
+  const entries = unzipSync(bytes)
+  const repacked = Buffer.from(zipSync(entries, { level: 0 })).toString('base64')
+  await h.cmd('import.apply', { ...input, workbook: repacked, fingerprint }, h.owner, 409)
+  const sheet = 'xl/worksheets/sheet1.xml'
+  entries[sheet] = strToU8(strFromU8(entries[sheet]).replace('<row r="1">', '<row r="&#49;000000">'))
+  const sparse = Buffer.from(zipSync(entries)).toString('base64')
+  await h.cmd('import.preview', { ...input, workbook: sparse }, h.owner, 422)
   const applied = await form('import.apply', new URLSearchParams({
     ...input, workbook: html.match(/name="workbook" value="([^"]+)"/)?.[1], fingerprint,
   }))
@@ -76,6 +84,14 @@ export async function vagaroImport(h) {
     await other.cmd('import.apply', { ...input, fingerprint }, other.owner, 409)
     assert.deepEqual((await other.state()).people, [])
   }, { auth: { OWNER_EMAIL: 'owner@other-studio.example' } })
+
+  const erased = state.people.find(p => p.email === 'zoe@example.test')
+  const request = await verifiedPrivacyRequest(h, erased, 'erasure', '-vagaro')
+  const erasure = await h.cmd('privacy.erase.prepare', { id: request.id, ...privacyDecision })
+  await h.cmd('privacy.erase.confirm', { id: erasure.id, confirm: true })
+  const afterErasure = await h.cmd('import.journal', { jobId: job.id })
+  assert.equal(afterErasure.originals[0].original.reason, 'unavailable-after-erasure')
+  await h.cmd('import.apply', { ...input, fingerprint }, h.owner, 409)
 
   let reversed = (await h.cmd('import.undo', { jobId: job.id })).job
   while (reversed.state === 'undoing') reversed = (await h.cmd('import.resume', { jobId: job.id })).job

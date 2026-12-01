@@ -99,8 +99,13 @@ async function workbookRows(bytes: Uint8Array): Promise<Row[]> {
     for (const [path, content] of Object.entries(entries)) {
       if (!path.endsWith('.xml')) continue
       const xml = new TextDecoder().decode(content)
-      for (const cell of xml.matchAll(/<c\s[^>]*?\br\s*=\s*["']([A-Z]+)([0-9]+)["']/g)) {
-        if (!/^(?:[A-Z]|A[A-Z]|B[A-L])$/.test(cell[1]) || Number(cell[2]) > maxRows + 20) {
+      for (const [, tag, attributes] of xml.matchAll(/<(row|c)(?=[\s/>])((?:[^"'<>]|"[^"]*"|'[^']*')*)>/g)) {
+        const coordinate = Array.from(attributes.matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g))
+          .find(([, name]) => name === 'r')
+        if (!coordinate && tag === 'row') continue
+        const ref = coordinate?.[2] ?? coordinate?.[3] ?? ''
+        const row = tag === 'row' ? /^([1-9][0-9]*)$/.exec(ref) : /^(?:[A-Z]|A[A-Z]|B[A-L])([1-9][0-9]*)$/.exec(ref)
+        if (!row || Number(row[1]) > maxRows + 20) {
           throw new ImportError('invalid_member_count', 422, 'The workbook exceeds the supported customer row or column range')
         }
       }

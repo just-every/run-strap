@@ -9,9 +9,13 @@ function preview(notice: any) {
   const data = result(notice)
   if (!data?.fingerprint || !Array.isArray(data.members) || !Array.isArray(data.conflicts)) return ''
   const workbook = typeof data.workbook === 'string'
-  const idLabel = workbook ? 'Strap ID' : 'Mindbody ID'
+  const columns = workbook ? ['Name', 'Email', 'Review'] : ['Mindbody ID', 'Name', 'Email', 'Review']
   const conflict = new Map<string, string>(data.conflicts.map((c: any) => [c.memberId, c.reason]))
-  const members = data.members.length ? `<div class="table-wrap">${table([idLabel, 'Name', 'Email', 'Review'], data.members.map((m: any) => `<tr>${cell(idLabel, h(m.id))}${cell('Name', `<strong>${h(m.name)}</strong>`)}${cell('Email', h(m.email))}${cell('Review', conflict.has(m.id) ? `<span class="chip pending">${h(reasons[conflict.get(m.id)!] ?? conflict.get(m.id))}</span>` : '<span class="chip">New member</span>')}</tr>`).join(''))}</div>` : ''
+  const memberRows = data.members.map((m: any) => {
+    const review = conflict.get(m.id)
+    return `<tr>${workbook ? '' : cell('Mindbody ID', h(m.id))}${cell('Name', `<strong>${h(m.name)}</strong>`)}${cell('Email', h(m.email))}${cell('Review', review ? `<span class="chip pending">${h(reasons[review] ?? review)}</span>` : '<span class="chip">New member</span>')}</tr>`
+  }).join('')
+  const members = memberRows ? `<div class="table-wrap">${table(columns, memberRows)}</div>` : ''
   const notes = (data.diagnostics ?? []).map((d: any) => `<p class="meta">${h(d.message)}</p>`).join('')
   const source = workbook ? hidden('format', 'vagaro') + hidden('workbook', data.workbook) : hidden('csv', data.csv)
   const apply = data.conflicts.length ? '<p class="notice">Resolve the rows marked for review before importing.</p>'
@@ -31,7 +35,7 @@ export function importPage(s: any, notice: any) {
   }).join('')
   return `<div class="page"><div class="page-main"><div class="page-title"><h1>Import</h1><p>Bring member records into Strap</p></div>${preview(notice)}${importJournal(notice)}`
     + panel('Preview a CSV', body(`<p>Use these exact column headers: <code>MemberId,FirstName,LastName,Email</code>. Paste 1 to 1,000 member rows (up to 1 MB). Quoted fields are fine.</p>${form('import.preview', '/app/import', textarea('csv', 'Mindbody member CSV', '', 'required spellcheck="false" class="mono"'), 'Preview members')}`), { icon: 'upload' })
-    + panel('Vagaro Customer List', body(`<p>In Vagaro, open Reports → Customers and export to Excel. Choose the .xlsx workbook. The limits are 1,000 customer rows and 1 MB.</p>${form('import.preview', '/app/import', '<label>Customer List workbook<input name="workbook" type="file" accept=".xlsx" required></label>', 'Preview Vagaro customers', 'primary', '', 'multipart/form-data')}`), { icon: 'upload' })
+    + panel('Vagaro Customer List', body(`<p>In Vagaro, open Reports → Customers and export to Excel. Choose the .xlsx workbook. The limits are 1,000 customer rows and 1 MB.</p>${form('import.preview', '/app/import', '<label class="field">Customer List workbook<input name="workbook" type="file" accept=".xlsx" required></label>', 'Preview Vagaro customers', 'primary', '', 'multipart/form-data')}`), { icon: 'upload' })
     + panel('Take your studio records with you', body('<p>Download the portable CSV/JSON bundle with stable IDs, credit and payment histories, waiver acknowledgments and retained import originals. It includes no sign-in sessions, keys or delivery connections. Waiver acknowledgments are receipts, not signed waivers.</p><p><a class="btn" href="/api/strap/exit.json" download>Download exit bundle</a></p><p class="meta">For native backup and recovery, use <code>rer export</code> and <code>rer import</code>. Review and reconnect providers separately before enabling studio billing or delivery.</p>'), { icon: 'report' })
     + `</div><aside class="rail">${panel('Imports', jobRows ? `<div class="records">${jobRows}</div>` : emptyLine('No imports yet. Preview a member file to begin.'), { icon: 'report' })}</aside></div>`
 }

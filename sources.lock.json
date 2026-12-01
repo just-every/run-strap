@@ -398,11 +398,11 @@
       "executable": false
     },
     "docs/MOVE-IN-INTEGRATION.md": {
-      "sha256": "b531635890ed73dfcc11e3349f8d834a092b5f6950d3d5b959e7a5e6d2c76398",
+      "sha256": "bb8596704895ff1c01f1148af5ef7f4b6fd10a7e0f72273f75fa13e710077a06",
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "7bdbfcd2fd5b796ce845b2c883a3cbfc01c2330f481022e2f9431d0fba2a1a7a",
+      "sha256": "7dc146e73207b2e702e73455d5afb1145472886db1db10b284d3044bc4d8c673",
       "executable": false
     },
     "docs/packs-and-payments.md": {
@@ -3690,7 +3690,7 @@
       "executable": false
     },
     "src/strap/movein/vagaro.ts": {
-      "sha256": "0d1b916c49009f490aa0109c1adbff543984053bef8d33c288731496a1e22d5a",
+      "sha256": "18ba39b4cd956bbaec3fd5e39b29e07ceda2d9d560bb019ce3ef1259d05c8f06",
       "executable": false
     },
     "src/strap/notice-mail.ts": {
@@ -3978,7 +3978,7 @@
       "executable": false
     },
     "src/strap/ui/import.ts": {
-      "sha256": "e2a5f8fc41365ed741ab17e5b983ff2a892451595b8ca182731071f9cb31c896",
+      "sha256": "0deb39978a3b3c5ac6c1a275d616b41b05b5c12b57c2cd49f6d08631a02e3e8b",
       "executable": false
     },
     "src/strap/ui/index.ts": {
@@ -4870,7 +4870,7 @@
       "executable": false
     },
     "tests/vagaro-import.mjs": {
-      "sha256": "857024f45bd741aee4f0103649b459810054380c1943ff8314511023a4fc5413",
+      "sha256": "451693c8930ae51640855808dc78c552dde1de07b1ed30148414fe2ea523dd8b",
       "executable": false
     },
     "tests/waitlist-browser.mjs": {

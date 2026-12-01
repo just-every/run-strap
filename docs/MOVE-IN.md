@@ -22,7 +22,7 @@ The limit is 1–1000 member records and 1,000,000 UTF-8 bytes, including the he
 
 In Vagaro on a computer, sign in as the business owner and go to **Reports → Customers → Export → Excel**. In Strap, open **Import**, choose the `.xlsx` workbook under **Vagaro Customer List**, then select **Preview Vagaro customers**. Review the skipped rows, approve the import and select **Resume** until it finishes. Use **View journal → Download original workbook** to retrieve the retained file. [Vagaro export instructions](https://support.vagaro.com/hc/en-us/articles/360006371094-Export-Your-Customer-List)
 
-Strap uses the report's **Name** and **Email** columns to create inactive members. It uses the normalized email for a stable Strap ID because the report has no customer ID. A row with a missing or invalid name or email is skipped. If an email is repeated, the first valid row is used. Existing member or sign-in conflicts are flagged for review. Report dates, balances and other columns stay in the original workbook. The limit is 1,000 customer rows and 1 MB. [Vagaro report columns](https://support.vagaro.com/hc/en-us/articles/115004772554-Run-the-Customer-List-Report)
+Strap uses the report's **Name** and **Email** columns to create inactive members. It uses the normalized email for a stable Strap ID because the report has no customer ID. A row with a missing or invalid name or email is skipped. If an email is repeated, the first valid row is used. Existing member or sign-in conflicts are flagged for review. Dates, amounts paid and other columns stay in the original workbook. The limit is 1,000 customer rows and 1 MB. [Vagaro report columns](https://support.vagaro.com/hc/en-us/articles/115004772554-Run-the-Customer-List-Report)
 
 ## Review and apply
 
