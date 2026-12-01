@@ -22,14 +22,15 @@ export function submitInquiry(tx: Transaction, input: Record<string, unknown>) {
   // Free text always goes directly to staff. The agent sees only structured questions.
   insist(topic === 'staff' || input.text === undefined, 'routine_inquiry_uses_studio_records');
   const classId = topic === 'class-time' ? input.classId : null;
-  if (topic === 'class-time') {
-    insist(typeof classId === 'string', 'choose_reply_class');
-    const entry = tx.state.records.get(classId);
-    insist(entry?.kind === 'class' && replyClasses([entry.data]).length, 'reply_class_not_found', 404);
-  }
   return memberMessageForMember(sendMemberMessage(tx, {
     ...input, text: topic === 'staff' ? input.text : inquiryTopics[topic],
-  }, { inquiry: { topic, classId } }));
+  }, { inquiry: { topic, classId } }, () => {
+    if (topic !== 'class-time') return;
+    insist(typeof classId === 'string' && classId, 'choose_reply_class');
+    const entry = tx.state.records.get(classId);
+    insist(entry?.kind === 'class' && replyClasses([entry.data]).length, 'reply_class_not_found', 404);
+    tx.future(entry.data.start);
+  }));
 }
 
 function isOpen(message: RecordData) {

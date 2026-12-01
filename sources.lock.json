@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "e5fd84afeeeb62344521e485d777aa4e95d744a14961d310cf7ad1ac5a6e5384",
+      "sha256": "bdf1cbdcc41086602835103512f23ef5ae15323471c8b845c2d4ad757a060d44",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "9bec313ac4260013177a456bb058d74622d1c2a29720d685872a818fa1fb2acd",
+      "sha256": "d01a4f20ba48ebcb621a555c449e3cc5b991d6f6b47c3a643ddd9b80f2c1870c",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "d144608f4bd87acfda59d76a0fb787c8f32b29ce4042e42e06f8a6474d51f5ac",
+      "sha256": "64151814a60349a4bf6347a52e2061b6c49666089d0a12157b47044e054f0ccc",
       "executable": false
     },
     "docs/classes.md": {
@@ -3406,7 +3406,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "eb8539289f9262fe2362aefc71d30a3f9f82406b58dac5d34985829f68a5ee55",
+      "sha256": "fa263d8fce6f813bdc80e6572d25ee78a59657b1673658558b60ce90a96669b9",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3438,11 +3438,11 @@
       "executable": false
     },
     "src/strap/domain/member-records.ts": {
-      "sha256": "a1f4ed4c2725e8c4f7bbf837a92ec0ba6ff7f2c94c19b3ce8b8bfc8290798448",
+      "sha256": "deb20abe13c1379e2afe5fa31f42f4eb8b7eff1028e86307a14f6c89a85faf8b",
       "executable": false
     },
     "src/strap/domain/member-replies.ts": {
-      "sha256": "8a90330593c7125767ecda88e1e61eeb5baa5499e85ee0ab1aafc0a5da9b5648",
+      "sha256": "57f53cead955aeab4912059d13b834bf09494960b893494681237cef89fdc713",
       "executable": false
     },
     "src/strap/domain/message-settings.ts": {
@@ -3610,7 +3610,7 @@
       "executable": false
     },
     "src/strap/exit-export.ts": {
-      "sha256": "4fc51b42a46ece9cb1bc10726a31777844edfd0758f930574e069a80b5e49f11",
+      "sha256": "85cab6d298f2bfefba403a22acb6d1be2c5d6c415abf0eee6160e1661d48df72",
       "executable": false
     },
     "src/strap/finance-finite-refunds.ts": {
@@ -4786,7 +4786,7 @@
       "executable": false
     },
     "tests/staff-actions-archive.test.mjs": {
-      "sha256": "d958e061cc6c03ad05c84e107d337af4216ac1818e83e7dacdd63b3631de8ddb",
+      "sha256": "52146b55659d757390fb4d130a815a80cad131c40a9c458058c7c28fb7409741",
       "executable": false
     },
     "tests/staff-actions-browser.mjs": {
@@ -4814,7 +4814,7 @@
       "executable": false
     },
     "tests/strap.test.mjs": {
-      "sha256": "be95b0302c47155f7420be9ac5e46f4e8ce0e04dd205a9726257c941f804ed64",
+      "sha256": "fe2ff5d61cc9548cf36946a9b5d0424e84322af27c351675263c37077cb48319",
       "executable": false
     },
     "tests/studio-audit-cases.mjs": {

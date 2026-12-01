@@ -669,10 +669,33 @@ test('SUCCESS-008: a changed class requires a fresh draft and a refund goes stra
   assert.doesNotMatch((await h.send('/app/profile', undefined, other.cookie)).text, /starts .*10:00 AM/)
   assert.equal(await review(inquiry.id), undefined)
 
+  const closedClass = await h.cmd('series.cancel.prepare', { scope: 'this', classId: entry.id, reason: 'Studio closure' })
+  await h.cmd('series.cancel.confirm', { id: closedClass.id, impact: closedClass.impact.key })
+  const originalQuestion = { topic: 'class-time', classId: entry.id, requestId: 'class-question' }
+  const replay = await h.cmd('member.message.send', originalQuestion, member.cookie)
+  assert.equal(replay.id, inquiry.id)
+  assert.equal(replay.inquiry.status, 'answered')
+  await h.cmd('member.message.send', { ...originalQuestion, requestId: 'new-question' }, member.cookie, 404)
+
+  const memberPack = await pack(h, member.id)
+  const changePreview = await h.cmd('plan.change.prepare', {
+    packId: memberPack.id, mode: 'now', credits: 6, amountCents: 13000,
+    effectiveAt: new Date(Math.ceil((Date.now() + 60_000) / 1000) * 1000).toISOString(),
+    requestId: 'independent-pack-change',
+  })
+  await h.cmd('plan.change.accept', { id: changePreview.id, key: changePreview.key }, member.cookie)
+  // Advance the accepted change to its due boundary without waiting for the clock.
+  await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.effectiveAt',?) WHERE id=?")
+    .bind(new Date(Date.now() - 1000).toISOString(), changePreview.id).run()
+  const beforeRefund = await h.state()
   const refundText = 'I would like a refund for my last purchase.'
   assert.equal((await post('member.message.send', profile, { text: refundText, requestId: 'refund-request' }, member.cookie)).status, 303)
   assert.match((await memberPage()).text, /With studio staff/)
-  const refund = (await h.state()).memberReplyQueue.find(m => m.text === refundText)
+  const afterRefund = await h.state()
+  assert.deepEqual(afterRefund.charges, beforeRefund.charges)
+  assert.deepEqual(afterRefund.packs, beforeRefund.packs)
+  assert.equal(afterRefund.planChanges.changes.find(c => c.id === changePreview.id).status, 'accepted')
+  const refund = afterRefund.memberReplyQueue.find(m => m.text === refundText)
   assert.equal(refund.topic, 'staff')
   assert.deepEqual((await context()).value.inquiries, [])
   assert.equal((await agent('member.reply.prepare', { id: refund.id })).status, 404)

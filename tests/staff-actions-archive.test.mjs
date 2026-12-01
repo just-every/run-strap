@@ -87,7 +87,28 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const originalFees=(await h.state()).fees,originalFeeAudit=(await h.state()).staffActions.filter(a=>a.command?.startsWith('fee.'))
     await h.cmd('mail.templates.save',{prefix:'Brooklyn Studio booking',suffix:'Please contact the studio for help.',requestId:'archive-message-template'})
     const messagePreference=await h.cmd('mail.preference.save',{optedOut:true,requestId:'archive-message-optout'},member.cookie)
+    const replyKey = await h.cmd('agent.create', { label: 'Archive member replies', scope: 'member-replies' })
+    const replyHeaders = { authorization: 'Bearer ' + replyKey.token }
+    const classQuestion = await h.cmd('member.message.send', { topic: 'class-time', classId: visit.id, requestId: 'archive-class-question' }, member.cookie)
+    const prepared = await h.send('/api/strap/agent/command', { name: 'member.reply.prepare', input: { id: classQuestion.id } }, '', replyHeaders)
+    assert.equal(prepared.status, 200)
+    const classDraft = (await h.state()).memberReplyQueue.find(item => item.id === classQuestion.id).draft
+    const sendReply = { id: classQuestion.id, key: classDraft.key, requestId: 'archive-class-reply' }
+    const classReply = await h.cmd('member.reply.send', sendReply)
+    const creditQuestion = await h.cmd('member.message.send', { topic: 'credits', requestId: 'archive-credit-question' }, member.cookie)
+    const creditDraft = await h.send('/api/strap/agent/command', { name: 'member.reply.prepare', input: { id: creditQuestion.id } }, '', replyHeaders)
+    assert.equal(creditDraft.status, 200)
+    const replyRecords = bundle => bundle.tables.st_records.filter(row => row.kind === 'memberMessage' && [classQuestion.id, classReply.id, creditQuestion.id].includes(row.id))
+    const memberConversation = (await h.state(member.cookie)).memberMessages
     const messagePortable=(await h.send('/api/strap/exit.json',undefined,h.owner)).value
+    const originalReplies = replyRecords(messagePortable)
+    const lookupReply = id => JSON.parse(originalReplies.find(row => row.id === id).data)
+    assert.equal(lookupReply(classQuestion.id).inquiry.responseId, classReply.id)
+    assert.equal(lookupReply(classReply.id).inReplyTo, classQuestion.id)
+    assert.equal(lookupReply(classReply.id).citations.id, visit.id)
+    assert.deepEqual(lookupReply(creditQuestion.id).inquiry.draft.sources, creditDraft.value.draft.sources)
+    assert.ok(messagePortable.manifest.relationships.some(link => link.from === 'st_records.data.inReplyTo' && link.kind === 'memberMessage'))
+    assert.ok(!Object.hasOwn(messagePortable.tables, 'st_agent_keys'))
     const originalMessageRecords=messagePortable.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
     const identity={auth:h.auth,owner:h.owner};await h.close();h=null
     await archive(source,['export','--output',file]);await archive(restored,['import','--input',file,'--yes'])
@@ -95,6 +116,10 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     assert.equal((await h.send('/api/strap/state',undefined,identity.owner)).status,401)
     const owner=await h.signIn(h.auth.OWNER_EMAIL);await setup(h,owner);await h.enroll(owner)
     const memberCookie=await h.signIn(member.email)
+    assert.equal((await h.send('/api/strap/agent/context', undefined, '', replyHeaders)).status, 401)
+    assert.deepEqual((await h.state(memberCookie)).memberMessages, memberConversation)
+    assert.deepEqual(await h.cmd('member.reply.send', sendReply, owner), classReply)
+    assert.deepEqual(replyRecords((await h.send('/api/strap/exit.json', undefined, owner)).value), originalReplies)
     await restoredStudioAudit(h,studioAuditSeed,owner,memberCookie)
     assert.equal((await h.send('/app',undefined,memberCookie)).status,200,'ordinary member-owned native sign-in still works')
     await h.cmd('recognition.process',{},owner)

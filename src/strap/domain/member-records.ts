@@ -108,7 +108,7 @@ export function memberMessageForMember(message: RecordData) {
   };
 }
 
-export function sendMemberMessage(tx: Transaction,input: Record<string,unknown>, details: Record<string,unknown> = {}) {
+export function sendMemberMessage(tx: Transaction,input: Record<string,unknown>, details: Record<string,unknown> = {}, validateNew?: () => void) {
   const memberId = tx.who.role === 'member' ? tx.who.personId : input.personId;
   if (tx.who.role === 'member') insist(input.personId === undefined || input.personId === memberId,'own_conversation_required',403);
   else requireMemberRecord(tx.state,tx.who,memberId);
@@ -126,5 +126,6 @@ export function sendMemberMessage(tx: Transaction,input: Record<string,unknown>,
     insist(prior.requestBasis === basis || legacyStaffMessage,'message_request_changed',409);
     return prior;
   }
+  validateNew?.();
   const saved={...message,...details,requestId,requestBasis:basis};tx.put('memberMessage',saved);return saved;
 }
