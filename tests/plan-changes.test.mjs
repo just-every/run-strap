@@ -71,7 +71,9 @@ test('BILL-009: renewal-day collections reconcile invoice receipts and block sta
   const approved = await h.cmd('reminder.approve',{id:approvable.id})
   assert.match(approved.text,/\$80\.00/)
   await refusal('reminder.approve',{id:approvable.id},h.owner,409,'already_decided')
-  assert.match((await h.send('/api/strap/reminders/'+approvable.id+'.txt',undefined,h.owner)).text,/Your renewal invoice due/)
+  const download = await h.send('/api/strap/reminders/'+approvable.id+'.txt',undefined,h.owner)
+  assert.equal(download.text,approved.text)
+  assert.ok(download.text.includes('Invoice reference: '+secondInvoice.id))
   assert.equal((await h.send('/api/strap/reminders/'+approvable.id+'.txt',undefined,member.cookie)).status,403)
 
   const ownerPage = await h.send('/app/packs',undefined,h.owner)
@@ -110,6 +112,32 @@ test('BILL-009: renewal-day collections reconcile invoice receipts and block sta
   assert.doesNotMatch(memberPage.text,/Renewal collections|Record a payment for this invoice|Prepare invoice reminder|OtherRenewal/)
   assert.doesNotMatch((await h.send('/app/packs',undefined,other.cookie)).text,/renewal-partial|renewal-final/)
 
+  const {chromium,expect} = await import('@playwright/test')
+  const browser = await chromium.launch()
+  try {
+    for (const width of [390,1440]) {
+      const context = await browser.newContext({viewport:{width,height:900}})
+      const page = await context.newPage()
+      const openPacks = async cookie => {
+        const separator = cookie.indexOf('=')
+        await context.addCookies([{name:cookie.slice(0,separator),value:cookie.slice(separator+1),url:h.origin}])
+        await page.goto(h.origin+'/app/packs')
+      }
+      await openPacks(h.owner)
+      await page.getByRole('link',{name:'Renewal collections'}).click()
+      const invoice = page.locator(`[data-recurring-invoice="${first.id}"]`)
+      await expect(invoice.getByText('renewal-final',{exact:false})).toBeVisible()
+      await expect(page.locator(`[data-renewal-day="${day}"]`).getByText('$100.00 · 1 paid in full')).toBeVisible()
+      await openPacks(member.cookie)
+      await expect(invoice.getByText('renewal-final',{exact:false})).toBeVisible()
+      await expect(page.locator(`[data-recurring-invoice="${otherInvoice.id}"]`)).toHaveCount(0)
+      await expect(page.getByText('Prepare invoice reminder')).toHaveCount(0)
+      await context.close()
+    }
+  } finally {
+    await browser.close()
+  }
+
   const otherDraft = drafts.find(d=>d.recurringInvoiceId===otherInvoice.id)
   const renamed = await h.cmd('person.save',{id:other.id,name:other.name,email:'new-renewal@example.com'})
   await refusal('reminder.approve',{id:otherDraft.id},h.owner,409,'balances_changed')
@@ -120,6 +148,8 @@ test('BILL-009: renewal-day collections reconcile invoice receipts and block sta
   assert.equal(denied.status,403)
 
   const exit = (await h.send('/api/strap/exit.json',undefined,h.owner)).value
+  assert.ok(exit.manifest.relationships.some(r=>r.from==='st_records.data.recurringInvoiceId'&&r.kind==='recurringInvoice'))
+  assert.ok(exit.manifest.relationships.some(r=>r.from==='st_records.data.previousPackId'&&r.kind==='pack'))
   const exported = exit.tables.st_records.map(row=>({kind:row.kind,data:JSON.parse(row.data)}))
   assert.deepEqual(exported.filter(r=>r.kind==='draft'&&r.data.recurringInvoiceId===first.id).map(r=>r.data.id).sort(),[stale.id,replacement.id].sort())
   const payments = exported.filter(r=>r.kind==='payment'&&r.data.recurringInvoiceId===first.id).map(r=>r.data.id)

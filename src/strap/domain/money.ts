@@ -144,7 +144,7 @@ function invoiceReminderFacts(state: State, invoice: RecordData) {
   return {balanceCents:outstandingCents,recipient:member.email,
     basis:JSON.stringify({personVersion:member.version,email:member.email,name:member.name,studioName,dueDay,outstandingCents,receipts}),
     subject:`${studioName} renewal invoice reminder: $${amount}`,
-    body:`Hello ${member.name},\n\nYour renewal invoice due ${dueDay} has a remaining balance of $${amount}. If you have already paid, please reply with your payment reference so we can match it.\n\nThank you,\n${studioName}`};
+    body:`Hello ${member.name},\n\nYour renewal invoice due ${dueDay} has a remaining balance of $${amount}. If you have already paid, please reply with your payment reference so we can match it.\n\nInvoice reference: ${invoice.id}\n\nThank you,\n${studioName}`};
 }
 
 /** The initial draft commits with the invoice. An owner can review a fresh draft when the facts change. */

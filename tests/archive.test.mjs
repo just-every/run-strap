@@ -503,10 +503,40 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
 
     const catalogMember=await h.person('CatalogArchive');
     const catalogData=await(await import('./catalog-cases.mjs')).catalogPurchases(h,member,catalogMember);
+
+    const collectionPack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:3,amountCents:5000,expiresAt:new Date(Date.now()+7*86400000).toISOString()})).id});
+    const collectionPreview=await h.cmd('plan.recurring.prepare',{packId:collectionPack.id,intervalMonths:1,requestId:'synthetic-strap-archive-collection'});
+    const collectionTerms=await h.cmd('plan.recurring.accept',{id:collectionPreview.id,key:collectionPreview.key},member.cookie);
+    const collectionDue=new Date(Date.now()-1000).toISOString();
+    const billingDay=Number(new Intl.DateTimeFormat('en-US',{timeZone:collectionTerms.timeZone,day:'numeric'}).format(new Date(collectionDue)));
+    await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.nextRenewalAt',?,'$.billingDay',?) WHERE id=?").bind(collectionDue,billingDay,collectionTerms.id).run();
+    await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.expiresAt',?) WHERE id=?").bind(collectionDue,collectionPack.id).run();
+    await (await h.mf.getWorker()).scheduled();
+    const issued=await h.state();
+    const collectionInvoice=issued.recurring.invoices.find(i=>i.recurringTermsId===collectionTerms.id);
+    assert.ok(collectionInvoice);
+    const originalReminder=issued.drafts.find(d=>d.recurringInvoiceId===collectionInvoice.id);
+    assert.ok(originalReminder);
+    const collectionPayment=await h.cmd('payment.record',{personId:member.id,recurringInvoiceId:collectionInvoice.id,amountCents:2000,reference:'synthetic-strap-archive-renewal-receipt'});
+    const updatedReminder=await h.cmd('reminder.prepare',{recurringInvoiceId:collectionInvoice.id});
+    const collectionApproval=await h.cmd('reminder.approve',{id:updatedReminder.id});
+    const collectionReminderPath=`/api/strap/reminders/${updatedReminder.id}.txt`;
+    const collectionRows=async cookie=>{
+      const response=await h.send('/api/strap/exit.json',undefined,cookie);
+      assert.equal(response.status,200);
+      const ids=[collectionInvoice.id,collectionInvoice.chargeId,collectionPayment.id,originalReminder.id,updatedReminder.id];
+      return response.value.tables.st_records.filter(row=>{
+        const data=JSON.parse(row.data);
+        return ids.includes(row.id) || data.paymentId===collectionPayment.id || data.draftId===updatedReminder.id;
+      }).sort((a,b)=>a.id.localeCompare(b.id));
+    };
+    const retainedCollection=await collectionRows(h.owner);
+    assert.deepEqual(retainedCollection.map(row=>row.kind).sort(),['approval','charge','contractPrepayment','draft','draft','payment','recurringInvoice']);
+    const sourceRenewalDeliveries=(await h.db.prepare("SELECT COUNT(*) AS count FROM st_notice_deliveries WHERE source_id LIKE 'invoice:%'").first()).count;
     const before=await h.state(),sourceOrigin=h.origin,identity={auth:{...h.auth},owner:h.owner,port:Number(new URL(h.origin).port),outbound:providerEdge.outbound}
     assert.equal(agreed.status,'active')
     assert.equal(agreed.billingOrigin,sourceOrigin)
-    assert.equal(before.recurring.invoices.length,0)
+    assert.deepEqual(before.recurring.invoices.map(i=>[i.id,i.collectionStatus,i.paidCents,i.outstandingCents]),[[collectionInvoice.id,'part-paid',2000,3000]])
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_contract_connections').first()).count,1)
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_disclosure_connections').first()).count,1);
     await h.close();h=null
@@ -561,7 +591,7 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(withdrawnState.recurring.terms.find(t=>t.id===terminationTerms.id).status,'stopped')
     assert.equal(withdrawnState.recurring.terms.find(t=>t.id===terminationTerms.id).requiresFreshAcceptance,true)
     assert.equal(withdrawnState.staffActions.filter(a=>a.command==='plan.cancellation.withdraw.confirm'&&a.after.id===withdrawal.id).length,1)
-    assert.equal(withdrawnState.recurring.invoices.length,0)
+    assert.deepEqual(withdrawnState.recurring.invoices,before.recurring.invoices)
     console.log('PROBE PLAN-012 restore: native archive and import at same origin -> historical reason and agent draft retained, retired preview refused, old preparation credential rejected, withdrawal once with invoice authority stopped.');
 
 
@@ -572,6 +602,13 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(restoredDisclosure.delivery.status,'paused','old delivery intent never claims a live dispatch queue');
     assert.equal(restoredDisclosure.canAccept,false,'a restored price proposal cannot revive excluded dispatch authority');
     const restoredMember=await h.signIn(member.email);
+    assert.deepEqual(await collectionRows(restoredOwner),retainedCollection,'native restore retains every recorded renewal field and relationship');
+    assert.deepEqual((await state()).recurring.collectionDays,before.recurring.collectionDays);
+    assert.equal((await h.send(collectionReminderPath,undefined,restoredOwner)).text,collectionApproval.text);
+    assert.equal((await h.send(collectionReminderPath,undefined,restoredMember)).status,403);
+    assert.equal((await h.cmd('reminder.approve',{id:originalReminder.id},restoredOwner,409)).error,'balances_changed');
+    const restoredInvoice=(await h.state(restoredMember)).recurring.invoices.find(i=>i.id===collectionInvoice.id);
+    assert.deepEqual(restoredInvoice,before.recurring.invoices[0]);
     const historicalBilling=(await h.send('/api/strap/billing',undefined,restoredMember)).value;
     assert.equal(historicalBilling.methods.length,2);
     assert.equal(historicalBilling.connected,false);assert.equal(historicalBilling.methods.some(method=>method.available),false);
@@ -621,11 +658,11 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(after.renewalDisclosures.find(d=>d.id===expiryDisclosure.id).status,'stale','restored expiry notice has no dispatch authority');
     assert.equal((await h.db.prepare("SELECT COUNT(*) AS count FROM st_notice_deliveries WHERE source_id LIKE 'renewal-disclosure:%'").first()).count,1,'only retained intent, no new dispatch reservation');
     assert.equal(after.recurring.terms.find(t=>t.id===agreed.id).status,'needs_reconnection')
-    assert.equal(after.recurring.invoices.length,0)
+    assert.deepEqual(after.recurring.invoices,before.recurring.invoices)
     assert.deepEqual([...after.charges].sort((a,b)=>a.id.localeCompare(b.id)),[...before.charges].sort((a,b)=>a.id.localeCompare(b.id)),'no restored balance charge')
     assert.deepEqual(after.packs.map(p=>p.id).sort(),before.packs.map(p=>p.id).sort(),'no restored renewal entitlement')
-    assert.equal(after.staffNotices.filter(n=>n.id.startsWith('notice:invoice:')).length,0,'no renewal notice')
-    assert.equal((await h.db.prepare("SELECT COUNT(*) AS count FROM st_notice_deliveries WHERE source_id LIKE 'invoice:%'").first()).count,0,'no renewal delivery reservation')
+    assert.deepEqual(after.staffNotices.filter(n=>n.id.startsWith('notice:invoice:')),before.staffNotices.filter(n=>n.id.startsWith('notice:invoice:')),'no additional renewal notice')
+    assert.equal((await h.db.prepare("SELECT COUNT(*) AS count FROM st_notice_deliveries WHERE source_id LIKE 'invoice:%'").first()).count,sourceRenewalDeliveries,'no new renewal delivery reservation')
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_contract_connections').first()).count,0,'the scheduler cannot reconnect billing')
     const mail=(await h.db.prepare('SELECT message FROM rer_mail_development_outbox').all()).results.map(r=>JSON.parse(r.message))
     assert.ok(mail.every(m=>m.text.includes('/auth/confirm?token=')),'only fresh authentication mail, no studio billing mail')
