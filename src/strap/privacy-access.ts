@@ -1,4 +1,5 @@
 import { list, now, person, type RecordData, type State } from './domain/types';
+import { memberMessageForMember } from './domain/member-replies';
 import { profileOf } from './domain/profiles';
 
 const internal=new Set('privacyRetention privacyReview privacyRequest payoutAccess staffAccess memberRecordGrant memberInvitation memberMergePreview familyBillPreview billingOperation billingSetup billingActionLaunch'.split(' '));
@@ -51,7 +52,7 @@ export function accessBundle(state:State,memberId:string) {
     }
     const payer=data.personId!==memberId && relatesAsPayer(state,kind,data,memberId);
     if(data.personId!==memberId && !payer && !(kind==='acknowledgement'&&acknowledgements.includes(data)))continue;
-    const related=payer?payerCopy(kind,data,memberId):data;
+    const related=payer?payerCopy(kind,data,memberId):kind==='memberMessage'?memberMessageForMember(data):data;
     const visible=kind==='payment'&&data.collection==='stripe-test-checkout'?{...related,reference:'Recorded payment '+data.id}:related;
     records.push({kind,data:clean(audits.has(kind)?Object.fromEntries(Object.entries(data).filter(([key])=>auditFields.has(key))):visible)});
   }

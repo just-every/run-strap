@@ -26,6 +26,7 @@ import { smsTestCommand, smsTestState } from './twilio/test-transport'
 import { smsTestWebhook } from './twilio/webhooks'
 import { preferenceExport } from './domain/preferences'
 import { memberHistory, requireMemberRecord } from './domain/member-records'
+import { replyPreparations, replyWork } from './domain/member-replies'
 import { profileSaveStatus } from './domain/profiles'
 import { historyExport, historyCsv } from './staff-history'
 import { retentionReport } from './retention-report'
@@ -250,6 +251,9 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       return new Response(null, { status: 303, headers: { ...headers, 'set-cookie': response.cookie, location: '/signin' } })
     }
     who = await principal(request, env, isAgent)
+    if (isAgent && who.agentScope === 'member-replies' && request.method === 'GET' && path === '/api/strap/agent/context') {
+      return json({ inquiries: replyWork((await load(env.DB, who)).state) })
+    }
     if (!isAgent && path !== '/app/action' && path !== '/api/strap/command') await guard(env, who, path)
     if (request.method === 'GET') {
       if(path==='/app/widget') {
@@ -397,7 +401,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         return page;
       }
       if (path === '/api/strap/state' || path === '/api/strap/agent/context') return json(await state(env, who))
-      if (path === '/api/strap/commands') return json({ commands:[...commandCatalogue(),...billingCommandCatalogue(),...privacyCommandCatalogue()], preparations, approval: 'Native owner session required; agent keys cannot approve.', human: ['classes.publish', 'pack.approve', 'reminder.approve'] })
+      if (path === '/api/strap/commands') return json({ commands:[...commandCatalogue(),...billingCommandCatalogue(),...privacyCommandCatalogue()], preparations: [...preparations, ...replyPreparations], approval: 'Native owner session required; agent keys cannot approve.', human: ['classes.publish', 'pack.approve', 'reminder.approve', 'member.reply.send'] })
       const reminderFile = path.match(/^\/api\/strap\/reminders\/([\w-]+)\.txt$/)
       if (reminderFile) {
         if (who.role !== 'owner') fail('Only the owner exports reminders', 403)
@@ -445,7 +449,8 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       if (path === '/api/strap/command' || path === '/api/strap/agent/command') {
         const body = await inputBody(request)
         if (typeof body.name !== 'string' || !body.input || typeof body.input !== 'object' || Array.isArray(body.input)) fail('Provide a command name and input object')
-        if (isAgent && !preparations.includes(String(body.name))) fail('Agents can only prepare drafts', 403)
+        const allowed = who.agentScope === 'member-replies' ? replyPreparations : preparations
+        if (isAgent && !allowed.includes(String(body.name))) fail('Command is outside this agent key’s scope', 403)
         if (!isAgent) await guard(env, who, path, String(body.name), body.input as Record<string, unknown>)
         if (inAppOnly.includes(String(body.name))) fail('integration_secret_in_app_only', 403)
         return json(await execute(request, env, who, String(body.name), body.input as Record<string, unknown>))

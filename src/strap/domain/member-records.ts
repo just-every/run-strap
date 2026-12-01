@@ -96,15 +96,15 @@ export function memberHistory(state: State,who: Actor,personId: string) {
     merges:who.role === 'owner' ? list(state,'memberMerge').filter(m => ids.includes(m.sourceId) || ids.includes(m.targetId)) : []};
 }
 
-export function sendMemberMessage(tx: Transaction,input: Record<string,unknown>) {
+export function sendMemberMessage(tx: Transaction,input: Record<string,unknown>, details: Record<string,unknown> = {}) {
   const memberId = tx.who.role === 'member' ? tx.who.personId : input.personId;
   if (tx.who.role === 'member') insist(input.personId === undefined || input.personId === memberId,'own_conversation_required',403);
   else requireMemberRecord(tx.state,tx.who,memberId);
   const member = person(tx.state,memberId);insist(member.role === 'member','member_required');
   const message = {id:id(),personId:member.id,text:text(input.text,'message',2000),at:now(),actorId:tx.who.id,actorRole:tx.who.role,
     staffMade:tx.who.role !== 'member',channel:tx.who.role === 'member' ? 'member-account' : staffChannel(input)};
-  const requestId = text(input.requestId,'requestId',100), basis = JSON.stringify({personId:member.id,text:message.text,channel:message.channel});
+  const requestId = text(input.requestId,'requestId',100), basis = JSON.stringify({personId:member.id,text:message.text,channel:message.channel,...details});
   const prior = list(tx.state,'memberMessage').find(m => m.actorId === tx.who.id && m.requestId === requestId);
   if(prior){insist(prior.requestBasis === basis,'message_request_changed',409);return prior;}
-  const saved={...message,requestId,requestBasis:basis};tx.put('memberMessage',saved);return saved;
+  const saved={...message,...details,requestId,requestBasis:basis};tx.put('memberMessage',saved);return saved;
 }

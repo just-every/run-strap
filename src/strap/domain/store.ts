@@ -35,6 +35,8 @@ export async function load(db: D1Database, who: Actor): Promise<{ state: State; 
   const current = resolve(rows[3].results[0] as Native | undefined, people, who.role === 'agent', financeIds(rows[4].results), managerScopes(rows[5].results), rows[6].results.map((r: any) => JSON.parse(r.data)));
   insist(current.role === who.role && current.personId === who.personId && current.email === who.email && JSON.stringify(current.locationIds) === JSON.stringify(who.locationIds), 'actor_changed', 403);
   current.sessionId = who.sessionId;
+  current.agentKeyId = who.agentKeyId;
+  current.agentScope = who.agentScope;
   const meta = rows[0].results[0] as {version:number};
   const state: State = {version:Number(meta.version),people,operator:rows[3].results[0] as Native,records:new Map()};
   for (const row of rows[2].results as {id:string;kind:string;data:string}[]) state.records.set(row.id, {kind:row.kind,data:JSON.parse(row.data)});
@@ -95,7 +97,12 @@ export class Transaction {
     try {
       await this.db.batch([
         this.statement('INSERT INTO st_assert(value) SELECT CASE WHEN version=? THEN 1 ELSE 0 END FROM st_meta WHERE id=1',state.version),
-        authorization,...this.sql,
+        authorization,
+        ...(who.agentKeyId ? [this.statement(
+          "INSERT INTO st_assert(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM st_agent_keys WHERE id=? AND owner_id=? AND owner_version=? AND scope=? AND revoked_at IS NULL AND expires_at > unixepoch('subsec')*1000) THEN 1 ELSE 0 END",
+          who.agentKeyId,who.id,state.operator.version,who.agentScope,
+        )] : []),
+        ...this.sql,
         this.statement('UPDATE st_meta SET version=version+1 WHERE id=1'),this.statement('DELETE FROM st_assert'),
       ]);
     } catch (error) {
