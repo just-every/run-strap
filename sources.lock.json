@@ -4242,7 +4242,7 @@
       "executable": false
     },
     "tests/archive.test.mjs": {
-      "sha256": "1652aefec4b0a1c7207470b41255d5c03f45f000ee22992de4c0d8189a2e10bf",
+      "sha256": "cf52462d72073263ff74f6c860555e6ef3d809f8a652caccec16cac1ffe6c588",
       "executable": false
     },
     "tests/attendance-browser.mjs": {
@@ -4450,7 +4450,7 @@
       "executable": false
     },
     "tests/exit-receiver.mjs": {
-      "sha256": "c3e9d7e0dae9fdf0f83a32ae3ddf13d41b60b5b4363ac20f8e6d74931da56546",
+      "sha256": "d32e253b6cfb64b46868aa80f66ee05ff8d0d0cbb65961f1c5538201ae3a6eeb",
       "executable": false
     },
     "tests/fees-browser.mjs": {
