@@ -16,6 +16,8 @@ import { linkedMemberIds, requireMemberRecord, memberRecordGrant } from './membe
 import { retainStaffAction, staffChannel } from './staff-actions';
 import { savePerson } from './people';
 import { debtorOf } from './households';
+import { attendancePlanDraft } from './attendance-plan';
+import { placed } from './locations';
 
 export const leadStages = ['inquiry','intro-booked','first-visit','offer','membership','lost'] as const;
 const open = (stage: string) => stage !== 'membership' && stage !== 'lost';
@@ -284,7 +286,8 @@ export function leadSnapshot(state: State, who: Actor) {
     const leadId = leadsByMember.get(canonicalId(sale.personId));
     return leadId ? [{leadId,saleId:sale.id,personId:sale.personId,offerName:sale.offerName,at:sale.createdAt}] : [];
   });
-  return {asOf,leads,events,guestSources:list(state,'guestLeadSource'),captureSources,captureProfiles,pendingInquiries:[...pending.values()],pendingInquiryTargets,introPurchases,queue,overdue:queue.filter(lead => lead.overdue),stages,recoveryRule:state.records.get('recovery-rule')?.data ?? null,recoveryTasks:list(state,'recoveryTask'),successRule:state.records.get('success-rule')?.data ?? null,successProposals:list(state,'successProposal'),successTasks:list(state,'successTask')};
+  const successTasks=list(state,'successTask').map(task=>({...task,offer:state.records.get(task.offerId)?.data ?? null}));
+  return {asOf,leads,events,guestSources:list(state,'guestLeadSource'),captureSources,captureProfiles,pendingInquiries:[...pending.values()],pendingInquiryTargets,introPurchases,queue,overdue:queue.filter(lead => lead.overdue),stages,recoveryRule:state.records.get('recovery-rule')?.data ?? null,recoveryTasks:list(state,'recoveryTask'),successRule:state.records.get('success-rule')?.data ?? null,successProposals:list(state,'successProposal'),successTasks};
 }
 
 // Recovery uses studio-local weekly slots, not a duration since an arbitrary
@@ -470,6 +473,57 @@ export function confirmSuccess(tx: Transaction, input: Record<string,unknown>) {
     status:'open',nextAction:'Privately review the cited routine and current channel permission before any separately authorized outreach.',
     ownerId:tx.who.id,createdAt:at,createdBy:tx.who.id,cap:{maxPer30Days:rule.maxPer30Days,version:rule.version},requestId,note};
   tx.put('successTask',task);tx.put('successProposal',{...proposal,status:'queued',taskId:task.id,confirmedAt:at,confirmedBy:tx.who.id,requestId,note});return task;
+}
+
+const recoveryMessageText='If you’d like to come back to class, here are available times that fit your preferences. Choose a class below to book with an eligible credit.';
+
+function recoveryOfferDraft(tx: Transaction, task: RecordData) {
+  const rule=tx.state.records.get('success-rule')?.data;
+  insist(rule?.enabled,'success_review_paused',409);
+  insist(task.permission.channel==='inApp' && !marketingPermission(tx.state,task.personId,'inApp'),'success_permission_required',409);
+  const evidence=recoveryEvidence(tx.state,true).find(e=>e.personId===task.personId && e.patternKey===task.patternKey
+    && e.lastBookingId===task.lastBookingId);
+  insist(evidence,'success_no_longer_justified',409);
+  const since=new Date(Date.parse(now())-30*86400000).toISOString();
+  insist(list(tx.state,'attendancePlan').filter(o=>o.source==='recovery' && o.personId===task.personId
+    && o.sentAt>since).length<rule.maxPer30Days,'success_frequency_cap',409);
+  const draft=attendancePlanDraft(tx,{personId:task.personId});
+  insist(draft.choices.length,'recovery_no_class_choices',409);
+  const choices=draft.choices.map(choice=>({...choice,...placed(tx.state,record(tx.state,choice.classId,'class'))}));
+  const {visits,opportunities,excluded,ruleVersion}=successEvidence(tx.state,evidence,'inApp');
+  const reviewBasis=sha256(JSON.stringify([rule.version,ruleVersion,visits,opportunities,excluded]));
+  return {...draft,choices,reviewBasis};
+}
+
+export function prepareRecoveryOffer(tx: Transaction, input: Record<string,unknown>) {
+  humanOwner(tx.who);
+  const task=record(tx.state,input.id,'successTask');
+  const previous=task.offerId ? record(tx.state,task.offerId,'attendancePlan') : null;
+  insist(!previous || previous.status==='draft','recovery_offer_already_sent',409);
+  const draft=recoveryOfferDraft(tx,task);
+  const offer={...draft,id:previous?.id ?? draft.id,source:'recovery',status:'draft',reviewKey:crypto.randomUUID(),
+    permissionRevision:preferencesOf(tx.state,task.personId).revision,messageText:recoveryMessageText};
+  tx.put('attendancePlan',offer);
+  if(!previous) tx.put('successTask',{...task,offerId:offer.id});
+  return offer;
+}
+
+export function sendRecoveryOffer(tx: Transaction, input: Record<string,unknown>) {
+  humanOwner(tx.who);
+  const task=record(tx.state,input.id,'successTask');
+  const offer=record(tx.state,task.offerId,'attendancePlan');
+  insist(offer.source==='recovery' && typeof offer.reviewKey==='string' && input.key===offer.reviewKey,'recovery_offer_preview_changed',409);
+  const messageId='recovery-offer-message:'+offer.id;
+  if(offer.sentAt) return record(tx.state,messageId,'memberMessage');
+  const draft=recoveryOfferDraft(tx,task);
+  insist(offer.reviewBasis===draft.reviewBasis && offer.permissionRevision===preferencesOf(tx.state,task.personId).revision
+    && offer.availabilityVersion===draft.availabilityVersion && JSON.stringify(offer.choices)===JSON.stringify(draft.choices),
+    'recovery_offer_preview_changed',409);
+  const at=now(),message={id:messageId,personId:task.personId,text:offer.messageText,at,actorId:tx.who.id,
+    actorRole:'owner',channel:'in-app-marketing',staffMade:true,attendancePlanId:offer.id};
+  tx.put('attendancePlan',{...offer,status:'offered',sentAt:at,sentBy:tx.who.id});
+  tx.put('memberMessage',message);
+  return message;
 }
 
 /** An offer is an invitation, never a reservation ahead of the waitlist. */

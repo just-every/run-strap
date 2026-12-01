@@ -310,6 +310,7 @@ test('LEAD-004: completed weekly routines produce private justified recovery tas
   assert.equal(rule.version,1)
   assert.deepEqual((await h.cmd('lead.recovery.process',{})).tasks,[],'no invented routine')
   const coach=await h.person('RecoveryCoach','instructor'),ana=await h.person('RecoveryAna'),frozen=await h.person('RecoveryFrozen'),unavailable=await h.person('RecoveryUnavailable'),cancelled=await h.person('RecoveryCancelled'),privateMember=await h.person('RecoveryPrivate')
+  const staff=await h.person('RecoveryDesk')
   for(const p of [ana,coach]) {
     const version=(await h.state()).version
     await h.cmd('lead.recovery.process',{},p.cookie,403)
@@ -390,7 +391,7 @@ test('LEAD-004: completed weekly routines produce private justified recovery tas
   assert.deepEqual(await h.cmd('lead.recovery.complete',completion),await h.cmd('lead.recovery.complete',completion))
   await h.cmd('lead.recovery.complete',{...completion,note:'Changed replay'},owner,409)
   await h.cmd('lead.recovery.process',{});assert.equal((await h.state()).pipeline.recoveryTasks.length,1)
-  const success=await successReviewCases(h,{ana,coach,frozen,unavailable,cancelled,task,eveningVisits,privateMember,privateVisits,visits:visits.get(ana.id),yoga,packs,jump})
+  const success=await successReviewCases(h,{ana,coach,staff,frozen,unavailable,cancelled,task,eveningVisits,privateMember,privateVisits,visits:visits.get(ana.id),yoga,packs,jump})
   // Corrected attendance ends the lapse; it never revives a completed task.
   await h.cmd('attendance.correct',{id:missedSeat.id,outcome:'attended',reason:'Instructor confirmed the missing paper check-in'})
   await h.cmd('lead.recovery.process',{})
@@ -399,7 +400,7 @@ test('LEAD-004: completed weekly routines produce private justified recovery tas
   await success.erase()
 })))
 
-async function successReviewCases(h,{ana,coach,frozen,unavailable,cancelled,task,eveningVisits,privateMember,privateVisits,visits,yoga,packs,jump}) {
+async function successReviewCases(h,{ana,coach,staff,frozen,unavailable,cancelled,task,eveningVisits,privateMember,privateVisits,visits,yoga,packs,jump}) {
   for(const booking of eveningVisits)await h.cmd('attendance.checkin',{id:booking.id},coach.cookie)
   await h.cmd('attendance.noshow',{id:privateVisits[2].id},coach.cookie)
   const key=await h.cmd('agent.create',{label:'Synthetic attendance success preparer'}),headers={authorization:'Bearer '+key.token}
@@ -474,6 +475,7 @@ async function successReviewCases(h,{ana,coach,frozen,unavailable,cancelled,task
   assert.deepEqual(after.charges,moneyBefore.charges);assert.deepEqual(after.payments,moneyBefore.payments)
   assert.deepEqual(after.memberMessages,moneyBefore.memberMessages);assert.deepEqual(after.marketingMessages,moneyBefore.marketingMessages)
   assert.equal((await h.state(ana.cookie)).memberMessages.length,0,'no in-app outreach is sent')
+  await recoveryOfferCases(h,{ana,coach,staff,other:cancelled,queued,remainingProposal:winner===0?evening:morning,confirm,headers,consent,agent,yoga})
   const stale=confirm((await agent()).proposals.find(p=>p.lastBookingId===task.lastBookingId))
   await h.cmd('agent.revoke',{id:key.id})
   const revokedVersion=(await h.state()).version
@@ -509,6 +511,160 @@ async function successReviewCases(h,{ana,coach,frozen,unavailable,cancelled,task
     await h.cmd('lead.success.prepare',{personId:ana.id,channel:'inApp'},h.owner,404)
     await h.state(ana.cookie,401)
   }}
+}
+
+async function recoveryOfferCases(h,{ana,coach,staff,other,queued,remainingProposal,confirm,headers,consent,agent,yoga}) {
+  const prepare='lead.success.offer.prepare',send='lead.success.offer.send',accept='attendance.plan.accept',staffAccept=accept+'.staff'
+  const taskInput={id:queued.id}
+  const noWrite=async (name,input,cookie,status,error)=>{
+    const version=(await h.state()).version
+    const result=await h.cmd(name,input,cookie,status)
+    if(error)assert.equal(result.error,error)
+    assert.equal((await h.state()).version,version)
+  }
+  const credits=async p=>(await h.state(p.cookie)).packs.reduce((sum,pack)=>sum+pack.remaining,0)
+  const page=async (path,p)=>{const response=await h.send(path,undefined,p?.cookie ?? h.owner);assert.equal(response.status,200);return response.text}
+  const start=new Date(Date.parse(yoga[4].start)+86400000)
+  const monday=new Date(start);monday.setUTCDate(start.getUTCDate()-(start.getUTCDay()+6)%7)
+  const publish=async (title,hours,locationId='studio')=>{
+    const at=Date.parse(start)+hours*3600000
+    const input={week:monday.toISOString().slice(0,10),classes:[{title,service:'Recovery Yoga',room:title,instructorId:coach.id,
+      capacity:1,locationId,start:new Date(at).toISOString(),end:new Date(at+1800000).toISOString()}]}
+    return (await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',input)).id})).classes[0]
+  }
+  const last=await publish('Recovery last seat',0),fallback=await publish('Recovery second choice',1),staffClass=await publish('Recovery desk choice',2)
+  const availability=async (...entries)=>{
+    const previous=(await h.state(ana.cookie)).attendancePlans.availability[0]
+    await h.cmd('attendance.availability.save',{version:previous?.version ?? 0,locationIds:['studio'],
+      windows:entries.map(c=>({start:c.start,end:c.end}))},ana.cookie)
+  }
+  await noWrite(prepare,taskInput,h.owner,409,'member_availability_required')
+  await availability(last,fallback)
+  await noWrite(prepare,taskInput,ana.cookie,403)
+  assert.equal((await h.send('/api/strap/agent/command',{name:prepare,input:taskInput},'',headers)).status,403)
+  const preview=await h.cmd(prepare,taskInput)
+  assert.deepEqual(preview.choices.map(c=>c.classId),[last.id,fallback.id])
+  const anaBefore=await credits(ana),otherBefore=await credits(other)
+  const selectLast={id:preview.id,classId:last.id}
+  await noWrite(accept,selectLast,ana.cookie,404)
+  assert.equal((await h.state(ana.cookie)).attendancePlans.offers.length,0)
+  const review=await page('/app/leads#attendance-review')
+  assert.match(review,/Review in-app recovery offer/)
+  assert.match(review,/Recovery last seat/)
+  assert.doesNotMatch(await page('/app/profile',ana),/Recovery last seat/)
+  const approval={...taskInput,key:preview.reviewKey}
+  await noWrite(send,approval,ana.cookie,403)
+  assert.equal((await h.send('/api/strap/agent/command',{name:send,input:approval},'',headers)).status,403)
+  await consent(false)
+  await noWrite(send,approval,h.owner,409,'success_permission_required')
+  await consent(true)
+  await noWrite(send,approval,h.owner,409,'recovery_offer_preview_changed')
+  const refreshed=await h.cmd(prepare,taskInput),approved={...taskInput,key:refreshed.reviewKey}
+  await availability(last)
+  await noWrite(send,approved,h.owner,409,'recovery_offer_preview_changed')
+  await availability(last,fallback)
+  const beforeRuleChange=await h.cmd(prepare,taskInput)
+  const cap=(await h.state()).pipeline.successRule
+  await h.cmd('lead.success.rule.save',{version:cap.version,enabled:true,maxPer30Days:cap.maxPer30Days})
+  await noWrite(send,{...taskInput,key:beforeRuleChange.reviewKey},h.owner,409,'recovery_offer_preview_changed')
+  const ready=await h.cmd(prepare,taskInput)
+  const sendInput={...taskInput,key:ready.reviewKey}
+  const mailBefore=await h.db.prepare('SELECT count(*) AS n FROM rer_mail_development_outbox').first('n')
+  const { recoveryConversationBrowser,recoveryBookingBrowser }=await import('./leads-browser.mjs')
+  let temporaryBooking
+  await recoveryConversationBrowser(h,{ana,task:queued,offer:ready,takeSeat:async()=>{
+    assert.equal(await h.db.prepare('SELECT count(*) AS n FROM rer_mail_development_outbox').first('n'),mailBefore)
+    temporaryBooking=await h.cmd('booking.book',{classId:fallback.id},other.cookie)
+  }})
+  assert.equal((await h.state(ana.cookie)).bookings.some(b=>b.classId===fallback.id),false)
+  await h.cmd('booking.cancel',{id:temporaryBooking.id},other.cookie)
+  const [message]=(await h.state(ana.cookie)).memberMessages
+  assert.deepEqual(await h.cmd(send,sendInput),message)
+  assert.equal(await credits(ana),anaBefore)
+  const delivered=await h.state(ana.cookie)
+  assert.deepEqual(delivered.memberMessages,[message])
+  assert.equal(delivered.attendancePlans.offers[0].reviewKey,undefined)
+  assert.equal(delivered.attendancePlans.offers[0].reviewBasis,undefined)
+  const conversation=await page('/app/profile',ana)
+  assert.match(conversation,/Studio conversation/)
+  assert.match(conversation,/Book Recovery last seat/)
+  assert.doesNotMatch(conversation,/Confirmed routine evidence/)
+  assert.doesNotMatch(await page('/app/profile',other),/Book Recovery last seat/)
+  await noWrite(accept,selectLast,other.cookie,404)
+  await noWrite(accept,{...selectLast,classId:staffClass.id},ana.cookie,409,'class_not_offered')
+
+  const race=await Promise.all([
+    h.send('/api/strap/command',{name:accept,input:selectLast},ana.cookie),
+    h.send('/api/strap/command',{name:'booking.book',input:{classId:last.id}},other.cookie)
+  ])
+  assert.ok(race.every(r=>[200,409].includes(r.status)),JSON.stringify(race.map(r=>r.value)))
+  const seats=(await h.state()).bookings.filter(b=>b.classId===last.id&&b.status==='booked')
+  assert.equal(seats.length,1)
+  const won=seats[0].personId===ana.id
+  assert.equal(await credits(ana),anaBefore-Number(won))
+  assert.equal(await credits(other),otherBefore-Number(!won))
+  if(!won) {
+    await noWrite(accept,selectLast,ana.cookie,409,'attendance_choice_unavailable')
+    assert.match(await page('/app/profile',ana),/Unavailable now/)
+  }
+  const selected={id:ready.id,classId:won?last.id:fallback.id}
+  const booked=await h.cmd(accept,selected,ana.cookie)
+  assert.equal(booked.status,'booked')
+  for(let i=0;i<2;i++)assert.deepEqual(await h.cmd(accept,selected,ana.cookie),booked)
+  assert.equal(await credits(ana),anaBefore-1)
+  const bookedState=await h.state(ana.cookie)
+  assert.equal(bookedState.notices.filter(n=>n.id==='notice:confirmation:'+booked.id).length,1)
+  assert.match(await page('/app/profile',ana),/Booked from this offer/)
+  await noWrite(accept,{...selected,classId:won?fallback.id:last.id},ana.cookie,409,'attendance_plan_closed')
+
+  const rule=(await h.state()).pipeline.successRule
+  await h.cmd('lead.success.rule.save',{enabled:true,version:rule.version,maxPer30Days:2})
+  const second=(await agent()).proposals.find(p=>p.patternKey===remainingProposal.patternKey)
+  const staffTask=await h.cmd('lead.success.confirm',confirm(second))
+  await availability(staffClass)
+  const lowerCap=await h.cmd('lead.success.rule.save',{enabled:true,version:rule.version+1,maxPer30Days:1})
+  await noWrite(prepare,{id:staffTask.id},h.owner,409,'success_frequency_cap')
+  await h.cmd('lead.success.rule.save',{enabled:true,version:lowerCap.version,maxPer30Days:2})
+  const staffOffer=await h.cmd(prepare,{id:staffTask.id})
+  await h.cmd(send,{id:staffTask.id,key:staffOffer.reviewKey})
+  await h.cmd('member.record.grant',{personId:staff.id,enabled:true,canCreate:false,memberIds:[ana.id]})
+  staff.cookie=await h.signIn(staff.email);await h.enroll(staff.cookie)
+  const grant={personId:staff.id,enabled:true,memberIds:[ana.id],locationIds:['studio']}
+  const staffInput={id:staffOffer.id,classId:staffClass.id,requestId:'synthetic-strap-recovery-desk',channel:'phone'}
+  await noWrite(staffAccept,staffInput,staff.cookie,403)
+  await h.cmd('attendance.booking.grant',grant)
+  const formRequestId=await recoveryBookingBrowser(h,{ana,staff,staffOffer})
+  const staffBooking=(await h.state(ana.cookie)).bookings.find(b=>b.classId===staffClass.id)
+  assert.equal(staffBooking.status,'booked')
+  const exactStaffInput={...staffInput,requestId:formRequestId}
+  await noWrite(staffAccept,staffInput,staff.cookie,409,'attendance_plan_closed')
+  const audit=(await h.state()).staffActions.filter(a=>a.command===staffAccept&&a.after?.id===staffBooking.id)
+  assert.equal(audit.length,1)
+  assert.deepEqual(await h.cmd(staffAccept,exactStaffInput,staff.cookie),audit[0].after)
+  assert.deepEqual([audit[0].actorRole,audit[0].personId,audit[0].right,audit[0].channel,audit[0].before.status,audit[0].after.status],
+    ['front-desk',ana.id,'booking','phone','offered','booked'])
+  assert.equal(audit[0].actorId,(await h.state(staff.cookie)).actor.id)
+  assert.equal(await credits(ana),anaBefore-2)
+  const exit=await h.send('/api/strap/exit.json',undefined,h.owner)
+  assert.equal(exit.status,200)
+  const portable=new Map(exit.value.tables.st_records.map(row=>[row.id,JSON.parse(row.data)]))
+  assert.deepEqual(portable.get(message.id),message)
+  assert.equal(portable.get(queued.id).offerId,ready.id)
+  assert.equal(portable.get(message.attendancePlanId).bookingId,booked.id)
+  assert.deepEqual(portable.get(booked.id),booked)
+  assert.match(await page('/app/profile',ana),/Booked from this offer · Recovery desk choice/)
+  const remote=await h.cmd('location.save',{name:'Recovery west studio',timeZone:'America/Los_Angeles'})
+  await h.cmd('pack.locations.set',{id:staffBooking.packId,eligibleLocations:['studio',remote.id],reason:'Both studios available'})
+  const moveTarget=await publish('Recovery moved class',3,remote.id)
+  const moved=await h.cmd('booking.move',{id:staffBooking.id,classId:moveTarget.id},ana.cookie)
+  assert.equal(moved.id,staffBooking.id)
+  assert.match(await page('/app/profile',ana),/Booking moved · Recovery moved class.*P[DS]T.*Recovery west studio/)
+  const staffView=(await h.state(staff.cookie)).attendancePlans.offers.find(offer=>offer.id===staffOffer.id)
+  assert.equal(staffView.result,null)
+  await h.cmd('attendance.booking.grant',{...grant,enabled:false})
+  await noWrite(staffAccept,exactStaffInput,staff.cookie,403)
+  for(const booking of [booked,staffBooking])await h.cmd('booking.cancel',{id:booking.id},ana.cookie)
+  assert.match(await page('/app/profile',ana),/Booking cancelled · Recovery moved class/)
 }
 
 test('LEAD-007: approved in-app offers preserve waitlist priority, consent, capacity, frequency, incentive budget and audited staff acceptance',{timeout:process.env.STRAP_PROOF_DIR?240000:120000},()=>run(async h=>{
