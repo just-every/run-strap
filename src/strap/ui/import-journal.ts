@@ -16,7 +16,7 @@ export function importJournal(notice: any) {
   const facts = `<dl class="facts"><dt>State</dt><dd>${h(states[job.state] ?? job.state)}</dd><dt>Rows</dt><dd>${h(job.checkpoint)} of ${h(job.total)} applied</dd>${Array.isArray(data.batches) ? `<dt>Steps</dt><dd>${data.batches.length} recorded</dd>` : ''}</dl>`
   const sources = originals.map((o: any, i: number) => {
     const name = o.name ?? 'members.csv'
-    if (name.endsWith('.xlsx')) {
+    if (name.endsWith('.xlsx') || job.namespace === 'strap.vagaro.customer-list.v1') {
       const source = o.original?.status === 'retained'
         ? `<p><a class="btn-quiet" download="${h(name)}" href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,${h(o.original.base64)}">Download original workbook</a></p>`
         : `<p>Original source unavailable: ${h(o.original?.reason ?? o.original?.status ?? 'not retained')}.</p>`
@@ -28,7 +28,7 @@ export function importJournal(notice: any) {
     return `<h3>${h(name)}</h3><p class="meta">${h(o.size)} UTF-8 bytes · retained original source. Select and copy the CSV below; this view does not edit it.</p>${source}`
   }).join('')
   const undo = data.undo
-  const report = undo ? `<h3>Undo report</h3><p>${undo.outcome === 'pending' ? 'Reversal has not finished.' : undo.outcome === 'compensated' ? 'Reversal finished with records preserved.' : 'Reversal finished.'} Untouched imported members are removed; later edits and related work are preserved. The original source and journal stay retained.</p>`
+  const report = undo ? `<h3>Undo report</h3><p>${undo.outcome === 'pending' ? 'Reversal has not finished.' : undo.outcome === 'compensated' ? 'Reversal finished with records preserved.' : 'Reversal finished.'} Untouched imported members are removed; later edits and related work are preserved.</p>`
     + (undo.dispositions?.length ? `<div class="table-wrap">${table(['Member / source ID', 'Outcome', 'Reason'], undo.dispositions.map((d: any) => `<tr>${cell('Member / source ID', h(d.expected?.ownedValue?.name ?? d.targetId))}${cell('Outcome', d.disposition === 'retained' ? 'Preserved' : 'Reversed')}${cell('Reason', h(reasons[d.reason] ?? d.reason))}</tr>`).join(''))}</div>` : '<p class="meta">No reversal rows recorded yet.</p>') : ''
   return panel('Import journal', body(facts + sources + report), { icon: 'report', id: 'import-journal' })
 }

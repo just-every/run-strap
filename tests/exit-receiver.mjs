@@ -17,7 +17,7 @@ function parseCsv(text) {
   return rows
 }
 
-export function reconstructExit(bundle, expectedCsvs, tax, sharedCourse) {
+export function reconstructExit(bundle, expectedSources, tax, sharedCourse) {
   const receiver = new DatabaseSync(':memory:')
   try {
     for (const table of bundle.manifest.schema) {
@@ -63,14 +63,15 @@ export function reconstructExit(bundle, expectedCsvs, tax, sharedCourse) {
     assert.ok(records.some(r => r.text === 'Studio waiver, "current"\nKeep your own limits.'))
     assert.ok(records.some(r => r.waiverId && byId.get(r.waiverId).text.includes('Keep your own limits.')))
     // Multiple source imports have independent originals; verify each expected file without relying on random job ordering.
-    for(const expectedCsv of expectedCsvs) {
-      const expectedHash=createHash('sha256').update(expectedCsv).digest('hex')
-      const original = bundle.tables.ik_originals.find(o => o.name.endsWith('.csv') && o.sha256===expectedHash)
+    for(const source of expectedSources) {
+      const expectedSource=Buffer.from(source)
+      const expectedHash=createHash('sha256').update(expectedSource).digest('hex')
+      const original = bundle.tables.ik_originals.find(o => o.sha256===expectedHash)
       assert.ok(original, 'source original has retained file metadata')
       const version = bundle.tables.ik_original_sets.find(s => s.job_id === original.job_id).version
       const chunks = bundle.tables.ik_d1_original_chunks.filter(c => c.job_id === original.job_id && c.kind === original.kind && c.original_key === original.original_key).sort((a,b) => a.ordinal - b.ordinal)
       const bytes = chunks.length ? (version === 3 ? Buffer.from(chunks.map(c => Buffer.from(c.bytes.hex, 'hex').toString()).join(''), 'base64') : Buffer.concat(chunks.map(c => Buffer.from(c.bytes.hex, 'hex')))) : Buffer.from(original.bytes.hex, 'hex')
-      assert.equal(bytes.toString(), expectedCsv)
+      assert.deepEqual(bytes, expectedSource)
       assert.equal(bytes.length, original.size)
       assert.equal(createHash('sha256').update(bytes).digest('hex'), original.sha256)
     }

@@ -71,6 +71,9 @@ importers:
       read-excel-file:
         specifier: 9.3.12
         version: 9.3.12
+      saxen:
+        specifier: 11.2.0
+        version: 11.2.0
       typescript:
         specifier: 5.9.3
         version: 5.9.3

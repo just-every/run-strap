@@ -52,6 +52,11 @@ export async function vagaroImport(h) {
   entries[sheet] = strToU8(strFromU8(entries[sheet]).replace('<row r="1">', '<row r="&#49;000000">'))
   const sparse = Buffer.from(zipSync(entries)).toString('base64')
   await h.cmd('import.preview', { ...input, workbook: sparse }, h.owner, 422)
+  const prefixedEntries = unzipSync(bytes)
+  prefixedEntries[sheet] = strToU8(strFromU8(prefixedEntries[sheet]).replace(/<row r="1">(.*?)<\/row>/,
+    '<s:row xmlns:s="http://schemas.openxmlformats.org/spreadsheetml/2006/main" r="1021">$1</s:row>'))
+  const prefixed = Buffer.from(zipSync(prefixedEntries)).toString('base64')
+  await h.cmd('import.preview', { ...input, workbook: prefixed }, h.owner, 422)
   const applied = await form('import.apply', new URLSearchParams({
     ...input, workbook: html.match(/name="workbook" value="([^"]+)"/)?.[1], fingerprint,
   }))
@@ -72,7 +77,8 @@ export async function vagaroImport(h) {
   const journal = await h.cmd('import.journal', { jobId: job.id })
   assert.equal(journal.originals[0].original.base64, input.workbook)
   const journalPage = await form('import.journal', new URLSearchParams({ jobId: job.id }))
-  assert.match(await journalPage.text(), /download="vagaro-customer-list\.xlsx"/)
+  const download = (await journalPage.text()).match(/download="vagaro-customer-list\.xlsx" href="data:[^,]+,([^"]+)"/)
+  assert.equal(download?.[1], input.workbook)
 
   const member = await h.person('WorkbookReader')
   await h.cmd('import.preview', input, member.cookie, 403)
@@ -87,6 +93,20 @@ export async function vagaroImport(h) {
     assert.deepEqual((await other.state()).people, [])
   }, { auth: { OWNER_EMAIL: 'owner@other-studio.example' } })
 
+  const skipped = await h.cmd('person.save', { name: 'Existing customer', email: 'no-name@example.test', role: 'member', active: false })
+  await h.cmd('person.erase', { id: skipped.id }, h.owner, 409)
+  const skippedRequest = await verifiedPrivacyRequest(h, skipped, 'erasure', '-vagaro-skipped')
+  const skippedReview = await h.cmd('privacy.erase.prepare', { id: skippedRequest.id, ...privacyDecision })
+  await h.cmd('privacy.erase.confirm', { id: skippedReview.id, confirm: true })
+  const withdrawn = await h.cmd('import.journal', { jobId: job.id })
+  assert.equal(withdrawn.originals[0].original.reason, 'unavailable-after-erasure')
+  assert.ok((await h.state()).people.some(p => p.email === 'zoe@example.test'), 'erasure of a skipped row preserves mapped members')
+  const repreview = await h.cmd('import.preview', input)
+  const blocked = await h.cmd('import.apply', { ...input, fingerprint: repreview.fingerprint }, h.owner, 409)
+  assert.match(blocked.error, /workbook contains an erased email address/)
+
+  const edited = state.people.find(p => p.email === 'chloe@example.test')
+  await h.cmd('person.save', { id: edited.id, email: edited.email, name: 'Chloé King Updated' })
   const erased = state.people.find(p => p.email === 'zoe@example.test')
   const request = await verifiedPrivacyRequest(h, erased, 'erasure', '-vagaro')
   const erasure = await h.cmd('privacy.erase.prepare', { id: request.id, ...privacyDecision })
@@ -98,5 +118,7 @@ export async function vagaroImport(h) {
   let reversed = (await h.cmd('import.undo', { jobId: job.id })).job
   while (reversed.state === 'undoing') reversed = (await h.cmd('import.resume', { jobId: job.id })).job
   assert.equal(reversed.state, 'undone')
-  assert.deepEqual((await h.state()).people.map(p => p.id), [member.id])
+  const remaining = (await h.state()).people
+  assert.deepEqual(new Set(remaining.map(p => p.id)), new Set([member.id, edited.id]))
+  assert.equal(remaining.find(p => p.id === edited.id).name, 'Chloé King Updated')
 }
