@@ -34,7 +34,7 @@ export function leadReportPanel(report: ReturnType<typeof leadReport>) {
     +cell('Intro sales',row.introSales.map(saleEvidence).join('') || 'No intro purchases')
     +cell('Follow-up',`${row.incompleteLeadIds.length} incomplete · ${row.overdueLeadIds.length} overdue`)
     +'</tr>').join('')
-  return panel('Inquiry and conversion funnel',body(`<form class="form" method="get" action="/app/leads">${field('funnelSource','Acquisition source',report.filters.source ?? '','text','maxlength="100"')}<button class="btn-quiet">Filter funnel</button></form>`)
+  return panel('Inquiry and conversion funnel',body(`<form class="form" method="get" action="/app/leads#lead-funnel">${field('funnelSource','Acquisition source',report.filters.source ?? '','text','maxlength="100"')}<button class="btn-quiet">Filter funnel</button></form>`)
     +`<div class="table-wrap">${table(['Source','Inquiries','Conversion','Amounts','Attendance','Outcomes'],sources || '<tr><td colspan="6">No inquiries match this source.</td></tr>')}</div>`
     +`<div class="table-wrap">${table(['Member','Attendance','Evidence','Intro sales','Follow-up'],rows || '<tr><td colspan="5">No member evidence in this view.</td></tr>')}</div>`
     +body(report.definitions.map(text => `<p>${h(text)}</p>`).join('')),{id:'lead-funnel'})

@@ -13,6 +13,7 @@ export const leadReportDefinitions = [
 
 const revenueUrl = (id: string) => '/app/revenue?sourceId='+encodeURIComponent(id)+'#source-record'
 const sumCents = (records: {amountCents: number}[]) => records.reduce((sum,record) => sum+record.amountCents,0)
+type IntroStatus = 'active' | 'awaiting-invoice' | 'lapsed' | 'converted'
 
 function introEvidence(state: State, asOf: string) {
   const sales = list(state,'introSale').filter(sale => sale.createdAt <= asOf)
@@ -30,13 +31,13 @@ function introEvidence(state: State, asOf: string) {
     return {chargeId:charge.id,billedCents:Number(charge.amountCents),collectedCents:sumCents(receipts),
       chargeUrl:revenueUrl(charge.id),receipts}
   }
-  const charges = list(state,'charge').filter(charge => charge.createdAt <= asOf)
+  const introCharges = list(state,'charge').filter(charge => charge.introSaleId && charge.createdAt <= asOf)
   const chargeFor = (id: string, packId: string) => {
-    const charge = charges.find(charge => charge.id === id && charge.packId === packId)
-    return charge ? ledger(charge) : null
+    const charge = state.records.get(id)
+    return charge?.kind === 'charge' && charge.data.packId === packId && charge.data.createdAt <= asOf ? ledger(charge.data) : null
   }
-  return sales.map(sale => {
-    const introCharge = charges.find(charge => charge.introSaleId === sale.id && charge.packId === sale.packId)
+  return (personId: string, acquiredAt: string) => sales.filter(sale => sale.personId === personId && sale.createdAt >= acquiredAt).map(sale => {
+    const introCharge = introCharges.find(charge => charge.introSaleId === sale.id && charge.packId === sale.packId)
     const finite = offers.filter(offer => offer.introSaleId === sale.id && offer.personId === sale.personId)
       .map(offer => ({kind:'finite-membership',id:offer.id,packId:offer.packId,confirmedAt:offer.purchasedAt,
         url:'/app/leads#nurture-'+encodeURIComponent(offer.id),ledger:chargeFor('membership-charge:'+offer.id,offer.packId)}))
@@ -47,8 +48,7 @@ function introEvidence(state: State, asOf: string) {
         url:'/app/packs#invoice-'+encodeURIComponent(invoice.id),ledger:chargeFor(invoice.chargeId,invoice.packId)}))
     const conversions = [...finite,...recurring]
     const pending = agreements.find(term => ['active','needs_review','needs_reconnection'].includes(term.status))
-    const status = conversions.length ? 'converted' as const : pending ? 'awaiting-invoice' as const
-      : sale.expiresAt <= asOf ? 'lapsed' as const : 'active' as const
+    const status: IntroStatus = conversions.length ? 'converted' : pending ? 'awaiting-invoice' : sale.expiresAt <= asOf ? 'lapsed' : 'active'
     return {id:sale.id,personId:sale.personId,packId:sale.packId,name:String(sale.offerName),purchasedAt:sale.createdAt,expiresAt:sale.expiresAt,
       url:'/app/packs?person='+encodeURIComponent(sale.personId)+'#intro-sale-'+encodeURIComponent(sale.id),
       ledger:introCharge ? ledger(introCharge) : null,conversions,
@@ -63,7 +63,7 @@ export function leadReport(state: State, who: Actor, query: URLSearchParams) {
   insist(source === null || source.length <= 100,'invalid_lead_source')
   const asOf = now(), leads = list(state,'lead').sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
   const events = list(state,'leadEvent'), bookings = list(state,'booking')
-  const sales = introEvidence(state,asOf)
+  const salesFor = introEvidence(state,asOf)
   const people = [...new Set(leads.map(lead => lead.personId))]
   const rows = people.flatMap(personId => {
     const own = leads.filter(lead => lead.personId === personId), first = own[0]
@@ -78,7 +78,7 @@ export function leadReport(state: State, who: Actor, query: URLSearchParams) {
         && typeof start === 'string' && start >= first.createdAt && start <= asOf
     })
     const incomplete = own.filter(lead => !['membership','lost'].includes(lead.stage))
-    const introSales = sales.filter(sale => sale.personId === personId && sale.purchasedAt >= first.createdAt)
+    const introSales = salesFor(personId,first.createdAt)
     const ledger = introSales.flatMap(sale => [sale.ledger,...sale.conversions.map(conversion => conversion.ledger)])
     const billedCents = ledger.reduce((sum,record) => sum+(record?.billedCents ?? 0),0)
     const collectedCents = ledger.reduce((sum,record) => sum+(record?.collectedCents ?? 0),0)
