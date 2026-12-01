@@ -7,6 +7,7 @@ import { promoteAll } from './bookings';
 import { staffChannel } from './staff-actions';
 
 const day = 86_400_000;
+export const introExpiresAt = (at: string, days: number) => new Date(Date.parse(at)+days*day).toISOString();
 const identityOf = (state: State, personId: string) => state.records.get(`intro-identity:${personId}`)?.data;
 const member = (state: State, personId: unknown, active = true) => {
   const p = person(state,personId,active); insist(p.role === 'member','member_required',403); return p;
@@ -85,6 +86,9 @@ function refusal(state: State, personId: string, offer: RecordData, at: string) 
   const cutoff = new Date(Date.parse(at)-offer.returnAfterDays*day).toISOString();
   return [...f.packs.map(p => p.expiresAt),...visits].some(at => at > cutoff) ? 'intro_return_gap_not_met' : null;
 }
+export function introOfferEligible(state: State, personId: string, offer: RecordData, at: string) {
+  return offer.active && identityOf(state,personId)?.householdChecked === true && !refusal(state,personId,offer,at);
+}
 async function digest(value: unknown) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(value))))].map(b => b.toString(16).padStart(2,'0')).join('');
 }
@@ -130,7 +134,7 @@ export async function purchaseIntro(tx: Transaction, input: Record<string,unknow
   const saleId = id(), pack = {id:id(),personId:p.id,introSaleId:saleId,introOfferId:offer.id,eligibleServices:offer.eligibleServices,priorityBooking:false,
     entitlement:{kind:'credits',name:offer.name,visits:null,period:null,rollover:0,days:null,from:null,to:null,maxUpcoming:null},
     creditLedgerVersion:1,creditRevision:0,credits:offer.credits,remaining:0,amountCents:offer.amountCents,termStartAt:at,
-    expiresAt:new Date(Date.parse(at)+offer.days*day).toISOString(),createdAt:at};
+    expiresAt:introExpiresAt(at,offer.days),createdAt:at};
   const sale = {id:saleId,personId:p.id,offerId:offer.id,previewId:preview.id,packId:pack.id,offerName:offer.name,days:offer.days,credits:offer.credits,
     amountCents:offer.amountCents,limit:offer.limit,eligibleServices:offer.eligibleServices,startsAt:at,expiresAt:pack.expiresAt,
     exceptionReason:preview.exceptionReason,eligibilityFailure:failure,exceptionApprovedBy:preview.exceptionReason ? tx.who.id : null,

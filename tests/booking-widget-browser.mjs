@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -16,6 +17,10 @@ export async function widgetBrowser(h,week,edge) {
   let invoice=await h.cmd('billing.checkout.start',{packId:(await h.state()).packs[0].id,requestId:'synthetic-strap-widget-browser-payment',confirm:true});
   await h.cmd('waiver.publish',{text:'Review the current movement safety policy before joining this class.',requiresSignature:true});
   await h.cmd('intake.form.publish',{requestId:'synthetic-strap-widget-browser-intake',title:'Movement preparation',scope:'service',service:'Mat',required:true,questions:[{label:'Movement preference',required:true,sensitive:true}]});
+  const introTerms={name:'Mat starter pack',days:21,credits:3,amountCents:4500,eligibleServices:['Mat'],eligibility:'new',limit:'person'};
+  const introOffer=await h.cmd('intro.offer.save',introTerms);
+  await h.cmd('intro.offer.save',{...introTerms,name:'Strength starter pack',eligibleServices:['Strength']});
+  await h.cmd('intro.offer.save',{...introTerms,name:'One-day Mat pack',days:1});
   await h.cmd('staff.access.grant',{personId:desk.id,role:'front-desk',enabled:true,rights:{booking:{enabled:true,scopes:[{memberIds:[member.id],locationIds:['studio'],doors:['all']}]}}});await h.enroll(desk.cookie);
   let embed='';const hosts=[];
   const browser=await chromium.launch({headless:true,executablePath:process.env.STRAP_CHROMIUM_PATH,args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});
@@ -70,17 +75,96 @@ export async function widgetBrowser(h,week,edge) {
         }
         await login(h.owner);await page.goto(h.origin+'/app/studio');const settings=page.locator('section').filter({has:page.getByRole('heading',{name:'Public schedule settings',exact:true})});await settings.scrollIntoViewIfNeeded();if(proof)await settings.screenshot({path:join(proof,`APP-002-settings-${width}.png`)});
         await settings.getByLabel('Adult invitation requests',{exact:true}).selectOption('true');await settings.getByLabel('I approve these exact public embedding origins.').check();await settings.getByRole('button',{name:'Save public schedule',exact:true}).click();
-        await context.clearCookies();await page.goto(hosts[0].origin);await page.frameLocator('iframe').getByRole('link',{name:'Request an invitation',exact:true}).first().click();await page.waitForURL('**/booking/join?selection=*');
+        await context.clearCookies();await page.goto(hosts[0].origin);const signupFrame=page.frameLocator('iframe');assert.equal(await signupFrame.getByText(introTerms.name,{exact:true}).count(),0);await signupFrame.getByRole('link',{name:'Request an invitation',exact:true}).first().click();await page.waitForURL('**/booking/join?selection=*');
         const joinToken=new URL(page.url()).searchParams.get('selection'),newName='Synthetic browser adult '+width,newEmail='new-'+width+'-'+member.email;
         await page.getByRole('heading',{name:'Request a studio invitation',exact:true}).waitFor();await capture('signup-request');if(width===1440)await auditPage(page,'public personal invitation request');
         await page.getByLabel('Your full name',{exact:true}).fill(newName);await page.getByLabel('Your email',{exact:true}).fill(newEmail);await page.getByLabel('I am an adult requesting an invitation for myself.').check();await page.getByLabel('I ask the studio owner to review these details and invite me to sign in.').check();await page.getByRole('button',{name:'Request my invitation',exact:true}).click();await page.getByRole('heading',{name:'Invitation request recorded',exact:true}).waitFor();await capture('signup-recorded');
         await login(h.owner);await page.goto(h.origin+'/app/studio');const approval=page.locator('form[action*="name=widget.signup.approve"]').filter({hasText:newName});await approval.getByRole('checkbox').check();if(proof)await approval.screenshot({path:join(proof,`APP-002-owner-signup-review-${width}.png`)});await approval.getByRole('button',{name:'Create reviewed member',exact:true}).click();await page.getByRole('button',{name:'Invite reviewed member',exact:true}).click();
         const mail=(await h.db.prepare('SELECT message FROM rer_mail_development_outbox ORDER BY sequence DESC').all()).results.map(r=>JSON.parse(r.message)).find(m=>m.to.includes(newEmail));
         const authToken=new URL(mail.text.match(/http:\/\/[^\s]+\/auth\/confirm\?token=[^\s]+/)[0]).searchParams.get('token'),signedIn=await h.send('/auth/confirm',{token:authToken});
-        await login(signedIn.cookie);await page.goto(h.origin+signedIn.headers.get('location'));await page.getByRole('heading',{name:'Review selected class',exact:true}).waitFor();if(width===1440)assert.equal(new URL(page.url()).searchParams.get('selection'),joinToken);await capture('new-member-return');
+        const newMember=(await h.state()).people.find(p=>p.email===newEmail);
+        assert.ok(newMember);
+        const selectedUrl=h.origin+'/app/widget?selection='+joinToken;
+        assert.equal(h.origin+signedIn.headers.get('location'),selectedUrl);
+        await login(signedIn.cookie);await page.goto(selectedUrl);
+        await page.getByRole('heading',{name:entries[0].title,exact:true}).waitFor();await capture('new-member-return');
+        const previewButton=page.getByRole('button',{name:'Preview intro purchase',exact:true});
+        const bookButton=page.getByRole('button',{name:'Book my class',exact:true});
+        assert.equal(await previewButton.count(),0,'prerequisites precede checkout');
+        assert.equal(await bookButton.count(),0);
+        await page.getByLabel('I personally affirm this exact document. This does not authorize a payment.').check();
+        await page.getByRole('button',{name:'Sign this document',exact:true}).click();
+        await page.getByLabel('Movement preference',{exact:true}).fill('New member mat choice');
+        await page.getByRole('button',{name:'Save my intake answers',exact:true}).click();
+        await page.getByRole('status').filter({hasText:'No eligible pack currently covers this class.'}).waitFor();
+        await h.cmd('intro.preview',{offerId:introOffer.id,selection:joinToken,requestId:'unverified-widget-'+width},signedIn.cookie,409);
+        await h.cmd('intro.identity.verify',{personId:newMember.id,householdChecked:true,reason:'Reviewed personal identity and household'});
+        const before=await h.state();
+        assert.equal(before.packs.filter(p=>p.personId===newMember.id).length,0,'no owner-issued pack');
+        assert.equal(before.charges.filter(c=>c.personId===newMember.id).length,0);
+        await page.reload();
+        await previewButton.waitFor();
+        assert.equal(await previewButton.count(),1,'offers must cover the selected service and class start');
+        await page.getByRole('heading',{name:introTerms.name,exact:true}).waitFor();
+        await previewButton.click();
+        const exactPreview=page.getByRole('heading',{name:introTerms.name+' · exact purchase preview',exact:true});
+        await exactPreview.waitFor();
+        assert.equal(new URL(page.url()).searchParams.get('selection'),joinToken);
+        await page.getByText('$45.00 added to the studio balance once.',{exact:true}).waitFor();
+        await page.getByText(/No automatic renewal/).waitFor();
+        assert.equal((await h.state()).charges.filter(c=>c.personId===newMember.id).length,0,'review alone does not charge');
+        await capture('intro-purchase-preview');if(width===1440)await auditPage(page,'private intro purchase preview');
+        await page.getByLabel('Confirm these exact intro terms and studio-balance charge.').check();
+        const purchaseForm=await widgetPost(page,'intro.purchase',h.origin);
+        await page.getByRole('button',{name:'Confirm intro purchase',exact:true}).click();
+        await bookButton.waitFor();
+        assert.equal(page.url(),selectedUrl,'purchase returns to the original selected class');
+        assert.equal((await context.request.post(purchaseForm.url,purchaseForm.options)).status(),303,'retry returns the original sale');
+        const purchased=await h.state(),charges=purchased.charges.filter(c=>c.personId===newMember.id);
+        const packs=purchased.packs.filter(p=>p.personId===newMember.id);
+        assert.equal(charges.length,1);assert.equal(charges[0].kind,'intro');assert.equal(charges[0].amountCents,4500);
+        assert.equal(packs.length,1);assert.equal(packs[0].introOfferId,introOffer.id);assert.equal(packs[0].remaining,3);
+        assert.equal(purchased.bookings.filter(b=>b.personId===newMember.id).length,0,'purchase holds no seat');
+        assert.equal(purchased.payments.filter(p=>p.personId===newMember.id).length,0);
+        await capture('intro-booking-return');
+
+        if(width===390) {
+          const expired=await widgetChoice(h,hosts[0].origin,entries[1].id);
+          const expiredPage=await context.newPage();
+          try {
+            await expiredPage.goto(h.origin+expired.location);
+            await expiredPage.getByRole('heading',{name:entries[1].title,exact:true}).waitFor();
+            await expiredPage.getByLabel('I am an adult booking for myself.').check();
+            const expiredForm=await widgetPost(expiredPage,'booking.book',h.origin);
+            await h.db.prepare('UPDATE st_widget_selections SET expires_at=? WHERE token_hash=?')
+              .bind('2000-01-01T00:00:00.000Z',createHash('sha256').update(expired.token).digest('hex')).run();
+            const refused=await context.request.post(expiredForm.url,expiredForm.options);
+            assert.equal(refused.status(),410);
+            assert.match(await refused.text(),/Selection unavailable/);
+            const afterExpiry=await h.state();
+            assert.equal(afterExpiry.bookings.filter(b=>b.personId===newMember.id).length,0);
+            assert.equal(afterExpiry.packs.find(p=>p.id===packs[0].id).remaining,3);
+          } finally { await expiredPage.close(); }
+        }
+
+        await page.getByLabel('I am an adult booking for myself.').check();
+        const bookingForm=await widgetPost(page,'booking.book',h.origin);
+        await bookButton.click();await page.waitForURL(h.origin+'/app');
+        assert.equal((await context.request.post(bookingForm.url,bookingForm.options)).status(),410,'selection is spent once');
+        const booked=await h.state(),bookings=booked.bookings.filter(b=>b.personId===newMember.id);
+        assert.equal(bookings.length,1);assert.equal(bookings[0].classId,entries[0].id);assert.equal(bookings[0].status,'booked');
+        assert.equal(bookings[0].packId,packs[0].id);assert.equal(booked.packs.find(p=>p.id===packs[0].id).remaining,2);
+        assert.equal(booked.charges.filter(c=>c.personId===newMember.id).length,1);
         await login(h.owner);await page.goto(h.origin+'/app/studio');
         if(width===1440) {await settings.getByLabel('Public schedule',{exact:true}).selectOption('false');await settings.getByLabel('I approve these exact public embedding origins.').check();await settings.getByRole('button',{name:'Save public schedule',exact:true}).click();assert.equal((await h.send('/booking/widget?embeddingOrigin='+encodeURIComponent(hosts[0].origin))).status,404);await h.cmd('widget.settings.save',{enabled:true,origins:hosts.slice(0,2).map(h=>h.origin),confirm:true});}
       }finally {await context.close();}
     }
   } finally {await browser.close();await Promise.all(hosts.map(({server})=>new Promise(r=>server.close(r))));}
+}
+
+async function widgetPost(page,name,origin) {
+  const {url,fields}=await page.locator(`form[action*="name=${name}&"]`).evaluate(form=>({
+    url:form.action,fields:Object.fromEntries(new FormData(form)),
+  }));
+  return {url,options:{form:fields,headers:{origin},maxRedirects:0}};
 }
