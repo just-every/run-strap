@@ -22,8 +22,8 @@ export async function managerCommand(env: Bindings, who: Actor, name: string, in
     const requested = Array.isArray(input.locationIds) ? input.locationIds.map(String) : []
     const locationIds = [...new Set(requested)].sort()
     if (!locationIds.length || locationIds.length > 50 || locationIds.some(value => !known.has(value))) fail('Choose at least one of the studio’s locations', 400)
-    await env.DB.batch([env.DB.prepare('INSERT INTO st_managers(person_id,location_ids,granted_by,granted_at) VALUES(?,?,?,?) ON CONFLICT(person_id) DO UPDATE SET location_ids=excluded.location_ids,granted_by=excluded.granted_by,granted_at=excluded.granted_at')
-      .bind(person!.id, JSON.stringify(locationIds), who.id, Date.now()), auditRow(env, who, 'manager.grant', subject, { name: person!.name, locationIds })])
+    await env.DB.batch([env.DB.prepare('INSERT INTO st_managers(person_id,location_ids,granted_by,granted_at,report_grant_id) VALUES(?,?,?,?,?) ON CONFLICT(person_id) DO UPDATE SET location_ids=excluded.location_ids,granted_by=excluded.granted_by,granted_at=excluded.granted_at,report_grant_id=excluded.report_grant_id')
+      .bind(person!.id, JSON.stringify(locationIds), who.id, Date.now(), crypto.randomUUID()), auditRow(env, who, 'manager.grant', subject, { name: person!.name, locationIds })])
     return { id: person!.id, manager: true, locationIds }
   }
   if (name === 'manager.revoke') {

@@ -20,6 +20,15 @@ const counts = (bookings: Row[], actions: Row[]) => ({
   systemCancelled: actions.filter(a => !a.staffMade && !isMember(a)).length,
 })
 
+export function validateAttendanceFilters(query: URLSearchParams) {
+  for (const name of ['from','to']) {
+    const value = query.get(name)
+    insist(!value || (/^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value),'invalid_report_date')
+  }
+  insist(!query.get('from') || !query.get('to') || query.get('from')! <= query.get('to')!,'invalid_report_range')
+  insist(!query.get('time') || /^([01]\d|2[0-3]):[0-5]\d$/.test(query.get('time')!),'invalid_report_time')
+}
+
 /** RPT-002: a live projection; source records remain authoritative. */
 export function attendanceReport(s: any, query: URLSearchParams) {
   const zone = s.studio?.timeZone ?? 'UTC', studioName = s.studio?.location ?? 'Studio', places: Row[] = s.locations ?? []
@@ -27,12 +36,7 @@ export function attendanceReport(s: any, query: URLSearchParams) {
   const location = query.get('location') ? (places.find(l => key(l.name) === key(query.get('location')) || l.id === query.get('location'))?.name ?? query.get('location')!.trim()) : places.length > 1 ? 'All locations' : places[0]?.name ?? studioName
   const dayIn = (at: string, tz: string) => new Intl.DateTimeFormat('en-CA',{timeZone:tz}).format(new Date(at))
   const timeIn = (at: string, tz: string) => new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at))
-  for (const name of ['from','to']) {
-    const value = query.get(name)
-    insist(!value || (/^\d{4}-\d\d-\d\d$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value),'invalid_report_date')
-  }
-  insist(!query.get('from') || !query.get('to') || query.get('from')! <= query.get('to')!,'invalid_report_range')
-  insist(!query.get('time') || /^([01]\d|2[0-3]):[0-5]\d$/.test(query.get('time')!),'invalid_report_time')
+  validateAttendanceFilters(query)
   const classes = s.classes.filter((c: Row) => (!query.get('from') || dayIn(c.start,clockOf(c)) >= query.get('from')!) && (!query.get('to') || dayIn(c.start,clockOf(c)) <= query.get('to')!)
     && (!query.get('time') || timeIn(c.start,clockOf(c)) === query.get('time')) && (!query.get('instructorId') || c.instructorId === query.get('instructorId'))
     && (!query.get('room') || key(roomOf(c)) === key(query.get('room'))) && (!query.get('service') || key(c.service) === key(query.get('service')))

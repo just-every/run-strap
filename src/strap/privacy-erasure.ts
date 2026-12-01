@@ -161,6 +161,7 @@ export async function eraseUsedMember(db: D1Database, tx: Transaction, request: 
   }
   if(review.obligations==='cancel' && review.balanceCents>0)put('charge',{id:id(),personId:member.id,kind:'privacy-obligation-cancellation',amountCents:-review.balanceCents,createdAt:at,createdBy:tx.who.id,privacyReceiptId:receipt.id,erased:true});
   sql('DELETE FROM st_notice_deliveries WHERE person_id=?',member.id);
+  sql("DELETE FROM st_attendance_report_schedules WHERE person_id=? OR json_extract(filters,'$.instructorId')=?",member.id,member.id);
   sql('DELETE FROM st_evidence_copies WHERE person_id=?',member.id);
   sql('DELETE FROM st_widget_signup_requests WHERE person_id=?',member.id);
   sql('DELETE FROM st_import_people_revisions WHERE person_id=?',member.id);

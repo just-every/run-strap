@@ -39,6 +39,7 @@ import { reportDownload, nativeReportDownload } from './report-exports'
 import { revenueReport, recurringRevenueSources } from './revenue-report'
 import { financeReport, financeDownload } from './finance-report'
 import { attendanceReport } from './attendance-report'
+import { deliverScheduledAttendance, scheduledAttendanceCommand, scheduledAttendanceCommands, scheduledAttendanceView } from './scheduled-attendance'
 import { cancellationsCsv } from './cancellations'
 import { sendWaiverLaunch, waiverLaunchStatuses } from './waiver-launch'
 import { deskRetailSnapshot, commandCatalogue, command, financeSnapshot, managerSnapshot, snapshot, sweep, type Actor } from './domain'
@@ -113,7 +114,12 @@ async function appState(env: Bindings, who: Actor, target: string) {
   }
   if(url.pathname === '/app/people' && who.staffAccess && ['front-desk','manager'].includes(who.role))return {...await state(env,who),billingHandoffs:await billingStaffHandoffs(env,who)}
   if (who.role === 'instructor' && who.staffAccess && url.pathname !== '/app/people') return {...await snapshot(env.DB,who,env.AUTH_ORIGIN,false),mfa:await mfaView(env,who),displayName:(await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{name:string}>())?.name ?? ''}
-  if (who.role === 'manager' && ['/app/reports','/app/time-clock'].includes(url.pathname)) return state(env,who,true)
+  if (url.pathname === '/app/reports') {
+    const reportSchedules = who.role === 'owner' && !await cleared(env,who) && !url.searchParams.has('delivery')
+      ? null : await scheduledAttendanceView(env.DB,who,url.searchParams.get('delivery'))
+    return { ...await state(env,who,true), reportSchedules }
+  }
+  if (who.role === 'manager' && url.pathname === '/app/time-clock') return state(env,who,true)
   if (url.pathname === '/app/classes' && who.role==='owner') {
     const loaded=await load(env.DB,who)
     return {...await state(env,who),evidenceCopyMail:await cleared(env,who) ? await evidenceCopyMailStatus(env,loaded.state) : null}
@@ -140,6 +146,7 @@ async function execute(request: Request, env: Bindings, who: Actor, name: string
   if (name.startsWith('mfa.')) return mfaCommand(request, env, who, name, input)
   if (name.startsWith('finance.')) return financeCommand(env, who, name, input)
   if (name.startsWith('manager.')) return managerCommand(env, who, name, input)
+  if (scheduledAttendanceCommands.includes(name)) return scheduledAttendanceCommand(env,who,name,input)
   if (name.startsWith('agent.') || name === 'person.invite' || name === 'member.record.invite') return credentialCommand(request, env, who, name, input)
   if (name.startsWith('integration.')) return integrationCommand(env, who, name, input)
   if (name.startsWith('import.')) return importCommand(env.DB, who, name, input)
@@ -164,13 +171,13 @@ async function execute(request: Request, env: Bindings, who: Actor, name: string
 
 /** SEC-004: finance users reach their report only; a second factor is asked for before a privileged door and at every door once enrolled. */
 
-async function guard(env: Bindings, who: Actor, path: string, name = '', input: Record<string, unknown> = {}) {
+async function guard(env: Bindings, who: Actor, path: string, name = '', input: Record<string, unknown> = {}, privateReport = false) {
   if ((who.role === 'front-desk' || who.staffAccess && who.role === 'manager') && !['/app/widget','/app/revenue','/app/reports','/api/strap/reports/revenue','/api/strap/reports/revenue.csv','/api/strap/reports/revenue.xlsx','/api/strap/reports/attendance','/api/strap/reports/attendance.csv','/api/strap/reports/attendance.xlsx','/app/courses','/app/retail','/api/strap/retail','/app/referrals','/app','/app/intake','/app/people','/app/profile','/app/security','/api/strap/state','/api/strap/member-history','/api/strap/profile-save','/api/strap/preferences.json','/api/strap/mfa','/app/action','/api/strap/command'].includes(path)) fail('member_record_right_required',403);
   if (who.role === 'front-desk' && name && !delegatedCommandRight(name) && !delegatedBillingRight(name) && !['waiver.launch','waiver.tablet.launch','attendance.availability.launch','attendance.plan.prepare','attendance.plan.accept.staff','appointment.client.accept','appointment.client.move.prepare','appointment.client.cancel.prepare','appointment.client.change.confirm','appointment.reservation.prepare','appointment.reservation.confirm','appointment.move.prepare','appointment.cancel.prepare','appointment.change.confirm','appointment.restore.prepare','lead.referral.record','intake.tablet.launch','intake.submit.staff','member.record.create','member.record.invite','profile.save.staff','preferences.save.staff','member.message.send.staff','session.signout'].includes(name) && !name.startsWith('mfa.') && !['retail.sell','retail.return','retail.gift.issue','retail.gift.adjust','retail.gift.refund'].includes(name)) fail('member_record_right_required',403);
   if (who.role === 'finance' && !(who.staffAccess && delegatedBillingRight(name) === 'collection' && ['/api/strap/command','/app/action'].includes(path)) && !financeRoute(path) && !name.startsWith('mfa.') && name !== 'session.signout') fail('finance_reports_only', 403)
   if (who.role === 'manager' && !who.staffAccess && !managerRoute(path) && !['/app/time-clock','/api/strap/time-clock'].includes(path) && name !== 'clock.approve' && !name.startsWith('mfa.') && name !== 'session.signout') fail('manager_reports_only', 403)
   if (who.staffAccess && /^\/api\/strap\/reports\/.*\.(csv|xlsx)$/.test(path)) {const current=await load(env.DB,who);if(!hasStaffRight(current.state,current.who,'exports'))fail('staff_right_required',403);}
-  const hold = await mfaHold(env, who, { path, name, privileged: who.role === 'front-desk' || who.staffAccess === true || privilegedRoute(path) || path==='/app/retail' || path==='/app/time-clock' || path.startsWith('/api/strap/time-clock') || name.startsWith('clock.') || path.startsWith('/api/strap/retail') || /^(retail|drawer)\./.test(name) || (privilegedCommand(name) || ['appointment.client.deliver','appointment.client.deposit.record'].includes(name) || (name.startsWith('billing.') && name.endsWith('.launch')) || name.startsWith('plan.cancellation.refund.') || name.startsWith('contract.authority.') || name.startsWith('contract.copy.') || name==='contract.jurisdiction.save' || name==='contract.service-value.record') || await staffRightsCommand(env, name, input) })
+  const hold = await mfaHold(env, who, { path, name, privileged: privateReport || scheduledAttendanceCommands.includes(name) || who.role === 'front-desk' || who.staffAccess === true || privilegedRoute(path) || path==='/app/retail' || path==='/app/time-clock' || path.startsWith('/api/strap/time-clock') || name.startsWith('clock.') || path.startsWith('/api/strap/retail') || /^(retail|drawer)\./.test(name) || (privilegedCommand(name) || ['appointment.client.deliver','appointment.client.deposit.record'].includes(name) || (name.startsWith('billing.') && name.endsWith('.launch')) || name.startsWith('plan.cancellation.refund.') || name.startsWith('contract.authority.') || name.startsWith('contract.copy.') || name==='contract.jurisdiction.save' || name==='contract.service-value.record') || await staffRightsCommand(env, name, input) })
   if (hold) fail(hold.code, 403)
 }
 
@@ -186,12 +193,13 @@ async function inputBody(request: Request): Promise<Record<string, unknown>> {
   return Object.fromEntries(new URLSearchParams(raw))
 }
 
-/** The Cron Trigger: expire unclaimed waitlist offers and move each seat on. */
+/** Run the studio's time-based work on the Worker's minute trigger. */
 export async function strapScheduled(original: Bindings) {
   const env = runtimeBindings(original), context = { mailConfigured: memberMailConfigured(env), origin: env.AUTH_ORIGIN, queued: [] as string[] }
   await sweep(env.DB, context)
   await sendNotices(env, context.queued)
   await reconcileReminderFailures(env.DB)
+  await deliverScheduledAttendance(env)
 }
 
 export async function strapResponse(request: Request, original: Bindings): Promise<Response | null> {
@@ -235,6 +243,8 @@ export async function strapResponse(request: Request, original: Bindings): Promi
   if (path.startsWith('/api/strap/integration/')) return integrationResponse(request, runtimeBindings(original))
   if (!path.startsWith('/api/strap/') && path !== '/app' && !path.startsWith('/app/')) return null
   const env = runtimeBindings(original), isAgent = path.startsWith('/api/strap/agent/')
+  const privateReport = path === '/app/reports' && url.searchParams.has('delivery')
+  const continuation = path === '/app/widget' || privateReport ? path + url.search : path
   let who: Actor | undefined
   // Back to the page (and its view, such as one person or one class) the form came from.
   const returnTo = url.searchParams.get('returnTo') ?? ''
@@ -250,7 +260,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       return new Response(null, { status: 303, headers: { ...headers, 'set-cookie': response.cookie, location: '/signin' } })
     }
     who = await principal(request, env, isAgent)
-    if (!isAgent && path !== '/app/action' && path !== '/api/strap/command') await guard(env, who, path)
+    if (!isAgent && path !== '/app/action' && path !== '/api/strap/command') await guard(env, who, path, '', {}, privateReport || (path === '/app/reports' && who.role === 'manager'))
     if (request.method === 'GET') {
       if(path==='/app/widget') {
         const loaded=await load(env.DB,who),token=url.searchParams.get('selection')??'',selected=await widgetSelection(env.DB,loaded.state,token);
@@ -397,7 +407,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         return page;
       }
       if (path === '/api/strap/state' || path === '/api/strap/agent/context') return json(await state(env, who))
-      if (path === '/api/strap/commands') return json({ commands:[...commandCatalogue(),...billingCommandCatalogue(),...privacyCommandCatalogue()], preparations, approval: 'Native owner session required; agent keys cannot approve.', human: ['classes.publish', 'pack.approve', 'reminder.approve'] })
+      if (path === '/api/strap/commands') return json({ commands:[...commandCatalogue(),...billingCommandCatalogue(),...privacyCommandCatalogue()], preparations, approval: 'Native owner session required; agent keys cannot approve.', human: ['classes.publish', 'pack.approve', 'reminder.approve', ...scheduledAttendanceCommands] })
       const reminderFile = path.match(/^\/api\/strap\/reminders\/([\w-]+)\.txt$/)
       if (reminderFile) {
         if (who.role !== 'owner') fail('Only the owner exports reminders', 403)
@@ -430,6 +440,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
           return actionResultRedirect(env, who, target, { result })
         }
         if (['agent.create','integration.create','integration.rotate','kiosk.pair'].includes(name)) return actionResultRedirect(env, who, back, { result })
+        if (scheduledAttendanceCommands.includes(name)) return actionResultRedirect(env,who,back,{message:name === 'report.attendance.schedule' ? 'Weekly attendance report scheduled.' : 'Weekly attendance report stopped.'})
         if (name === 'person.invite') return actionResultRedirect(env, who, back, { message: (result as { message: string }).message })
         if (name === 'payment.record') return actionResultRedirect(env, who, back, { message: `Payment ${(result as { reference: string }).reference} recorded.` })
         if (name === 'person.erase') return actionResultRedirect(env, who, back, { message: 'Personal data erased.' })
@@ -479,11 +490,11 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       return held || message === 'step_up_required' ? new Response(page.body, { status: 403, headers: { ...Object.fromEntries(page.headers), 'x-strap-refusal': message } }) : page
     }
     if (pages.has(path) && held && who) {
-      const target = `/app/security?returnTo=${encodeURIComponent(path === '/app/widget' ? path + url.search : path)}&hold=${message}`
+      const target = `/app/security?returnTo=${encodeURIComponent(continuation)}&hold=${message}`
       const page = await renderApp(await appState(env, who, target), target)
       return new Response(page.body, { status: 403, headers: { ...Object.fromEntries(page.headers), 'x-strap-refusal': message } })
     }
-    if (pages.has(path) && status === 401) return new Response(null, { status: 303, headers: { ...headers, location: '/signin?returnTo=' + encodeURIComponent(path === '/app/widget' ? path + url.search : path) } })
+    if (pages.has(path) && status === 401) return new Response(null, { status: 303, headers: { ...headers, location: '/signin?returnTo=' + encodeURIComponent(continuation) } })
     if (pages.has(path) && status === 403 && request.headers.get('accept')?.toLowerCase().includes('text/html')) return unavailablePage('/app', 'denied')
     if (pages.has(path) && status >= 500) return unavailablePage(path + url.search)
     return json({ error: message }, status)

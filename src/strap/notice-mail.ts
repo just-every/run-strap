@@ -13,21 +13,27 @@ export const memberMailConfigured = (env: Bindings) => env.RER_DEMO !== '1' && r
 
 type Row = { id: string; recipient: string; subject: string; body: string }
 
+export function noticeSender(env: Bindings) {
+  const sender = createMailSender({ provider: env.MAIL_PROVIDER, mode: 'production', apiKey: env.MAIL_API_KEY, ...(env.MAIL_PROVIDER === 'rer' ? { relayUrl: env.MAIL_RELAY_URL } : {}), ...(env.MAIL_PROVIDER === 'cloudflare' ? { accountId: env.MAIL_ACCOUNT_ID } : {}) })
+  return async (row: Row): Promise<{ status: string; provider?: string; providerMessageId?: string | null; code?: string }> => {
+    try {
+      return await sender.send({ deliveryId: row.id, ...(env.MAIL_PROVIDER === 'rer' ? { messageKey: row.id } : {}), from: env.MAIL_FROM, to: [row.recipient], subject: row.subject, text: row.body })
+    } catch {
+      return { status: 'uncertain', provider: env.MAIL_PROVIDER, code: 'provider_outcome_unknown' }
+    }
+  }
+}
+
 /** Sends the rows reserved by this confirmation, each claimed once. A send that
  * is interrupted or ends without a clear provider answer is recorded as such
  * and never retried. */
 export async function sendNotices(env: Bindings, ids: string[]) {
   if (!ids.length || !memberMailConfigured(env)) return
-  const sender = createMailSender({ provider: env.MAIL_PROVIDER, mode: 'production', apiKey: env.MAIL_API_KEY, ...(env.MAIL_PROVIDER === 'rer' ? { relayUrl: env.MAIL_RELAY_URL } : {}), ...(env.MAIL_PROVIDER === 'cloudflare' ? { accountId: env.MAIL_ACCOUNT_ID } : {}) })
+  const send = noticeSender(env)
   for (const id of ids) {
     const row = await env.DB.prepare("UPDATE st_notice_deliveries SET status='sending',attempted_at=? WHERE id=? AND status='queued' RETURNING id,recipient,subject,body").bind(Date.now(), id).first<Row>()
     if (!row) continue
-    let result: { status: string; provider?: string; providerMessageId?: string | null; code?: string }
-    try {
-      result = await sender.send({ deliveryId: row.id, ...(env.MAIL_PROVIDER === 'rer' ? { messageKey: row.id } : {}), from: env.MAIL_FROM, to: [row.recipient], subject: row.subject, text: row.body })
-    } catch {
-      result = { status: 'uncertain', provider: env.MAIL_PROVIDER, code: 'provider_outcome_unknown' }
-    }
+    const result = await send(row)
     await env.DB.prepare("UPDATE st_notice_deliveries SET status=?,provider=?,provider_message_id=?,code=?,finished_at=? WHERE id=? AND status='sending'")
       .bind(result.status, result.provider ?? env.MAIL_PROVIDER ?? null, result.providerMessageId ?? null, result.code ?? null, Date.now(), row.id).run()
   }

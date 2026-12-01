@@ -1,11 +1,137 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile, rename, writeFile } from 'node:fs/promises'
 import { run } from './harness.mjs'
 import { fixedClock } from './fixed-clock.mjs'
+import { totp } from './mfa-helpers.mjs'
 import { parseCsv, assertReportDownloads, assertCancellationDownload, assertNativeDownloads } from './report-downloads.mjs'
 
 const hour = 3_600_000
 const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10) }
+
+test('RPT-006: weekly attendance reaches only the authorized manager once per run and stops on revocation', t => fixedClock(t,import.meta.url,'2027-03-07T16:40:00Z',async () => {
+  const clockFile = process.env.STRAP_RECOVERY_CLOCK, sent = []
+  let offset = Number(await readFile(clockFile,'utf8'))
+  const jump = async target => {
+    offset = Math.ceil((Date.parse(target)-(Date.now()-offset*1000))/1000)
+    await writeFile(clockFile+'.new',String(offset))
+    await rename(clockFile+'.new',clockFile)
+  }
+  await run(async h => {
+    assert.equal((await h.confirmSetup(h.owner)).status,303)
+    await h.cmd('studio.save',{location:'Nashville',timeZone:'America/Chicago'})
+    const otherLocation = await h.cmd('location.save',{name:'Knoxville',timeZone:'America/New_York'})
+    const [coach,manager,other] = [await h.person('Maya','instructor'),await h.person('Leah'),await h.person('Rae')]
+    for (const staff of [manager,other]) await h.cmd('manager.grant',{id:staff.id,locationIds:['studio']})
+    const managerMfa = await h.enroll(manager.cookie), otherMfa = await h.enroll(other.cookie)
+    const classes = [
+      {title:'Morning Mat',service:'Mat',start:'2027-03-07T17:00:00Z',end:'2027-03-07T17:45:00Z',capacity:8,room:'Main room',instructorId:coach.id},
+      {title:'Afternoon Reformer',service:'Reformer',start:'2027-03-07T18:00:00Z',end:'2027-03-07T18:45:00Z',capacity:4,room:'Main room',instructorId:coach.id},
+      {title:'Knoxville Mat',service:'Mat',start:'2027-03-07T19:00:00Z',end:'2027-03-07T19:45:00Z',capacity:12,room:'Main room',instructorId:coach.id,locationId:otherLocation.id},
+    ]
+    const published = await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:'2027-03-01',classes})).id})
+    await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:other.id,credits:4,amountCents:4000,expiresAt:'2027-04-01T00:00:00Z'})).id})
+    const booking = await h.cmd('booking.desk',{classId:published.classes[0].id,personId:other.id,channel:'desk'})
+    await h.cmd('attendance.checkin',{id:booking.id},coach.cookie)
+    const filters = {from:'2027-03-07',to:'2027-03-07',time:'11:00',instructorId:coach.id,room:'Main room',service:'Mat'}
+    const query = new URLSearchParams({...filters,location:'Nashville'})
+    const target = '/app/reports?'+query
+    const ownerPage = await h.send(target,undefined,h.owner)
+    assert.equal(ownerPage.status,200)
+    assert.match(ownerPage.text,/Schedule weekly report/)
+    for (const [key,value] of Object.entries(filters)) assert.ok(ownerPage.text.includes(`type="hidden" name="${key}" value="${value}"`))
+    assert.ok(ownerPage.text.includes(`value="${manager.id}:studio"`))
+    const input = {...filters,personId:manager.id,locationId:'studio',firstDate:'2027-03-08'}
+    await h.cmd('report.attendance.schedule',{...input,locationId:otherLocation.id},h.owner,403)
+    await h.cmd('report.attendance.schedule',{...input,from:'2027-02-30'},h.owner,400)
+    await h.cmd('report.attendance.schedule',input,manager.cookie,403)
+    const form = new URLSearchParams({...filters,recipient:manager.id+':studio',firstDate:input.firstDate})
+    const action = '/app/action?name=report.attendance.schedule&returnTo='+encodeURIComponent(target)
+    const submit = await h.mf.dispatchFetch(h.origin+action,{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:form.toString(),redirect:'manual'})
+    assert.equal(submit.status,303)
+    assert.equal(submit.headers.get('location'),target)
+    const schedule = await h.cmd('report.attendance.schedule',input)
+    assert.equal(schedule.nextAt,Date.parse('2027-03-08T15:00:00Z'))
+    const tick = async () => (await h.mf.getWorker()).scheduled({cron:'* * * * *'})
+    const report = async (path,cookie) => {
+      const result = await h.send(path,undefined,cookie)
+      assert.equal(result.status,200,result.text.slice(0,200))
+      return result.text
+    }
+    const links = html => [...html.matchAll(/href="(\/app\/reports\?delivery=[\w-]+)"/g)].map(match=>match[1])
+    const section = html => html.match(/<section[^>]*id="report-totals"[^>]*>[\s\S]*?<\/section>/)?.[0]
+    const login = async (email, factor) => {
+      const cookie = await h.signIn(email)
+      await h.cmd('mfa.verify',{code:totp(factor.secret)},cookie)
+      return cookie
+    }
+    await tick()
+    assert.equal(sent.length,0)
+    assert.deepEqual(links(await report('/app/reports',manager.cookie)),[])
+
+    await jump('2027-03-08T15:01:00Z')
+    await Promise.all([tick(),tick()])
+    await tick()
+    assert.equal(sent.length,1)
+    assert.deepEqual(sent[0].to,[manager.email])
+    assert.match(sent[0].text,/Sign in with your manager account/)
+    assert.doesNotMatch(sent[0].text,/Morning Mat|Nashville|Booked|Attended/)
+    const [link] = links(await report('/app/reports',manager.cookie))
+    assert.deepEqual(links(await report('/app/reports',manager.cookie)),[link])
+    assert.ok(sent[0].text.includes(h.origin+link))
+    const anonymous = await h.send(link)
+    assert.equal(anonymous.status,303)
+    assert.equal(new URL(anonymous.headers.get('location'),h.origin).searchParams.get('returnTo'),link)
+    assert.equal((await h.send(link,undefined,other.cookie)).status,404)
+    const stepUp = await h.signIn(manager.email)
+    const held = await h.send(link,undefined,stepUp)
+    assert.equal(held.status,403)
+    assert.match(held.text,/returnTo=%2Fapp%2Freports%3Fdelivery%3D/)
+    const delivered = await report(link,manager.cookie), live = await report(target,manager.cookie)
+    assert.ok(section(delivered))
+    assert.equal(section(delivered),section(live))
+    assert.match(section(delivered),/<b>1<\/b><small>Attended<\/small>/)
+    assert.match(section(delivered),/<b>1 \/ 8<\/b>/)
+    assert.match(live,/Morning Mat/)
+    assert.doesNotMatch(live,/Afternoon Reformer|Knoxville Mat/)
+
+    // The next run stays at 9 am after the location moves to daylight time.
+    await h.setAuth({MAIL_PROVIDER:'development'})
+    await jump('2027-03-15T13:59:00Z')
+    const managerCookie = await login(manager.email,managerMfa)
+    const otherCookie = await login(other.email,otherMfa)
+    await tick()
+    assert.deepEqual(links(await report('/app/reports',managerCookie)),[link])
+    await jump('2027-03-15T14:01:00Z')
+    await tick(); await tick()
+    const second = links(await report('/app/reports',managerCookie))
+    assert.equal(second.length,2)
+    assert.equal(second[1],link)
+    assert.equal(sent.length,1,'the second run was delivered in app with mail disabled')
+    assert.equal(section(await report(second[0],managerCookie)),section(live))
+    assert.equal((await h.send(second[0],undefined,otherCookie)).status,404)
+
+    const owner = await login('owner@studio.example',h.mfaOwner)
+    await h.cmd('manager.revoke',{id:manager.id},owner)
+    assert.equal((await h.send(link,undefined,managerCookie)).status,403)
+    await h.setAuth({MAIL_PROVIDER:'resend'})
+    await jump('2027-03-22T14:01:00Z')
+    await tick(); await tick()
+    assert.equal(sent.length,1)
+    const currentOwner = await login('owner@studio.example',h.mfaOwner)
+    const revokedPage = await report(target,currentOwner)
+    assert.match(revokedPage,/Delivery blocked/)
+    await h.cmd('manager.grant',{id:manager.id,locationIds:['studio']},currentOwner)
+    const regranted = await login(manager.email,managerMfa)
+    assert.equal((await h.send(link,undefined,regranted)).status,404)
+    assert.deepEqual(links(await report('/app/reports',regranted)),[])
+  },{auth:{MAIL_PROVIDER:'resend',MAIL_API_KEY:'synthetic-strap-1'},outbound:async request=>{
+    assert.equal(request.url,'https://api.resend.com/emails')
+    const message = await request.json()
+    if (message.subject === 'Weekly attendance report') sent.push(message)
+    return Response.json({id:'synthetic-report-delivery'})
+  }})
+}))
 
 test('RPT-002 / RPT-006: attendance, usable-seat occupancy and historical member/staff cancellations drill to their public source records', () => run(async h => {
   await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})

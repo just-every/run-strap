@@ -38,6 +38,10 @@ function classRow(input: Record<string, unknown>, i: number, week: string, zoneA
 
 export function formInput(name: string, raw: Record<string, unknown>, timeZone: string | undefined, locations: { id: string; timeZone: string }[] = []): Record<string, unknown> {
   const input = { ...raw }
+  if (name === 'report.attendance.schedule') {
+    const [personId,locationId] = String(input.recipient ?? '').split(':')
+    return {...input,personId,locationId}
+  }
   if(name.startsWith('widget.')) {
     if(name==='widget.settings.save')input.origins=String(input.origins??'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
     for(const key of ['enabled','approved','confirm','signupRequests'])if(key in input)input[key]=['true','yes'].includes(String(input[key]));
