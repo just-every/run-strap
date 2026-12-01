@@ -4094,7 +4094,7 @@
       "executable": false
     },
     "src/strap/ui/reports.ts": {
-      "sha256": "e2dece91fde82acce19d0f9cb989f7ab45f855bfd7484e6fb3d75e77fc2db31a",
+      "sha256": "e942ee854ea8930ab952dbbb230a7403a26c89ef9f92fb8bb6ed23cfcd24ca0c",
       "executable": false
     },
     "src/strap/ui/reservations.ts": {
@@ -4710,7 +4710,7 @@
       "executable": false
     },
     "tests/reports.test.mjs": {
-      "sha256": "7e6f78df93c2f959d8a57d64c216faeb3fe079c5eadc2a8bf55bc0da3e58746f",
+      "sha256": "709d576a0f229c2f04eafe73ce2fff3df03fc47a9958982d5a11e351183154b3",
       "executable": false
     },
     "tests/reservations-browser.mjs": {

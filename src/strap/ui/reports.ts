@@ -46,7 +46,7 @@ function schedulesPanel(s: any, query: URLSearchParams, report: ReturnType<typeo
     + cell('Recipient',`${h(person(s,schedule.person_id))}<small>${h(place(schedule.location_id))}</small>`)
     + cell('Filters',h(describedFilters(s,new URLSearchParams(JSON.parse(schedule.filters))) || 'All dates and classes'))
     + cell('Next run',schedule.stopped_at ? 'Stopped' : `${h(reportDate(schedule.next_at,schedule.time_zone))}<small>${h(schedule.time_zone)}</small>`)
-    + cell('Latest delivery',h(labels[schedule.email_status] ?? schedule.email_status ?? 'Awaiting first run'))
+    + cell('Latest delivery',h(labels[schedule.email_status] ?? schedule.email_status ?? (schedule.stopped_at ? 'Stopped before first run' : 'Awaiting first run')))
     + cell('Action',schedule.stopped_at ? '' : form('report.attendance.stop',returnTo,hidden('id',schedule.id),'Stop schedule','quiet')) + '</tr>').join('')
   return panel('Weekly attendance reports',body(scheduleForm) + (rows ? `<div class="table-wrap">${table(['Recipient','Filters','Next run','Latest delivery','Action'],rows)}</div>` : ''),{id:'report-schedules'})
 }
