@@ -1,6 +1,6 @@
 import { automationHistory } from './automation';
 import { body, cell, field, form, h, hidden, panel, person, select as baseSelect, table, textarea } from './shared'
-import { when } from './format'
+import { money, when } from './format'
 import { leadReportPanel } from './lead-report'
 const select=(name:string,label:string,choices:[unknown,unknown][],value:unknown='',attrs='required')=>baseSelect(name,label,choices,value,attrs+' aria-label="'+h(label)+'"')
 const path='/app/leads'
@@ -71,14 +71,42 @@ function emptyPlacesPanel(s: any) {
   return panel('Empty-place offers',body('<p>Owner-approved in-app invitations. The waitlist comes first; accepting rechecks eligibility, seats and the shared incentive budget. No email or text campaign is sent.</p>'+controls+(offers || '<p>No class offers.</p>')));
 }
 
+function nurtureOffer(s:any,offer:any,owner:boolean,back:string) {
+  const heading=`<article data-nurture-offer="${h(offer.id)}">`;
+  if(offer.erased)return heading+'<h3>Erased member offer</h3><p>Suppressed after erasure. Message content and approval authority were removed.</p></article>';
+  const terms=offer.terms, monthly=terms.renewsAutomatically, offered=offer.status === 'offered';
+  const place=`Unlimited visits at the studio location. Eligible services: ${h(terms.eligibleServices.join(', ') || 'all services')}.`;
+  const details=monthly
+    ? `<p>${place} Membership starts when the intro ends on ${when(s,terms.startsAt,terms.timeZone)}.</p>
+      <dl><dt>Prorated first charge on acceptance</dt><dd>${money(terms.firstChargeCents)} on your studio balance</dd>
+      <dt>Monthly studio invoice</dt><dd>${money(terms.amountCents)} on the first of each month</dd>
+      <dt>Next invoice</dt><dd>${when(s,terms.firstDueAt,terms.timeZone)} (${h(terms.timeZone)})</dd>
+      <dt>Stop future invoices</dt><dd>Stop immediately in one step from My packs. Access continues to the end of the current term.</dd></dl>
+      <p>You authorize studio-balance charges only. No card or bank payment is collected.</p>
+      <details><summary>Read the full invoice agreement</summary><p>${h(terms.consent)}</p></details>`
+    : `<p>${money(terms.amountCents)} on your studio balance, or your previously accepted household payer’s balance, for ${h(terms.days)} days. ${place} No payment collected or automatic renewal.</p>`;
+  const acceptance=offered && (!monthly || !owner)
+    ? form('lead.nurture.purchase',back,hidden('id',offer.id)+hidden('key',offer.key)+request()
+      +(monthly ? '<label class="check"><input type="checkbox" name="confirm" value="true" required> I agree to the prorated charge and monthly studio invoices.</label>' : hidden('confirm','true'))
+      +(owner ? select('channel','Membership request channel',[['desk','At the desk'],['phone','By phone'],['inbox','In the inbox']]) : ''),
+      monthly ? 'Join monthly membership' : 'Accept exact finite membership')
+    : offered ? '<p>The member can accept these exact terms from Studio offers in their account.</p>'
+      : offer.status === 'purchased' && monthly ? `<p><a href="${h(terms.stopPath)}">Review membership and stop future invoices</a></p>`
+        : `<p>${h(offer.suppressionReason ?? offer.status)}</p>`;
+  return heading+`<h3>${h(terms.name)} · ${h(offer.status)}</h3><p>${h(offer.text)}</p>${owner ? `<p>${h(person(s,offer.personId))}</p>` : ''}`
+    +details+(offered ? `<p>Offer ends ${when(s,offer.expiresAt,terms.timeZone)}.</p>` : '')+acceptance+'</article>';
+}
+
 function nurturePanel(s:any) {
   const owner=s.actor.role === 'owner',r=s.nurture,back=owner?path:'/app/offers';
   const messages=r.messages.map((m:any)=>`<article data-nurture-message="${h(m.id)}"><h3>${h(m.step.replace(/-/g,' '))}</h3><p>${h(m.text)}</p>${owner?`<p>${h(person(s,m.personId))}</p>`:''}</article>`).join('');
-  const offers=r.offers.map((offer:any)=>offer.erased ? `<article data-nurture-offer="${h(offer.id)}"><h3>Erased member offer</h3><p>Suppressed after erasure. Message content and approval authority were removed.</p></article>` : `<article data-nurture-offer="${h(offer.id)}"><h3>${h(offer.terms.name)} · ${h(offer.status)}</h3><p>${h(offer.text)}</p><p>$${(offer.terms.amountCents/100).toFixed(2)} on your studio balance, or your previously accepted household payer’s balance, for ${h(offer.terms.days)} days of unlimited eligible visits at the studio location. Services: ${h(offer.terms.eligibleServices.join(', ') || 'all services')}. No payment collected or automatic renewal. Offer ends ${when(s,offer.expiresAt)}.</p>${owner?`<p>${h(person(s,offer.personId))}</p>`:''}${offer.status === 'offered' ? form('lead.nurture.purchase',back,hidden('id',offer.id)+hidden('key',offer.key)+hidden('confirm','true')+request()+(owner?select('channel','Membership request channel',[['desk','At the desk'],['phone','By phone'],['inbox','In the inbox']]):''),'Accept exact finite membership') : `<p>${h(offer.suppressionReason ?? offer.status)}</p>`}</article>`).join('');
+  const offers=r.offers.map((offer:any)=>nurtureOffer(s,offer,owner,back)).join('');
   const controls=owner ? form('lead.nurture.save',path,select('introOfferId','Intro offer for this sequence',s.intros.offers.filter((o:any)=>o.active).map((o:any)=>[o.id,o.name]))
     +textarea('welcome','Welcome wording','','required maxlength="1500"')+textarea('guidance','First-class preparation','','required maxlength="1500"')+textarea('offerText','Membership offer wording','','required maxlength="1000"')
-    +field('planName','Finite membership name','','text','required maxlength="80"')+field('days','Membership days',30,'number','min="1" max="366"')+field('amount','Membership price in dollars','100.00','text','inputmode="decimal"')
-    +'<p>The finite membership covers the intro’s eligible services at the studio location. It creates a studio-balance charge only after the exact offer is accepted. It never renews.</p>','Approve welcome sequence')
+    +field('planName','Membership name','','text','required maxlength="80"')
+    +select('membershipType','Membership type',[['monthly','Monthly studio invoices'],['finite','Fixed length']],'monthly')
+    +field('days','Membership days (fixed length only)',30,'number','min="1" max="366"')+field('amount','Membership price in dollars','100.00','text','inputmode="decimal"')
+    +'<p>Monthly memberships start when the intro ends. The member personally accepts the prorated first charge and the full monthly price due on each first of the month. Fixed-length memberships start on acceptance and end after the specified days.</p>','Approve welcome sequence')
     +form('lead.nurture.review',path,'','Review intro events and deliver in-app steps','quiet')+r.sequences.map((seq:any)=>`<details><summary>${h(seq.terms.name)} · ${seq.enabled?'Approved':'Paused'}</summary><p>${h(seq.welcome)}</p><p>${h(seq.guidance)}</p>${seq.enabled?form('lead.nurture.pause',path,hidden('id',seq.id),'Pause welcome sequence','quiet'):''}</details>`).join('')
     +r.tasks.map((t:any)=>`<p>${h(person(s,t.personId))}: ${h(t.nextAction)} · ${h(t.status)}${t.stopReason?' · '+h(t.stopReason):''}</p>`).join('') : '';
   return panel('Intro welcome and next steps',body('<p>Approved in-app guidance follows a real intro purchase. Replies, marketing opt-out and membership purchase stop future sales steps.</p>'+controls+messages+offers+(!owner && !messages && !offers?'<p>No intro welcome or membership offer.</p>':'')));

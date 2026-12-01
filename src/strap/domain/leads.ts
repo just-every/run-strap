@@ -11,9 +11,9 @@ import { channels, permission as marketingPermission, preferencesOf, type Market
 import { sha256 } from '../../modules/import-kit/src/d1/index';
 import { promote } from './waitlist';
 import { confirmBooking } from './notices';
-import { contractNotice } from './contract-billing';
+import { acceptIntroMonthly, contractNotice, introMonthlyQuote, recurringProposalConnection } from './contract-billing';
 import { requireMemberRecord, memberRecordGrant } from './member-records';
-import { staffChannel } from './staff-actions';
+import { retainStaffAction, staffChannel } from './staff-actions';
 import { debtorOf } from './households';
 
 export const leadStages = ['inquiry','intro-booked','first-visit','offer','membership','lost'] as const;
@@ -452,21 +452,28 @@ export function emptyPlaceSnapshot(state: State, who: Actor) {
   })};
 }
 
-/** Approved native finite-membership terms shared by lifecycle offers. */
+function lifecyclePlan(input: Record<string,unknown>, services: string[]) {
+  return {name:text(input.planName,'planName',80),amountCents:integer(input.amountCents,'amountCents',0,100000000),
+    eligibleServices:services,locationId:'studio',eligibleLocations:['studio'],collection:'studio-balance-only'};
+}
 function finiteTerms(input: Record<string,unknown>, services: string[]) {
-  return {name:text(input.planName,'planName',80),days:integer(input.days,'days',1,366),amountCents:integer(input.amountCents,'amountCents',0,100000000),
-    eligibleServices:services,locationId:'studio',eligibleLocations:['studio'],renewsAutomatically:false,collection:'studio-balance-only'};
+  return {...lifecyclePlan(input,services),days:integer(input.days,'days',1,366),renewsAutomatically:false};
 }
 function nativeMembership(state: State, personId: string, since: string) {
   return list(state,'pack').find(p=>p.personId === personId && !p.introSaleId && p.entitlement && p.createdAt >= since);
 }
-export function saveNurtureSequence(tx: Transaction, input: Record<string,unknown>) {
+export async function saveNurtureSequence(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   const intro=record(tx.state,input.introOfferId,'introOffer');
   insist(intro.active,'intro_offer_closed',409);
   insist(!list(tx.state,'nurtureSequence').some(s=>s.introOfferId === intro.id && s.enabled),'nurture_sequence_already_active',409);
+  const membershipType=input.membershipType ?? 'finite';
+  insist(membershipType === 'finite' || membershipType === 'monthly','invalid_membershipType');
+  const terms=membershipType === 'monthly' ? {...lifecyclePlan(input,intro.eligibleServices),renewsAutomatically:true} : finiteTerms(input,intro.eligibleServices);
+  const connection=membershipType === 'monthly' ? await recurringProposalConnection(tx) : null;
   const saved={id:crypto.randomUUID(),introOfferId:intro.id,enabled:true,welcome:text(input.welcome,'welcome',1500),guidance:text(input.guidance,'guidance',1500),
-    offerText:text(input.offerText,'offerText',1000),terms:finiteTerms(input,intro.eligibleServices),approvedAt:now(),approvedBy:tx.who.id};
+    offerText:text(input.offerText,'offerText',1000),terms,approvedAt:now(),approvedBy:tx.who.id,
+    ...(connection ? {connectionId:connection.connection_id,proposalOrigin:connection.origin} : {})};
   tx.put('nurtureSequence',saved);return saved;
 }
 export function pauseNurtureSequence(tx: Transaction, input: Record<string,unknown>) {
@@ -479,6 +486,7 @@ function nurtureStopReason(state: State, enrollment: RecordData) {
   if(!sequence?.enabled)return 'sequence_paused';
   if(marketingPermission(state,enrollment.personId,'inApp'))return 'marketing_permission_withdrawn';
   if(nativeMembership(state,enrollment.personId,sale.createdAt))return 'membership_purchased';
+  if(sequence.terms.renewsAutomatically && debtorOf(state,enrollment.personId) !== enrollment.personId)return 'personal_studio_balance_required';
   if(list(state,'memberMessage').some(m=>m.personId === enrollment.personId && m.actorRole === 'member' && m.at >= sale.createdAt))return 'member_replied';
   return null;
 }
@@ -531,9 +539,14 @@ export function reviewNurtureSource(tx: Transaction, saleId: string, sequenceId:
   if(!tx.state.records.has(taskId))tx.put('nurtureTask',{id:taskId,enrollmentId:enrollment.id,personId:sale.personId,introSaleId:sale.id,status:'open',nextAction:'Review the member’s first-class preparation and questions',createdAt:now(),createdBy:tx.who.id});
   const visit=introVisit(tx.state,enrollment);
   if(visit && !list(tx.state,'nurtureOffer').some(o=>o.enrollmentId === enrollment!.id)) {
-    const offer={id:crypto.randomUUID(),personId:sale.personId,enrollmentId:enrollment.id,introSaleId:sale.id,bookingId:visit.id,sequenceId:sequence.id,
-      terms:sequence.terms,text:sequence.offerText,key:crypto.randomUUID(),status:'offered',createdAt:now(),approvedBy:sequence.approvedBy,reviewedBy:tx.who.id,expiresAt:sale.expiresAt};
+    const monthly=sequence.terms.renewsAutomatically === true;
+    const offerId=monthly ? 'nurture-offer:'+sale.id : crypto.randomUUID();
+    const terms=monthly ? introMonthlyQuote(tx.state,sale,offerId,sequence.terms) : sequence.terms;
+    const offer={id:offerId,personId:sale.personId,enrollmentId:enrollment.id,introSaleId:sale.id,bookingId:visit.id,sequenceId:sequence.id,
+      terms,text:sequence.offerText,key:crypto.randomUUID(),status:'offered',createdAt:now(),approvedBy:sequence.approvedBy,reviewedBy:tx.who.id,expiresAt:sale.expiresAt,
+      ...(monthly ? {connectionId:sequence.connectionId,proposalOrigin:sequence.proposalOrigin} : {})};
     tx.put('nurtureOffer',offer);
+    if(monthly)retainStaffAction(tx,'lead.nurture.review','membership-sale',{channel:'inbox'},offer,null);
     tx.put('memberMessage',{id:'nurture-offer-message:'+offer.id,personId:sale.personId,nurtureEnrollmentId:enrollment.id,nurtureOfferId:offer.id,step:'membership-offer',text:offer.text,at:now(),actorId:tx.who.id,actorRole:'owner',channel:'in-app-marketing'});
   }
 }
@@ -550,10 +563,12 @@ function purchaseFiniteMembership(tx: Transaction, offer: RecordData, kind: stri
   contractNotice(tx,'membership-notice:'+offer.id,offer.personId,'Finite membership purchased',`${terms.name}: unlimited eligible visits for ${terms.days} days, $${(terms.amountCents/100).toFixed(2)} added to ${debtor === offer.personId ? 'your studio balance' : 'the studio balance of your previously accepted household payer'}. Valid at the studio location for ${terms.eligibleServices.join(', ') || 'all services'}. No payment collected, stored method, automatic renewal or future invoice agreement. Ends ${pack.expiresAt}.`);
   return record(tx.state,pack.id,'pack');
 }
-export function purchaseNurture(tx: Transaction, input: Record<string,unknown>) {
+export async function purchaseNurture(tx: Transaction, input: Record<string,unknown>) {
   if(tx.who.role !== 'member')humanOwner(tx.who);
   const offer=record(tx.state,input.id,'nurtureOffer');
   if(tx.who.role === 'member')insist(offer.personId === tx.who.personId,'nurtureOffer_not_found',404);
+  const monthly=offer.terms?.renewsAutomatically === true;
+  if(monthly)insist(tx.who.role === 'member','member_acceptance_required',403);
   person(tx.state,offer.personId);
   insist(input.confirm === true && input.key === offer.key,'exact_membership_confirmation_required',409);
   text(input.requestId,'requestId',100);
@@ -561,6 +576,11 @@ export function purchaseNurture(tx: Transaction, input: Record<string,unknown>) 
   const enrollment=record(tx.state,offer.enrollmentId,'nurtureEnrollment');
   insist(offer.status === 'offered' && enrollment.status === 'active' && !nurtureStopReason(tx.state,enrollment) && introVisit(tx.state,enrollment),'nurture_offer_no_longer_eligible',409);
   tx.future(offer.expiresAt);
+  if(monthly) {
+    const pack=await acceptIntroMonthly(tx,offer);
+    tx.put('nurtureOffer',{...offer,status:'purchased',packId:pack.id,purchasedAt:pack.createdAt,purchasedBy:tx.who.id});
+    return pack;
+  }
   return purchaseFiniteMembership(tx,offer,'nurture');
 }
 export function nurtureSnapshot(state: State, who: Actor) {

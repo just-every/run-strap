@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8c88735a9097486bccdd797835bb823df3d6179703a85a583f8ad0c69dcf6f2c",
+      "sha256": "b173b15bda7cfca2e45838f54c06bf6b46461baecf946c23e00f3f7abab7916b",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5bf2a98663551c36f5d40c8b5f6d9047862cd2cf172a83129e23ead54b737498",
+      "sha256": "a9e2c8f670799bef635796d8f18aaca160b7d214aa4f09e681a1c68ac2100bfa",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "82905f3645b88b65916d0a8560f080680b4d0ceece40b78c11b5ef704e7b8241",
+      "sha256": "222bd6079b7f039b9db22487a435bdcac69d3bfb6cb9fdafde1fa6cd6fe81ef5",
       "executable": false
     },
     "docs/classes.md": {
@@ -3306,7 +3306,7 @@
       "executable": false
     },
     "src/strap/domain/contract-billing.ts": {
-      "sha256": "ab42510d8ef592c513f726198e96b9cd42b648eadd762050f2e14330d599b9e9",
+      "sha256": "b3e5c0b05e4e0b10b0da685d4a88545f680075dce3d13af14ea8bdaa0af826d4",
       "executable": false
     },
     "src/strap/domain/contract-cancellations.ts": {
@@ -3418,7 +3418,7 @@
       "executable": false
     },
     "src/strap/domain/leads.ts": {
-      "sha256": "84daf15238d16b26bab4dae2e36e092fab18aa3a10d2a92fa734c8f27c5bcba7",
+      "sha256": "1704dd2736fd544ca397bfef99ab77b1aba80a5187bda2f6b79623146f45c143",
       "executable": false
     },
     "src/strap/domain/locations.ts": {
@@ -3542,7 +3542,7 @@
       "executable": false
     },
     "src/strap/domain/staff-actions.ts": {
-      "sha256": "fe2a67fc34b645d49584b811f7672530de0c99563d7bb494d6b4b422429cd1f9",
+      "sha256": "f0e0bd6e7f7435e1952a96a9471e7dbc07a2c39ebb439ac96d6feef95858e769",
       "executable": false
     },
     "src/strap/domain/staff-command-access.ts": {
@@ -3910,7 +3910,7 @@
       "executable": false
     },
     "src/strap/ui/contract-invoices.ts": {
-      "sha256": "54279b52e3a30921ff6356063076df1838619197a1de212097717506ac18a95c",
+      "sha256": "e2934b376b7682649f062ca9d64556225839e61ff1b67e3615d9f35426ea14b5",
       "executable": false
     },
     "src/strap/ui/cooling-refund-value.ts": {
@@ -4002,7 +4002,7 @@
       "executable": false
     },
     "src/strap/ui/leads.ts": {
-      "sha256": "7abaa464267886d5e6467e875d6e499f601402089a469544b92cce42b463886c",
+      "sha256": "8ac5f7f7a631b7b16ffa7f49043f2ec81b91fc11b6a82b005d64e7ae5d616fa3",
       "executable": false
     },
     "src/strap/ui/locations.ts": {
@@ -4526,11 +4526,11 @@
       "executable": false
     },
     "tests/leads-clock.mjs": {
-      "sha256": "47c64137067eb7886ded66327b5dcf657848083ec6caad0f9cb1de6448f4fcef",
+      "sha256": "4d531e3a8e85229bb9b7e51a45c16e87e1c38957db2ae329a662991787f0db3d",
       "executable": false
     },
     "tests/leads.test.mjs": {
-      "sha256": "b86846a0edaab8714c0fb5edbfcb444e55fb219561690d6f4ce74af965a3e88c",
+      "sha256": "831fb969e945860fc2b9aba9280a75ef2181f6b392505016079ee8c36552616f",
       "executable": false
     },
     "tests/locations-browser.mjs": {
