@@ -4262,7 +4262,7 @@
       "executable": false
     },
     "tests/archive.test.mjs": {
-      "sha256": "13e299f92fc7a727332468cc2bf2d347d0adde8926bb218a9571b4e675565f8d",
+      "sha256": "5a8c52430620341fa8a7a1251159740369d5be343bc05c6a62ca910e4d089d71",
       "executable": false
     },
     "tests/attendance-browser.mjs": {
