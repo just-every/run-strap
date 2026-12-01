@@ -1,4 +1,4 @@
-import { humanOwner, id, insist, list, now, person, record, text, type Actor, type RecordData, type State } from './types';
+import { DomainError, humanOwner, id, insist, list, now, person, record, text, type Actor, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 import { checkAllocations } from './classes';
 import { schedulingConflicts } from './scheduling';
@@ -24,6 +24,11 @@ function replay(state: State, kind: string, actorId: string, requestId: string, 
   if (prior) insist(prior.requestBasis === requestBasis,'substitution_request_changed',409);
   return prior;
 }
+function visibleRequest(request: RecordData, who: Actor) {
+  if (who.role === 'owner') return request;
+  const {invitationId,...visible} = request;
+  return visible;
+}
 /** Studio approval for this exact service; this is not a certification claim. */
 export function saveQualification(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
@@ -42,7 +47,8 @@ export function requestSubstitution(tx: Transaction, input: Record<string,unknow
   if (tx.who.role === 'owner') humanOwner(tx.who);
   const classId = text(input.classId,'class_id',100), reason = text(input.reason,'reason',300), requestId = text(input.requestId,'request_id',100);
   const requestBasis = JSON.stringify({classId,reason});
-  const prior = replay(tx.state,'substitutionRequest',tx.who.id,requestId,requestBasis); if (prior) return prior;
+  const prior = replay(tx.state,'substitutionRequest',tx.who.id,requestId,requestBasis);
+  if (prior) return visibleRequest(prior,tx.who);
   const entry = futureClass(tx.state,classId);
   insist(tx.who.role === 'owner' || tx.who.personId === entry.instructorId,'assigned_instructor_required',403);
   insist(!list(tx.state,'substitutionRequest').some(r => r.classId === classId && r.status === 'requested'),'substitution_already_requested',409);
@@ -71,7 +77,7 @@ function offeredClass(state: State, entry: RecordData) {
 }
 function matchesInvitation(state: State, request: RecordData, invitation: RecordData) {
   const entry = state.records.get(request.classId)?.data;
-  return entry?.status === 'published' && entry.start > now() && entry.instructorId === request.originalInstructorId
+  return entry?.status === 'published' && !entry.privatePersonId && entry.start > now() && entry.instructorId === request.originalInstructorId
     && JSON.stringify(offeredClass(state,entry)) === JSON.stringify(invitation.offeredClass);
 }
 function currentInvitation(state: State, request: RecordData) {
@@ -113,8 +119,17 @@ export function respondToSubstitution(tx: Transaction, input: Record<string,unkn
   insist(request.status === 'requested' && request.invitationId === invitation.id && invitation.status === 'invited',
     'substitution_invitation_closed',409);
   insist(matchesInvitation(tx.state,request,invitation),'substitution_invitation_class_changed',409);
-  if (response === 'accept') replacement(tx,request,invitation.instructorId);
-  else tx.future(invitation.offeredClass.start);
+  if (response === 'accept') {
+    try {
+      replacement(tx,request,invitation.instructorId);
+    } catch (error) {
+      // Conflict details can contain other appointments or private closure reasons.
+      if (error instanceof DomainError) throw new DomainError('substitution_invitation_unavailable',409);
+      throw error;
+    }
+  } else {
+    tx.future(invitation.offeredClass.start);
+  }
   const saved = {...invitation,status:response === 'accept' ? 'accepted' : 'declined',response,respondedAt:now(),respondedBy:tx.who.id};
   tx.put('substitutionInvitation',saved);
   return saved;
@@ -172,10 +187,10 @@ export function substitutionSnapshot(state: State, who: Actor) {
     return {id:i.id,requestId:i.requestId,instructorId:i.instructorId,instructorName:i.instructorName,
       offeredClass:i.offeredClass,status:i.status,createdAt:i.createdAt,respondedAt:i.respondedAt,current};
   });
-  if (who.role !== 'owner') return {...empty,requests:requests.map(({invitationId,...request}) => request),invitations};
+  if (who.role !== 'owner') return {...empty,requests:requests.map(r => visibleRequest(r,who)),invitations};
   const candidates = requests.filter(r => r.status === 'requested').flatMap(request => {
     const entry = state.records.get(request.classId)?.data;
-    if (!entry || entry.status !== 'published' || entry.start <= now()) return [];
+    if (!entry || entry.status !== 'published' || entry.start <= now() || entry.instructorId !== request.originalInstructorId) return [];
     return state.people.filter(p => p.role === 'instructor' && p.active && !p.erasedAt && p.id !== entry.instructorId).map(p => {
       const conflicts = schedulingConflicts([{...entry,instructorId:p.id,instructorName:p.name}],list(state,'class').filter(c => c.status !== 'cancelled' && c.id !== entry.id),list(state,'unavailability'));
       return {requestId:request.id,classId:entry.id,instructorId:p.id,instructorName:p.name,qualified:!!qualification(state,p.id,entry.service)?.qualified,available:conflicts.length === 0,conflicts};

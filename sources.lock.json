@@ -3570,7 +3570,7 @@
       "executable": false
     },
     "src/strap/domain/substitutions.ts": {
-      "sha256": "a8333acc66cd3495fe8926afaa3de97146dde77efd302d43fd774dc08a93c503",
+      "sha256": "ef9caf59a7c8db1146cb2ce3dfac658c45f2126a002a8a4da1511f904ab3a381",
       "executable": false
     },
     "src/strap/domain/teaching-pay-model.ts": {
@@ -3934,7 +3934,7 @@
       "executable": false
     },
     "src/strap/ui/errors.ts": {
-      "sha256": "e515b06a4ef56a15f2a9e8a31179a8b67270373e2e941cac92266ef82f251d54",
+      "sha256": "5a81c3e7972128303681b910296addf474125c718f75b1c52a727dd1b91a3cae",
       "executable": false
     },
     "src/strap/ui/facts.ts": {
@@ -4162,7 +4162,7 @@
       "executable": false
     },
     "src/strap/ui/substitutions.ts": {
-      "sha256": "d8cd10fc9ff221fc2ae7ce2b7033fad0c1b3abd41d176446477bd457834c0f13",
+      "sha256": "b4830ae67667d34cef6e7facddd06d6f1ad6d0dfa3d48e82403c96ff3e0754f1",
       "executable": false
     },
     "src/strap/ui/success.ts": {
@@ -4774,7 +4774,7 @@
       "executable": false
     },
     "tests/staff-actions-archive.test.mjs": {
-      "sha256": "7ba42cf4f0d836cc576480620ff616a7454c85eb9c161712a713c10c72045068",
+      "sha256": "a47aee380b15129bdd71e9cef6481ec16d6ac2d7862d89e76ea47187f4c5f850",
       "executable": false
     },
     "tests/staff-actions-browser.mjs": {
@@ -4814,11 +4814,11 @@
       "executable": false
     },
     "tests/substitutions-browser.mjs": {
-      "sha256": "ef34f195077372e0fe112496c0082a4ea7ef64b74ed20d09082e6090c7423436",
+      "sha256": "3d7ba6e7f18e93d0c64c0e0f461573fb1c27d4ada0a0e7de03f58c0e3955b1cb",
       "executable": false
     },
     "tests/substitutions.test.mjs": {
-      "sha256": "a145636cb3eaa268d59a372202e4edebacec9f80ade9c151cbc89952ec7fea3f",
+      "sha256": "a0277bf3ba44f13cc9c4b0d8610d5b923bc0f89583766330f9882e0f57d64b1d",
       "executable": false
     },
     "tests/tax-archive.mjs": {

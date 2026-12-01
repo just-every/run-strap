@@ -16,7 +16,7 @@ function receivedInvitation(s: any, i: any) {
 }
 export function substitutionsPage(s: any, _notice: any = {}) {
   const data = s.substitutions, isOwner = owner(s);
-  const classes = rows(s,'classes').filter(c => !c.privatePersonId && c.status === 'published' && c.start > new Date().toISOString() && (isOwner || c.instructorId === s.actor.personId));
+  const classes = rows(s,'classes').filter(c => c.status === 'published' && c.start > new Date().toISOString() && (isOwner || c.instructorId === s.actor.personId));
   const request = panel('Request coverage',body(form('substitution.request',path,
     select('classId','Class',[['','Choose a class'],...classes.map(c => [c.id,`${c.title} · ${when(s, c.start, c.timeZone)} · ${c.instructorName}`] as [unknown,unknown])])
     + field('reason','Coverage request reason','','text','required maxlength="300"') + hidden('requestId',crypto.randomUUID()),'Request substitute')));
@@ -33,9 +33,12 @@ export function substitutionsPage(s: any, _notice: any = {}) {
       + (isOwner && r.status === 'requested' ? `<div class="table-wrap">${table(['Candidate','Studio qualification','Availability'],candidates.map((p: any) => '<tr>'
         + cell('Candidate',h(p.instructorName))+cell('Studio qualification',p.qualified?'Approved for this service':'Not approved for this service')
         + cell('Availability',p.available?'Available':p.conflicts.map((conflict: any) => `${h(conflict.resource.label)}: ${h(conflict.record.title ?? conflict.record.reason)} · ${when(s,conflict.occupiedStart)} – ${when(s,conflict.occupiedEnd)}`).join('<br>'))+'</tr>').join('') || '<tr><td colspan="3">No other active instructors.</td></tr>')}</div>`
+        + (!choices.length ? emptyLine('No qualified substitutes are currently available.') : '')
         + (canPreview ? form('substitution.prepare',path,hidden('requestId',r.id)+hidden('instructorId',current.instructorId),'Preview accepted substitution') : '')
         + (inviteChoices.length && !c?.privatePersonId ? form('substitution.invite',path,hidden('requestId',r.id)+hidden('invitationKey',crypto.randomUUID())
-          + select('instructorId','Available qualified substitute',inviteChoices.map((p: any) => [p.instructorId,p.instructorName])),active ? 'Replace invitation' : 'Invite substitute','quiet') : '') : '')+'</div>';
+          + select('instructorId','Available qualified substitute',inviteChoices.map((p: any) => [p.instructorId,p.instructorName])),active ? 'Replace invitation' : 'Invite substitute') : '')
+        + (!current && choices.length ? form('substitution.prepare',path,hidden('requestId',r.id)
+          + select('instructorId','Substitute for direct approval',choices.map((p: any) => [p.instructorId,p.instructorName])),'Preview without invitation','quiet') : '') : '')+'</div>';
   }).join('');
   const canApprove = (d: any) => data.requests.some((r: any) => r.id === d.requestId && r.status === 'requested' && r.invitationId === d.invitationId)
     && (!d.invitationId || data.invitations.some((i: any) => i.id === d.invitationId && i.status === 'accepted' && i.current))

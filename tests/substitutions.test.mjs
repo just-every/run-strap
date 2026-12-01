@@ -57,6 +57,7 @@ test('SCHED-004: only the invited instructor can respond, and exact approval tra
     await denied('substitution.approve',{id:draft.id,impact:'changed'},h.owner,409,/preview_changed/)
     const first=await h.cmd('substitution.invite',invite)
     assert.deepEqual(await h.cmd('substitution.invite',invite),first)
+    assert.deepEqual(await h.cmd('substitution.request',input,original.cookie),request,'request replay keeps the invitee’s record private')
     await denied('substitution.approve',{id:draft.id,impact:draft.impact.key},h.owner,409,/invitation_changed/)
     const decline={id:first.id,response:'decline'}
     for(const cookie of [original.cookie,busy.cookie,ana.cookie,h.owner])await denied('substitution.respond',decline,cookie,403,/invitee_required/)
@@ -64,11 +65,18 @@ test('SCHED-004: only the invited instructor can respond, and exact approval tra
     const offered=(await h.state(cover.cookie)).substitutions.invitations[0]
     assert.equal(offered.offeredClass.id,entry.id)
     assert.doesNotMatch(JSON.stringify(offered),/Teaching workshop/)
+    const otherClass=await publish(h,{title:'Overlapping reservation',service:'Mat',room:'Other room',start,end,capacity:1,instructorId:cover.id})
+    const failedResponse=await h.send('/api/strap/command',{name:'substitution.respond',input:{id:first.id,response:'accept'}},cover.cookie)
+    assert.equal(failedResponse.status,409)
+    assert.equal(failedResponse.value.error,'substitution_invitation_unavailable')
+    assert.equal((await h.state(cover.cookie)).substitutions.invitations[0].status,'invited')
     const declined=await h.cmd('substitution.respond',decline,cover.cookie)
     assert.equal(declined.status,'declined')
     assert.deepEqual(await h.cmd('substitution.respond',decline,cover.cookie),declined)
     await denied('substitution.respond',{...decline,response:'accept'},cover.cookie,409,/response_changed/)
     await denied('substitution.prepare',{requestId:request.id,instructorId:cover.id},h.owner,409,/acceptance_required/)
+    const closeOther=await h.cmd('closure.prepare',{scope:'class',classId:otherClass.id,reason:'Release substitute availability'})
+    await h.cmd('closure.confirm',{id:closeOther.id,impact:closeOther.impact.key})
     const invitation=await h.cmd('substitution.invite',{...invite,invitationKey:'invite-cover-again'})
     const accept={id:invitation.id,response:'accept'}
     await denied('substitution.prepare',{requestId:request.id,instructorId:cover.id},h.owner,409,/acceptance_required/)
