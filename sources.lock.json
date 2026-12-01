@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8c88735a9097486bccdd797835bb823df3d6179703a85a583f8ad0c69dcf6f2c",
+      "sha256": "5927084f7cb2d16e2d290fb82a5bd7482824a5b7e37ea3d5977f0376b7bada14",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5bf2a98663551c36f5d40c8b5f6d9047862cd2cf172a83129e23ead54b737498",
+      "sha256": "dde9d823f86e4311c847f5830cc68827b533f7555bf9400d2897778d469a730e",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "82905f3645b88b65916d0a8560f080680b4d0ceece40b78c11b5ef704e7b8241",
+      "sha256": "a319a37a52c6735e200a5e9666d221772448588914fd03343449f4e145fe097c",
       "executable": false
     },
     "docs/classes.md": {
@@ -3230,7 +3230,7 @@
       "executable": false
     },
     "src/strap/domain/booking-actions.ts": {
-      "sha256": "2bc6f6749fecdf65e90aac926d5b9918acebd712203872307903afc824c54143",
+      "sha256": "fd5d7b74fedbd3c9801714626e1d0b5de4f78d99958f911a83210554ec361c7d",
       "executable": false
     },
     "src/strap/domain/booking-drafts.ts": {
@@ -3398,7 +3398,7 @@
       "executable": false
     },
     "src/strap/domain/households.ts": {
-      "sha256": "3ebaec3c27b71befe9d8005a564edd4dfe80deb804a842b6e7ac66aea32f6026",
+      "sha256": "dfcb5831bff0055f2258427be6c2bc7297322a3541b484397f08ff92b79830fd",
       "executable": false
     },
     "src/strap/domain/index.ts": {
@@ -3594,7 +3594,7 @@
       "executable": false
     },
     "src/strap/domain/waitlist.ts": {
-      "sha256": "a6a198476697caa541edd39803742083fc2ea10f4bddbaa826bdd254947905e3",
+      "sha256": "2857b9d22b39e4708a7e4367eadc74ab70358b1a5812e5d33e8b1df1303f9ef2",
       "executable": false
     },
     "src/strap/evidence-copy.ts": {
@@ -3962,7 +3962,7 @@
       "executable": false
     },
     "src/strap/ui/households.ts": {
-      "sha256": "6502dd958cbefa74125277e893045563e9dd621bcc233d980705797b3b820db5",
+      "sha256": "9af975ec927c5cfedf6f0ed2d014a0fe3e8594f643240d0ac4ca1c944137e022",
       "executable": false
     },
     "src/strap/ui/icons.ts": {
@@ -4014,7 +4014,7 @@
       "executable": false
     },
     "src/strap/ui/member-move.ts": {
-      "sha256": "f6c372901fd0f603b8adeca1baae02fdf6567b5fa6e4a4d25e732cc6469935e2",
+      "sha256": "33aaa2b3a8b3c659fadb65837cd5b444e3835620c64052df7a7b0878c9a60532",
       "executable": false
     },
     "src/strap/ui/member-records.ts": {
@@ -4202,7 +4202,7 @@
       "executable": false
     },
     "src/strap/ui/waitlist.ts": {
-      "sha256": "89de351ad3ed48d3cafb7422183a39744ae9f7334d4dfa7eb421f08caff92b59",
+      "sha256": "92ff5f4b8f471464cda05d08f196cf5c29addd6f5abd8bb7d60588173a6d4a2c",
       "executable": false
     },
     "src/strap/waiver-evidence.ts": {
@@ -4494,11 +4494,11 @@
       "executable": false
     },
     "tests/households-browser.mjs": {
-      "sha256": "d4c27b96d3f65b955569e0553fc71f439316179e5024b00a3bc688e5ab54b3b7",
+      "sha256": "7125f1daa6c97b25fb471044623896060fd73a624daf5a66e5dd99d7265dc07e",
       "executable": false
     },
     "tests/households.test.mjs": {
-      "sha256": "1f711fdc1edb92ab3ad28e4795adfa85efa1a4a71aa08602d9bd7a85c0e4d00d",
+      "sha256": "5b0b78b538c36aba8471425e6bdbbe10d1edafcf8c41abd4edf7f9ceabaa098b",
       "executable": false
     },
     "tests/intake-browser.mjs": {

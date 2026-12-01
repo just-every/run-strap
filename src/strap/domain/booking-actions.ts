@@ -1,5 +1,5 @@
 import { requireClassRight, staffIdentity } from './staff-command-access';
-import { debtorOf } from './households';
+import { canManageHouseholdBooking, debtorOf } from './households';
 import { assertMakeupTarget, reserveMakeupCredit, restoreAbsence } from './makeups';
 import { canManageMakeup, authorizeMakeup } from './makeup-authority';
 import { assertGuestTarget, guestLedger, restoreGuest } from './guest-bookings';
@@ -50,7 +50,7 @@ function target(tx: Transaction, booking: RecordData, entry: RecordData, input: 
  * carries the reserved credit; an assessed monetary penalty is separate. */
 function movePenalty(tx: Transaction, booking: RecordData, entry: RecordData, input: Record<string,unknown>) {
   const effect = cancellationEffect(booking,entry);
-  if (input.terms !== undefined) insist(input.terms === effect.key,'cancellation_terms_changed',409);
+  if (input.terms !== undefined || canManageHouseholdBooking(tx.state,tx.who,booking)) insist(input.terms === effect.key,'cancellation_terms_changed',409);
   if (effect.timing === 'early') tx.future(effect.cutoffAt); else tx.reached(effect.cutoffAt);
   const staff = staffIdentity(tx.state,tx.who) && tx.who.role !== 'instructor';
   if (!staff) insist(input.mode === undefined || input.mode === 'late','fee_waiver_right_required',403);
@@ -70,7 +70,7 @@ export function moveBooking(tx: Transaction, input: Record<string,unknown>) {
       insist(prior.action === 'move' || prior.action === 'waitlist','booking_request_changed',409); insist(prior.requestBasis === basis,'booking_request_changed',409);
       const booked = record(tx.state,prior.after.id,'booking');
       if (booked.makeupCreditId) authorizeMakeup(tx,booked.personId);
-      else insist(tx.who.personId === booked.personId || (booked.guestPackId && canManageGuest(tx.state,tx.who,booked)),'forbidden',403);
+      else insist(tx.who.personId === booked.personId || (booked.guestPackId && canManageGuest(tx.state,tx.who,booked)) || canManageHouseholdBooking(tx.state,tx.who,booked),'forbidden',403);
       return prior.after;
     }
   }
@@ -78,12 +78,17 @@ export function moveBooking(tx: Transaction, input: Record<string,unknown>) {
 }
 function performMove(tx: Transaction, input: Record<string,unknown>, heldOffer = false) {
   const staff = staffIdentity(tx.state,tx.who) && tx.who.role !== 'instructor';
-  const booking = record(tx.state,input.id,'booking'), source = futureClass(tx,booking.classId), entry = futureClass(tx,input.classId);
+  const booking = record(tx.state,input.id,'booking');
   if (booking.makeupCreditId) authorizeMakeup(tx,booking.personId);
+  if (!staff) insist(['member','instructor'].includes(tx.who.role) && (
+    tx.who.personId === booking.personId || canManageHouseholdBooking(tx.state,tx.who,booking)
+    || (booking.guestPackId && canManageGuest(tx.state,tx.who,booking))
+    || (booking.makeupCreditId && canManageMakeup(tx.state,tx.who,booking.personId))
+  ),'forbidden',403);
+  const source = futureClass(tx,booking.classId), entry = futureClass(tx,input.classId);
   insist(booking.status === 'booked' && !booking.attendance && !booking.checkedInAt,'unstarted_confirmed_booking_required',409);
   insist(source.id !== entry.id,'different_class_required');
   if (staff) { requireClassRight(tx,'booking',booking.personId,source); requireClassRight(tx,'booking',booking.personId,entry); staffReason(tx,input); actionChannel(input); }
-  else insist((tx.who.personId === booking.personId || (booking.guestPackId && canManageGuest(tx.state,tx.who,booking)) || (booking.makeupCreditId && canManageMakeup(tx.state,tx.who,booking.personId))) && ['member','instructor'].includes(tx.who.role),'forbidden',403);
   const to = target(tx,booking,entry,input,false,heldOffer);
   if (to.full && !to.override) {
     insist(!list(tx.state,'booking').some(b => b.moveFromBookingId === booking.id && b.classId === entry.id && b.status !== 'cancelled'),'already_waitlisted',409);

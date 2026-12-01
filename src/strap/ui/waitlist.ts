@@ -2,7 +2,7 @@
 // member's open claim offer, and the desk's view of an offer with its email
 // outcome and the accept-for-member action.
 import { effectText, cancellationReason, actionChannel } from './booking-rules'
-import { when } from './format'
+import { money, when } from './format'
 import { body, field, form, h, hidden, panel, rows, select } from './shared'
 import { delivery } from './closures'
 
@@ -23,10 +23,10 @@ export function waitlistPanel(s: any) {
 }
 
 /** A member's own open offer: claim it, or decline (leaving the waitlist costs nothing). */
-const moveEffect = (b: any) => b.moveFromBookingId ? b.moveEffect
-  ? `<small class="effect">Move from your original class: ${b.moveEffect.timing === 'late' ? `${b.moveEffect.feeCents ? `$${(b.moveEffect.feeCents / 100).toFixed(2)} fee added; ` : ''}` : ''}your original credit moves to the new class. Confirm this current effect to claim.</small>`
+const moveEffect = (b: any, whose = 'your') => b.moveFromBookingId ? b.moveEffect
+  ? `<small class="effect">Move from ${whose} original class: ${b.moveEffect.feeCents ? `${money(b.moveEffect.feeCents)} fee added; ` : 'no move fee; '}${whose} original ${b.moveEffect.unpaid ? 'unpaid visit' : 'credit'} moves to the new class. Confirm this current effect to claim.</small>`
   : '<small class="effect">The original booking is no longer available to move.</small>' : ''
-export const memberOffer = (s: any, b: any, back: string) => `<span class="pill pending">Spot offered</span> <small class="effect">Claim by ${when(s, b.offer.expiresAt)}; ${b.moveFromBookingId ? 'your original seat stays booked until you claim.' : 'a credit is used only when you claim.'}</small>${moveEffect(b)}`
+export const memberOffer = (s: any, b: any, back: string, whose = 'your') => `<span class="pill pending">Spot offered</span> <small class="effect">Claim by ${when(s, b.offer.expiresAt, rows(s, 'classes').find(c => c.id === b.classId)?.timeZone)}; ${b.moveFromBookingId ? `${whose} original seat stays booked until you claim.` : 'a credit is used only when you claim.'}</small>${moveEffect(b, whose)}`
   + (b.moveFromBookingId && !b.moveEffect ? '' : form('booking.offer.accept', back, hidden('id', b.id) + (b.moveEffect ? hidden('terms', b.moveEffect.key) : ''), 'Claim spot', 'primary', 'small')) + form('booking.cancel', back, hidden('id', b.id), 'Decline', 'quiet', 'small')
 
 /** The desk's line for an offered seat, with the offer email's recorded outcome. */

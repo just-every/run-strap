@@ -5,7 +5,9 @@ import { waiverSigned } from './facts'
 // they are linked to; the payer's own acceptance is the step that makes them the payer.
 import { balance, classTitle, upcoming } from './facts'
 import { money, when } from './format'
+import { memberMove } from './member-move'
 import { body, cell, emptyLine, field, form, h, hidden, panel, person, rows, select, table } from './shared'
+import { memberOffer } from './waitlist'
 
 const phone = (digits: string) => digits.replace(/(\d{3})(\d{3})(\d{4})/, '($1) $2-$3')
 const pending = (hh: any) => hh.pendingPayer ? `<p><span class="pill pending">Waiting</span> ${h(hh.pendingPayer.name)} has been asked to become the payer. Nothing changes until they accept it themselves, signed in. Their own stored payment-method authorization is not available yet.</p>` : ''
@@ -42,10 +44,21 @@ export function householdsPage(s: any) {
 }
 
 function guardianView(s: any, hh: any) {
-  const back = '/app/household', classes = upcoming(s).filter((c: any) => c.status === 'published')
+  const back = '/app/household', at = new Date().toISOString()
+  const classes = upcoming(s).filter(c => c.status === 'published' && c.start > at)
+  const byClass = new Map(classes.map(c => [c.id, c]))
   const kid = (p: any) => {
-    const seats = rows(s, 'bookings').filter(b => b.personId === p.id && b.status !== 'cancelled' && rows(s, 'classes').some(c => c.id === b.classId && c.start > new Date().toISOString()))
-    const lines = seats.map(b => { const c = rows(s, 'classes').find(x => x.id === b.classId); return `<tr>${cell('Class', `<strong>${h(classTitle(c))}</strong><small>${when(s, c.start, c.timeZone)}</small>`)}${cell('Status', h(b.status))}${cell('', form('booking.cancel', back, hidden('id', b.id), 'Cancel', 'quiet', 'small'))}</tr>` }).join('')
+    const seats = rows(s, 'bookings').filter(b => b.personId === p.id && byClass.has(b.classId) && (b.status !== 'cancelled' || b.cancellation === 'offer_expired'))
+    const lines = seats.map(b => {
+      const c = byClass.get(b.classId)!
+      const householdBooking = !b.guestPackId && !b.makeupCreditId && !c.privatePersonId
+      const expired = (b.status === 'offered' && b.offer.expiresAt <= at) || b.cancellation === 'offer_expired'
+      const claimable = b.status === 'offered' && !expired && householdBooking
+      const status = claimable ? memberOffer(s, b, back, 'their') : h(expired ? 'Offer expired' : b.status)
+      const actions = claimable || expired ? '' : form('booking.cancel', back, hidden('id', b.id), 'Cancel', 'quiet', 'small')
+        + (householdBooking ? memberMove(s, c, b, back) : '')
+      return `<tr>${cell('Class', `<strong>${h(classTitle(c))}</strong><small>${when(s, c.start, c.timeZone)}</small>`)}${cell('Status', status)}${cell('', actions)}</tr>`
+    }).join('')
     const signed = waiverSigned(s,p.id)
     return `<div data-participant-id="${h(p.id)}"><h3>${h(p.name)}</h3>`
       + rows(s,'acknowledgements').filter(a=>a.personId===p.id).map(a=>`<p><a href="/api/strap/waiver-evidence.json?id=${h(a.id)}">Download ${h(p.name)} document evidence · ${h(a.signature?.documentVersion ?? a.waiverId)}</a> · <a href="/api/strap/waiver-evidence.html?id=${h(a.id)}">Download ${h(p.name)} readable copy</a></p>`).join('')

@@ -3,10 +3,11 @@ import { assertMakeupTarget } from './makeups';
 import { canManageMakeup, authorizeMakeup } from './makeup-authority';
 import { assertGuestTarget } from './guest-bookings';
 import { canManageGuest } from './guest-consent';
+import { canManageHouseholdBooking } from './households';
 import { acceptPendingMove } from './booking-actions';
 import { packServiceEligible, planBlock } from './pack-credits';
 import { cancellationEffect, priorityOnly } from './booking-policy';
-import { humanOwner, id, insist, integer, list, now, record, text, type RecordData, type State } from './types';
+import { humanOwner, id, insist, integer, list, now, person, record, text, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 import { acknowledged, eligiblePack, planRefused, seat } from './bookings';
 import { chooseSpot, seatCapacity } from './spots';
@@ -95,13 +96,19 @@ export function promoteAll(tx: Transaction) {
   for (const entry of list(tx.state,'class').sort((a,b) => a.start.localeCompare(b.start))) promote(tx,entry);
 }
 
-/** The waiter claims their offered seat, or the owner (front desk until
- * STAFF-001) accepts it on their behalf. The credit is reserved now. */
+/** The waiter, their authorized guardian, or the owner claims the offered seat.
+ * A move transfers its existing reservation, while a new booking reserves a credit here. */
 export function acceptOffer(tx: Transaction, input: Record<string,unknown>) {
   const booking = record(tx.state,input.id,'booking');
   if (booking.makeupCreditId) authorizeMakeup(tx,booking.personId);
   const staff = tx.who.role === 'owner' && tx.who.isOwner;
-  insist(staff || ((tx.who.role === 'member' || tx.who.role === 'instructor') && (tx.who.personId === booking.personId || (booking.makeupCreditId && canManageMakeup(tx.state,tx.who,booking.personId)) || (booking.moveFromBookingId && tx.state.records.get(booking.moveFromBookingId)?.data.guestPackId && canManageGuest(tx.state,tx.who,tx.state.records.get(booking.moveFromBookingId)!.data)))),'forbidden',403);
+  const guardian = canManageHouseholdBooking(tx.state,tx.who,booking);
+  const original = booking.moveFromBookingId ? tx.state.records.get(booking.moveFromBookingId)?.data : undefined;
+  insist(staff || guardian || (['member','instructor'].includes(tx.who.role) && (
+    tx.who.personId === booking.personId || (booking.makeupCreditId && canManageMakeup(tx.state,tx.who,booking.personId))
+    || (original?.guestPackId && canManageGuest(tx.state,tx.who,original))
+  )),'forbidden',403);
+  if (guardian) person(tx.state,booking.personId);
   const entry = record(tx.state,booking.classId,'class');
   expire(tx,entry);
   const current = record(tx.state,booking.id,'booking');

@@ -13,6 +13,9 @@ export const households = (state: State) => list(state,'household');
 export const householdOf = (state: State, personId: string) => households(state).find(h => h.guardianIds.includes(personId) || h.participantIds.includes(personId) || h.payerId === personId);
 export const guardianOf = (state: State, guardianId: unknown, participantId: unknown) => households(state).some(h => h.guardianIds.includes(guardianId) && h.participantIds.includes(participantId));
 export const wardsOf = (state: State, guardianId: string | undefined): Set<string> => new Set(guardianId ? households(state).filter(h => h.guardianIds.includes(guardianId)).flatMap(h => h.participantIds) : []);
+/** Guest and makeup allocations have their own authority rules. */
+export const canManageHouseholdBooking = (state: State, who: Actor, booking: RecordData) =>
+  who.role === 'member' && !booking.guestPackId && !booking.makeupCreditId && guardianOf(state,who.personId,booking.personId);
 /** Who a participant's sale or fee is charged to: their household's payer, else themselves. */
 export function debtorOf(state: State, personId: string): string {
   return households(state).find(h => h.participantIds.includes(personId) && h.payerId)?.payerId ?? personId;
