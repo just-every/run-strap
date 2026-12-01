@@ -276,6 +276,12 @@
       "name": "0045_widget-signup.sql",
       "sha256": "09d37fd07e65748556fdbed6ca0625dd0b063f022504bd5af118ea6b569c875a",
       "sql": "-- Short-lived invitation requests confer no account or booking authority.\nCREATE TABLE st_widget_signup_requests (\n  selection_hash TEXT PRIMARY KEY REFERENCES st_widget_selections(token_hash) ON DELETE CASCADE,\n  selection_token TEXT NOT NULL,\n  name TEXT NOT NULL,\n  email TEXT NOT NULL,\n  requested_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL,\n  person_id TEXT\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0046_integration-webhooks.sql",
+      "sha256": "d9fd8c3273980dfb2ddb8b598692f1a0a5b7320b96aa6e54fab56ff81eeda966",
+      "sql": "CREATE TABLE st_integration_webhooks (\n integration_id TEXT PRIMARY KEY REFERENCES st_integrations(id), url TEXT NOT NULL, sealed_secret TEXT NOT NULL,\n revision TEXT NOT NULL\n);\nCREATE TABLE st_integration_deliveries (\n seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, integration_id TEXT NOT NULL REFERENCES st_integrations(id),\n revision TEXT NOT NULL, event TEXT NOT NULL, occurred_at INTEGER NOT NULL, location_id TEXT NOT NULL,\n person_id TEXT NOT NULL, payload TEXT NOT NULL CHECK(json_valid(payload)),\n status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','sending','delivered','failed','cancelled')),\n claim TEXT, lease_until INTEGER\n);\nCREATE INDEX st_integration_deliveries_queue ON st_integration_deliveries(status,seq);\nCREATE INDEX st_integration_deliveries_lease ON st_integration_deliveries(lease_until) WHERE lease_until IS NOT NULL;\nCREATE INDEX st_integration_deliveries_key ON st_integration_deliveries(integration_id,seq);\nCREATE INDEX st_integration_deliveries_person ON st_integration_deliveries(person_id);\nCREATE TABLE st_integration_attempts (\n id TEXT PRIMARY KEY, delivery_id TEXT NOT NULL REFERENCES st_integration_deliveries(id) ON DELETE CASCADE,\n started_at INTEGER NOT NULL, finished_at INTEGER, http_status INTEGER, result TEXT\n);\nCREATE INDEX st_integration_attempts_delivery ON st_integration_attempts(delivery_id,started_at);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
