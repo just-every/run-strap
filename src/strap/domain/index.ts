@@ -70,7 +70,7 @@ import { acknowledgeWaiver, book, bookingPack, cancel, latestWaiver, planRefused
 import { moveBooking, restoreBooking, positionWaiter } from './booking-actions';
 import { bookingActions, cancellationReasons, saveCancellationReasons } from './booking-history';
 import { prepareBookingChange, approveBookingChange } from './booking-drafts';
-import { deskBook } from './desk';
+import { authorizeDeskCart, deskBook, runDeskCart } from './desk';
 import { checkin, correctAttendance, markNoShow } from './attendance';
 import { closureImpact, dismissNotice } from './closures';
 import { confirmBooking, connectMemberMail, memberMail, type NoticeContext } from './notices';
@@ -135,6 +135,8 @@ export const handlers = {
   'retail.receive':defineCommand(receiveStock,['owner']),
   'retail.count':defineCommand(countStock,['owner']),
   'retail.transfer':defineCommand(transferStock,['owner']),
+  'retail.cart.preview':defineCommand((tx,input) => runDeskCart(tx,input,true),['owner','front-desk','manager']),
+  'retail.cart.checkout':defineCommand((tx,input) => runDeskCart(tx,input,false),['owner','front-desk','manager'],{staffRight:'sale'}),
   'retail.sell':defineCommand(sellRetail,['owner','front-desk'],{staffRight:'sale'}),
   'retail.return':defineCommand(returnRetail,['owner','front-desk'],{staffRight:'refund'}),
   'drawer.open':defineCommand(openDrawer,['owner']),
@@ -384,7 +386,6 @@ export const commandCatalogue = () => Object.entries(handlers).map(([name,spec])
 export async function command(db: D1Database, who: Actor, name: string, input: Record<string,unknown>, context: NoticeContext = {}) {
   insist(input && typeof input === 'object' && !Array.isArray(input),'invalid_input');
   const loaded = await load(db,who), tx = new Transaction(db,loaded.state,loaded.who,name==='person.erase');
-  tx.notices = context;
   if (who.role === 'agent') insist(['plan.cancellation.prepare','lead.success.prepare','attendance.plan.prepare','recommendation.prepare','classes.prepare','pack.prepare','reminder.prepare','booking.change.prepare','series.prepare','series.change.prepare'].includes(name),'agents_can_only_prepare',403);
   const spec = Object.hasOwn(handlers, name) ? handlers[name as keyof typeof handlers] : undefined;
   if (name.startsWith('booking.')) {
@@ -394,6 +395,15 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
     insist(!entry?.privatePersonId && !source?.privatePersonId,'private_appointment_desk_review_required',403);
   }
   if (!spec) throw new DomainError('unknown_command',404);
+  const enrollmentBasis = intakeEnrollmentBasis(tx.state);
+  const signingEnrollmentBasis = new Set(list(tx.state,'pack').map(p => p.id));
+  if (name === 'retail.cart.preview') {
+    const review = spec.run(tx,input,context);
+    assertIntakeEnrollments(tx.state,enrollmentBasis);
+    assertSigningEnrollments(tx.state,signingEnrollmentBasis);
+    return review;
+  }
+  tx.notices = context;
   const delegatedRight = delegatedCommandRight(name), commonAccess = staffAccess(tx.state,tx.who);
   const delegatedStaff = !!delegatedRight && !!commonAccess && who.role !== 'member';
   if (delegatedStaff) authorizeStaffCommand(tx,name,input,delegatedRight!);
@@ -410,9 +420,8 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   }
   const staff = !!spec.staffRight && (['owner','front-desk','manager'].includes(tx.who.role) || (tx.who.staffAccess && tx.who.role === 'instructor') || (name === 'attendance.checkin' && tx.who.role === 'instructor'));
   if(name === 'intake.submit.staff') authorizeIntakeSubmission(tx,input);
-  const enrollmentBasis = intakeEnrollmentBasis(tx.state);
-  const signingEnrollmentBasis=new Set(list(tx.state,'pack').map(p=>p.id));
-  if (name.startsWith('retail.') && who.role !== 'owner') requireRetail(tx, name === 'retail.sell' ? 'sale' : name.slice(7), input);
+  if (name === 'retail.cart.checkout') authorizeDeskCart(tx,input);
+  else if (name.startsWith('retail.') && who.role !== 'owner') requireRetail(tx, name === 'retail.sell' ? 'sale' : name.slice(7), input);
   if (name.startsWith('appointment.client.')) authorizeClientAppointment(tx,name,input);
   if (name.startsWith('appointment.') && !name.startsWith('appointment.client.') && !name.includes('.offer.') && !['appointment.booking.grant','appointment.price.save'].includes(name)) authorizeAppointmentCommand(tx,input);
   if(tx.who.role==='front-desk' && name.startsWith('attendance.') && !delegatedStaff) {const offer=tx.state.records.get(String(input.id))?.data,personId=String(input.personId ?? offer?.personId ?? '');const grant=legacyStaffGrant(tx.state,tx.who,'attendance-plan');const entry=tx.state.records.get(String(input.classId))?.data;requireAttendanceBooking(tx,personId,entry?[entry.locationId ?? 'studio']:grant?.locationIds ?? []);}
@@ -567,6 +576,7 @@ export function deskRetailSnapshot(state: State, who: Actor) {
     return {...c,canReturn};
   });
   const retail = {...inventory,suppliers:[],receipts:[],returns:inventory.returns.filter(r=>sales.some(s=>s.id===r.saleId)),movements:[],actions:[],sales,
+    cartReceipts:inventory.cartReceipts.filter(c=>hasStaffRight(state,who,'sale',c.personId,c.locationId,'class')),
     stock:inventory.stock.filter(c => places.some(l=>l.id===c.locationId))};
   const sessions = drawerSnapshot(state).sessions.filter(c=>c.status==='open' && places.some(l=>l.id===c.locationId)).map(c=>({id:c.id,register:c.register,locationId:c.locationId,status:c.status,entries:[]}));
   return {saleGrant:grant,retailPermissions:{sale,refund,merchandiseSale:hasStaffRight(state,who,'sale'),merchandiseRefund:hasStaffRight(state,who,'refund')},

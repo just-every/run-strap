@@ -65,5 +65,6 @@ export function roster(s: any, c: any, back: string) {
     + spotLine(s, c)
     + `<p class="roster-foot"><span>${c.occupancy.booked - c.occupancy.offered} / ${c.occupancy.total} booked${c.occupancy.offered ? ` · ${c.occupancy.offered} held for an offer` : ''} · ${c.occupancy.onlineBooked} / ${c.occupancy.online} online · ${c.occupancy.heldBooked} / ${c.occupancy.held} desk-held</span></p>`
     + (owner(s) && !started ? deskForm(s, c, back) : '')
+    + (owner(s) && !started ? `<p class="roster-foot"><a href="/app/retail?cartClass=${encodeURIComponent(c.id)}#desk-cart">Start a drop-in and merchandise cart</a></p>` : '')
     + `<p class="roster-foot"><span>${booked.length} booked · ${booked.filter(b => b.checkedInAt).length} checked in · ${booked.filter(b => b.attendance === 'no_show').length} no-show · ${waiting.length} waiting · ${cancelled.length} cancelled</span></p></div>`
 }

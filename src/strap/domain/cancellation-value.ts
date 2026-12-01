@@ -5,6 +5,7 @@ import { humanOwner, id, insist, instant, integer, list, now, record, text, type
 import type { Transaction } from './store';
 import { refundSettlementWindow } from './cancellation-calendar';
 import { contractRegion } from './contract-copies';
+import { unallocatedReceiptCents } from './money';
 
 /** Link actual external receipt evidence, never assume a catalog price was paid. */
 export function recordContractPrepayment(tx: Transaction, input: Record<string,unknown>) {
@@ -14,9 +15,9 @@ export function recordContractPrepayment(tx: Transaction, input: Record<string,u
   const prior = list(tx.state,'contractPrepayment').find(a => a.reference === reference);
   if (prior) { insist(prior.packId === pack.id && prior.paymentId === payment.id && prior.chargeId === charge.id && prior.amountCents === amountCents,'prepayment_changed',409); return prior; }
   insist(!list(tx.state,'charge').some(c=>c.reversesChargeId===charge.id),'charge_already_reversed',409);
-  insist(payment.amountCents > 0 && charge.amountCents > 0 && charge.packId === pack.id && charge.personId === payment.personId && (!payment.chargeId || payment.chargeId === charge.id),'prepayment_evidence_mismatch',409);
+  insist(payment.amountCents > 0 && charge.amountCents > 0 && charge.packId === pack.id && charge.personId === payment.personId && (!payment.chargeId || payment.chargeId === charge.id) && !pack.cartPaymentId,'prepayment_evidence_mismatch',409);
   const allocations = list(tx.state,'contractPrepayment');
-  insist(allocations.filter(a => a.paymentId === payment.id).reduce((n,a) => n+a.amountCents,0)+amountCents <= payment.amountCents,'receipt_overallocated',409);
+  insist(amountCents <= unallocatedReceiptCents(payment,allocations),'receipt_overallocated',409);
   insist(allocations.filter(a => a.chargeId === charge.id).reduce((n,a) => n+a.amountCents,0)+amountCents <= charge.amountCents,'charge_overallocated',409);
   const allocation = {id:id(),personId:pack.personId,payerId:payment.personId,packId:pack.id,paymentId:payment.id,chargeId:charge.id,amountCents,reference,createdAt:now(),createdBy:tx.who.id};
   tx.put('contractPrepayment',allocation); return allocation;
@@ -31,15 +32,24 @@ export function unusedPrepaid(state: State, pack: RecordData, effectiveAt: strin
     frozen += Math.max(0,Math.min(at,Date.parse(f.endAt ?? effectiveAt))-Math.max(start,Date.parse(f.startAt)));
   }
   const elapsed = Math.max(0,at-start-frozen), unused = Math.max(0,duration-Math.min(duration,elapsed));
-  const allocations = list(state,'contractPrepayment').filter(a => a.packId === pack.id), paidCents = allocations.reduce((n,a) => n+a.amountCents,0);
   const prepayments = list(state,'contractPrepayment'), charges = list(state,'charge');
+  const allocations: {payerId: string; amountCents: number}[] = prepayments.filter(a => a.packId === pack.id)
+    .map(a => ({payerId:a.payerId,amountCents:a.amountCents}));
+  const cartPayment = pack.cartPaymentId ? state.records.get(pack.cartPaymentId)?.data : undefined;
+  if (cartPayment) {
+    for (const line of cartPayment.cartLines ?? []) {
+      if (line.packId === pack.id) allocations.push({payerId:cartPayment.personId,amountCents:line.amountCents});
+    }
+  }
+  const paidCents = allocations.reduce((n,a) => n+a.amountCents,0);
   // Only a receipt eligible for a still-unallocated charge on this pack can
   // delay valuation. Booking-fee receipts and a delegate's own money cannot.
   const availableCharges = charges.filter(c => c.packId === pack.id && c.amountCents > 0
+    && !cartPayment?.cartLines?.some((line: RecordData) => line.chargeId === c.id)
     && !charges.some(r => r.reversesChargeId === c.id)
     && prepayments.filter(a => a.chargeId === c.id).reduce((n,a) => n+a.amountCents,0) < c.amountCents);
   const unresolvedReceipt = list(state,'payment').some(p => p.amountCents > 0
-    && prepayments.filter(a => a.paymentId === p.id).reduce((n,a) => n+a.amountCents,0) < p.amountCents
+    && unallocatedReceiptCents(p,prepayments) > 0
     && availableCharges.some(c => c.personId === p.personId && (!p.chargeId || p.chargeId === c.id)));
   const complete = !unresolvedReceipt;
   let cumulative=0,allocatedRefund=0;

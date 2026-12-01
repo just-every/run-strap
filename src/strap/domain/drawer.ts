@@ -250,7 +250,8 @@ export function tenderDay(s: State, date: string) {
   );
   const places = locations(s),
     all: RecordData[] = [
-      ...list(s, "retailSale").map((r) => ({ ...r, kind: "sale" })),
+      ...list(s, "retailSale").filter((r) => !r.deskCart).map((r) => ({ ...r, kind: "sale" })),
+      ...list(s, "payment").filter((r) => r.cartLines).map((r) => ({ ...r, kind: "sale" })),
       ...list(s, "giftFundingRefund").map((r) => ({
         ...r,
         amountCents: -r.amountCents,
