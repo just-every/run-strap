@@ -5,6 +5,8 @@ const messages: Record<string,string> = {
   step_up_required: 'Confirm a fresh sign-in link in this browser, then try this change again.',
   already_decided: 'This draft has already been approved. Check Approval history for the recorded result.',
   payment_reference_used: 'This payment reference is already recorded. Check Payment history before recording another payment.',
+  payment_exceeds_invoice_balance: 'The amount exceeds the renewal invoice’s remaining balance.',
+  invoice_nothing_owed: 'This renewal invoice has no balance to pay.',
   not_latest_version: 'The studio has published a newer waiver. Read and acknowledge the current version before booking.',
   waiver_acknowledgement_required: 'Read and acknowledge the current waiver on Classes before booking.',
   already_booked: 'You already have a booking or waitlist place for this class. Check your Classes page.',

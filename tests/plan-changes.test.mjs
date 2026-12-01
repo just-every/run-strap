@@ -39,10 +39,13 @@ test('BILL-009: renewal-day collections reconcile invoice receipts and block sta
   assert.equal(issued.charges.filter(c => c.kind === 'recurring-invoice').length,3)
   assert.equal(issued.approvals.some(a => drafts.some(d => d.id === a.draftId)),false)
   assert.equal((await h.state(member.cookie)).notices.filter(n => n.subject === 'Renewal invoice issued').length,2)
-  const totals = (state,unpaidCents,partPaidCents,paidCents) => assert.deepEqual(state.recurring.collectionDays,[
-    {day,invoiceCount:3,invoicedCents:24000,unpaidCents,partPaidCents,paidCents,voidedCents:0}
+  const totals = (state, cents, counts) => assert.deepEqual(state.recurring.collectionDays,[
+    {day,invoiceCount:3,invoicedCents:24000,unpaidCents:cents[0],partPaidCents:cents[1],paidCents:cents[2],voidedCents:0,
+      counts:{unpaid:counts[0],'part-paid':counts[1],paid:counts[2],void:0}}
   ])
-  totals(issued,24000,0,0)
+  totals(issued,[24000,0,0],[3,0,0])
+  await h.cmd('payment.record',{personId:member.id,amountCents:1500,reference:'general-balance-receipt'})
+  totals(await h.state(),[24000,0,0],[3,0,0])
 
   const receiptInput = {personId:member.id,recurringInvoiceId:first.id,amountCents:3000,reference:'renewal-partial'}
   const refusal = async (name,input,cookie,status,error) => {
@@ -57,7 +60,7 @@ test('BILL-009: renewal-day collections reconcile invoice receipts and block sta
   const partial = await h.cmd('payment.record',receiptInput)
   await refusal('payment.record',receiptInput,h.owner,409,'payment_reference_used')
   const updated = await h.state()
-  totals(updated,14000,7000,3000)
+  totals(updated,[14000,7000,3000],[2,1,0])
   const partPaid = updated.recurring.invoices.find(i => i.id === first.id)
   assert.deepEqual([partPaid.collectionStatus,partPaid.paidCents,partPaid.outstandingCents],['part-paid',3000,7000])
   assert.deepEqual(partPaid.receipts,[{id:partial.id,reference:partial.reference,amountCents:3000,createdAt:partial.createdAt}])
@@ -67,6 +70,7 @@ test('BILL-009: renewal-day collections reconcile invoice receipts and block sta
   assert.equal((await h.send('/api/strap/command',{name:'reminder.approve',input:{id:approvable.id}},member.cookie)).status,403)
   const approved = await h.cmd('reminder.approve',{id:approvable.id})
   assert.match(approved.text,/\$80\.00/)
+  await refusal('reminder.approve',{id:approvable.id},h.owner,409,'already_decided')
   assert.match((await h.send('/api/strap/reminders/'+approvable.id+'.txt',undefined,h.owner)).text,/Your renewal invoice due/)
   assert.equal((await h.send('/api/strap/reminders/'+approvable.id+'.txt',undefined,member.cookie)).status,403)
 
@@ -84,7 +88,7 @@ test('BILL-009: renewal-day collections reconcile invoice receipts and block sta
   await refusal('reminder.approve',{id:stale.id},h.owner,409,'balances_changed')
   await refusal('payment.record',{...receiptInput,reference:'renewal-overpaid'},h.owner,409,'invoice_nothing_owed')
   const settled = await h.state()
-  totals(settled,14000,0,10000)
+  totals(settled,[14000,0,10000],[2,0,1])
   assert.deepEqual(settled.drafts.filter(d=>d.recurringInvoiceId).map(d=>d.id),drafts.map(d=>d.id))
   assert.equal(settled.drafts.find(d=>d.id===stale.id).stale,true)
   const memberView = await h.state(member.cookie), otherView = await h.state(other.cookie)

@@ -29,8 +29,9 @@ function renewalCollections(s: any, data: any, staff: boolean) {
     <p>Grouped by the due date on each agreement’s clock. Review reminder drafts in <a href="#drafts">Prepared packs and reminders</a>.</p>
     ${data.collectionDays.map((day: any, index: number) => `<details data-renewal-day="${h(day.day)}"${index === 0 ? ' open' : ''}>
       <summary>${datePlain(day.day)} · ${h(day.invoiceCount)} ${day.invoiceCount === 1 ? 'invoice' : 'invoices'} · ${money(day.invoicedCents)} invoiced</summary>
-      <dl class="facts"><dt>Invoiced</dt><dd>${money(day.invoicedCents)}</dd><dt>Unpaid balance</dt><dd>${money(day.unpaidCents)}</dd>
-      <dt>Part-paid balance</dt><dd>${money(day.partPaidCents)}</dd><dt>Paid (recorded)</dt><dd>${money(day.paidCents)}</dd>
+      <dl class="facts"><dt>Invoiced</dt><dd>${money(day.invoicedCents)}</dd><dt>Unpaid balance</dt><dd>${money(day.unpaidCents)} · ${h(day.counts.unpaid)} unpaid</dd>
+      <dt>Part-paid balance</dt><dd>${money(day.partPaidCents)} · ${h(day.counts['part-paid'])} part-paid</dd>
+      <dt>Payments recorded</dt><dd>${money(day.paidCents)} · ${h(day.counts.paid)} paid in full</dd>
       ${day.voidedCents ? `<dt>Voided</dt><dd>${money(day.voidedCents)}</dd>` : ''}</dl>
       ${data.invoices.filter((i: any) => i.renewalDay === day.day).map((i: any) => invoiceRecord(s,i,staff)).join('')}</details>`).join('')}</section>`
 }

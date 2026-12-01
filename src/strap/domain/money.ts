@@ -125,7 +125,8 @@ export function renewalSettlement(state: State, invoice: RecordData, allocations
   const paidCents = receipts.reduce((sum,r) => sum+r.amountCents,0);
   const voidedCents: number = invoice.voidedUnpaidCents ?? 0;
   const outstandingCents = Math.max(0,invoice.amountCents-paidCents-voidedCents);
-  const collectionStatus = invoice.status === 'void' ? 'void' : outstandingCents === 0 ? 'paid' : paidCents > 0 ? 'part-paid' : 'unpaid';
+  const collectionStatus: 'void' | 'paid' | 'part-paid' | 'unpaid' =
+    invoice.status === 'void' ? 'void' : outstandingCents === 0 ? 'paid' : paidCents > 0 ? 'part-paid' : 'unpaid';
   return {receipts,paidCents,voidedCents,outstandingCents,collectionStatus};
 }
 

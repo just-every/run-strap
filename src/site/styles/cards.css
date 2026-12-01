@@ -91,7 +91,7 @@
 .pay-sub { margin-top: 2px; color: var(--rer-muted); font-size: 16px; }
 .stack { display: grid; grid-template-columns: 196fr 12fr 4fr; height: 18px; margin: 20px 0 10px; border-radius: 6px; overflow: hidden; }
 .stack .paid, .tally .paid::before { background: #1B7A5A; }
-.stack .ach, .tally .ach::before { background: #8DCBC0; }
+.stack .part-paid, .tally .part-paid::before { background: #8DCBC0; }
 .stack .declined, .tally .declined::before { background: var(--strap-red); }
 .tally li { display: flex; align-items: center; gap: 14px; min-height: 40px; border-bottom: 1px solid var(--strap-hairline); font-size: 16px; }
 .tally li::before { content: ''; width: 14px; height: 14px; border-radius: 50%; flex: none; }

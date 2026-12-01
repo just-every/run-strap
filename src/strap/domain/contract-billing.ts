@@ -189,11 +189,16 @@ export function recurringSnapshot(state: State, who: Actor, connection?: Billing
     const timeZone = state.records.get(invoice.recurringTermsId)?.data.timeZone ?? zone(state);
     return {...invoice,amountCents:invoice.amountCents as number,...renewalSettlement(state,invoice,allocations),timeZone,renewalDay:localDate(invoice.dueAt,timeZone)};
   });
-  const days = new Map<string,{day:string;invoiceCount:number;invoicedCents:number;unpaidCents:number;partPaidCents:number;paidCents:number;voidedCents:number}>();
+  const days = new Map<string,{
+    day:string;invoiceCount:number;invoicedCents:number;unpaidCents:number;partPaidCents:number;paidCents:number;voidedCents:number;
+    counts:Record<ReturnType<typeof renewalSettlement>['collectionStatus'],number>;
+  }>();
   if (who.role === 'owner') for (const invoice of invoices) {
     const day = invoice.renewalDay;
-    const totals = days.get(day) ?? {day,invoiceCount:0,invoicedCents:0,unpaidCents:0,partPaidCents:0,paidCents:0,voidedCents:0};
+    const totals = days.get(day) ?? {day,invoiceCount:0,invoicedCents:0,unpaidCents:0,partPaidCents:0,paidCents:0,voidedCents:0,
+      counts:{unpaid:0,'part-paid':0,paid:0,void:0}};
     totals.invoiceCount++;
+    totals.counts[invoice.collectionStatus]++;
     totals.invoicedCents += invoice.amountCents;
     totals.paidCents += invoice.paidCents;
     totals.voidedCents += invoice.voidedCents;
