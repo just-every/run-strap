@@ -18,6 +18,7 @@ import { billingCommand, billingCommandCatalogue, billingState, agreementEvidenc
 import { timeSnapshot, approvedHours } from './domain/time-clock'
 import { giftSnapshot } from './domain/gift-cards'
 import { inventorySnapshot } from './domain/inventory'
+import { deskCartOptions } from './domain/desk'
 import { drawerSnapshot, tenderDay } from './domain/drawer'
 import { intakeTabletResponse } from './intake-tablet'
 import { evidenceCopyPath, evidenceCopyResponse, evidenceCopyMailStatus, reviewEvidenceCopyMail } from './evidence-copy'
@@ -104,6 +105,10 @@ async function revenueState(env: Bindings, who: Actor) {
 
 async function appState(env: Bindings, who: Actor, target: string) {
   const url = new URL(target,env.AUTH_ORIGIN)
+  if (url.pathname === '/app/retail') {
+    const current = await state(env,who), loaded = await load(env.DB,who);
+    return {...current,deskCartClasses:current.retail?.skus ? deskCartOptions(loaded.state,loaded.who) : []};
+  }
   if(url.pathname==='/app/payouts')return {...await state(env,who),payoutReconciliation:await payoutReport(env,who)}
   if (url.pathname === '/app/revenue') {
     const current = await revenueState(env,who)
@@ -166,7 +171,7 @@ async function execute(request: Request, env: Bindings, who: Actor, name: string
 
 async function guard(env: Bindings, who: Actor, path: string, name = '', input: Record<string, unknown> = {}) {
   if ((who.role === 'front-desk' || who.staffAccess && who.role === 'manager') && !['/app/widget','/app/revenue','/app/reports','/api/strap/reports/revenue','/api/strap/reports/revenue.csv','/api/strap/reports/revenue.xlsx','/api/strap/reports/attendance','/api/strap/reports/attendance.csv','/api/strap/reports/attendance.xlsx','/app/courses','/app/retail','/api/strap/retail','/app/referrals','/app','/app/intake','/app/people','/app/profile','/app/security','/api/strap/state','/api/strap/member-history','/api/strap/profile-save','/api/strap/preferences.json','/api/strap/mfa','/app/action','/api/strap/command'].includes(path)) fail('member_record_right_required',403);
-  if (who.role === 'front-desk' && name && !delegatedCommandRight(name) && !delegatedBillingRight(name) && !['waiver.launch','waiver.tablet.launch','attendance.availability.launch','attendance.plan.prepare','attendance.plan.accept.staff','appointment.client.accept','appointment.client.move.prepare','appointment.client.cancel.prepare','appointment.client.change.confirm','appointment.reservation.prepare','appointment.reservation.confirm','appointment.move.prepare','appointment.cancel.prepare','appointment.change.confirm','appointment.restore.prepare','lead.referral.record','intake.tablet.launch','intake.submit.staff','member.record.create','member.record.invite','profile.save.staff','preferences.save.staff','member.message.send.staff','session.signout'].includes(name) && !name.startsWith('mfa.') && !['retail.sell','retail.return','retail.gift.issue','retail.gift.adjust','retail.gift.refund'].includes(name)) fail('member_record_right_required',403);
+  if (who.role === 'front-desk' && name && !delegatedCommandRight(name) && !delegatedBillingRight(name) && !['waiver.launch','waiver.tablet.launch','attendance.availability.launch','attendance.plan.prepare','attendance.plan.accept.staff','appointment.client.accept','appointment.client.move.prepare','appointment.client.cancel.prepare','appointment.client.change.confirm','appointment.reservation.prepare','appointment.reservation.confirm','appointment.move.prepare','appointment.cancel.prepare','appointment.change.confirm','appointment.restore.prepare','lead.referral.record','intake.tablet.launch','intake.submit.staff','member.record.create','member.record.invite','profile.save.staff','preferences.save.staff','member.message.send.staff','session.signout'].includes(name) && !name.startsWith('mfa.') && !['retail.sell','retail.return','retail.gift.issue','retail.gift.adjust','retail.gift.refund','retail.cart.preview','retail.cart.checkout'].includes(name)) fail('member_record_right_required',403);
   if (who.role === 'finance' && !(who.staffAccess && delegatedBillingRight(name) === 'collection' && ['/api/strap/command','/app/action'].includes(path)) && !financeRoute(path) && !name.startsWith('mfa.') && name !== 'session.signout') fail('finance_reports_only', 403)
   if (who.role === 'manager' && !who.staffAccess && !managerRoute(path) && !['/app/time-clock','/api/strap/time-clock'].includes(path) && name !== 'clock.approve' && !name.startsWith('mfa.') && name !== 'session.signout') fail('manager_reports_only', 403)
   if (who.staffAccess && /^\/api\/strap\/reports\/.*\.(csv|xlsx)$/.test(path)) {const current=await load(env.DB,who);if(!hasStaffRight(current.state,current.who,'exports'))fail('staff_right_required',403);}
@@ -416,6 +421,8 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         await guard(env, who, path, name, input)
         const selectedBooking=(name==='booking.book'||name==='booking.desk') && typeof input.selection==='string';
         const result = await execute(request, env, who, name, input)
+        if (name === 'retail.cart.preview') return renderApp(await appState(env,who,'/app/retail'),'/app/retail',{result});
+        if (name === 'retail.cart.checkout') return new Response(null,{status:303,headers:{...headers,location:'/app/retail?receipt='+encodeURIComponent((result as {id:string}).id)+'#desk-cart-receipt'}});
         if(selectedBooking && (result as any)?.status==='booked')return new Response(null,{status:303,headers:{...headers,location:'/app'}});
         if (['profile.save','profile.save.staff'].includes(name) && request.headers.get('accept') === 'application/json') return json(result);
         if (name === 'booking.book' && (result as any).status === 'waitlisted') {

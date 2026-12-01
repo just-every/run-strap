@@ -161,6 +161,52 @@ export function transferStock(tx: Transaction, input: Record<string, unknown>) {
     return { id: sourceId, movements: [out, into] };
   });
 }
+
+export function cartStockLines(s: State, locationId: string, items: unknown) {
+  insist(Array.isArray(items) && items.length > 0 && items.length <= 50, "choose_cart_merchandise");
+  const variants = new Set<string>();
+  return items.map((item) => {
+    insist(item && typeof item === "object" && Object.keys(item).every(key => key === "skuId" || key === "quantity"), "invalid_cart_item");
+    const sku = record(s, item.skuId, "sku");
+    insist(!variants.has(sku.id), "duplicate_cart_variant");
+    variants.add(sku.id);
+    const quantity = integer(item.quantity, "quantity", 1, 10000);
+    insist(onHand(s, sku.id, locationId) >= quantity, "insufficient_stock", 409);
+    return {
+      skuId: sku.id, sku: sku.sku, name: sku.name, variant: sku.variant,
+      quantity, unitCents: sku.priceCents as number,
+      amountCents: integer(sku.priceCents * quantity, "sale_total", 1, 100_000_000),
+    };
+  });
+}
+
+function writeRetailSale(tx: Transaction, sale: RecordData, payerId = sale.personId) {
+  tx.put("retailSale", sale);
+  tx.put("charge", {
+    id: sale.chargeId, personId: payerId, locationId: sale.locationId,
+    ...(payerId === sale.personId ? {} : { forPersonId: sale.personId }),
+    retailSaleId: sale.id, amountCents: sale.amountCents,
+    reason: "retail_sale", createdAt: sale.createdAt,
+  });
+}
+
+export function recordCartMerchandise(
+  tx: Transaction, lines: ReturnType<typeof cartStockLines>, payment: RecordData,
+) {
+  return lines.map((line) => {
+    const sale = {
+      ...line, id: id(), chargeId: id(), paymentId: payment.id, deskCart: true,
+      grossCents: line.amountCents, discountCents: 0, promotionIds: [],
+      personId: payment.forPersonId ?? payment.personId, locationId: payment.locationId,
+      tender: payment.tender, reference: payment.reference, sessionId: payment.sessionId,
+      giftCardId: null, createdAt: payment.createdAt, actorId: tx.who.id,
+    };
+    movement(tx, sale.skuId, sale.locationId, -sale.quantity, "sale", sale.id, sale.reference);
+    writeRetailSale(tx, sale, payment.personId);
+    return { ...line, retailSaleId: sale.id, chargeId: sale.chargeId };
+  });
+}
+
 export function sellRetail(tx: Transaction, input: Record<string, unknown>) {
   return retailRequest(tx, "sale", input, () => {
     const sku = input.skuId
@@ -240,16 +286,7 @@ export function sellRetail(tx: Transaction, input: Record<string, unknown>) {
       giftCardId,
       sessionId: drawer?.sessionId ?? null,
     };
-    tx.put("retailSale", result);
-    tx.put("charge", {
-      id: saved.chargeId,
-      personId: member.id,
-      locationId,
-      retailSaleId: saved.id,
-      amountCents,
-      reason: "retail_sale",
-      createdAt: saved.createdAt,
-    });
+    writeRetailSale(tx, result);
     tx.put("payment", {
       id: saved.paymentId,
       personId: member.id,
@@ -329,10 +366,15 @@ export function returnRetail(tx: Transaction, input: Record<string, unknown>) {
       giftCardId: sale.giftCardId ?? null,
       sessionId: drawer?.sessionId ?? null,
     };
+    const payer = sale.deskCart ? record(tx.state, sale.chargeId, "charge") : sale;
+    const subject = {
+      personId: payer.personId,
+      ...(payer.forPersonId ? { forPersonId: payer.forPersonId } : {}),
+    };
     tx.put("retailReturn", result);
     tx.put("charge", {
       id: saved.chargeId,
-      personId: sale.personId,
+      ...subject,
       locationId: sale.locationId,
       retailReturnId: saved.id,
       reversesChargeId: sale.chargeId,
@@ -342,7 +384,7 @@ export function returnRetail(tx: Transaction, input: Record<string, unknown>) {
     });
     tx.put("payment", {
       id: saved.paymentId,
-      personId: sale.personId,
+      ...subject,
       locationId: sale.locationId,
       retailReturnId: saved.id,
       chargeId: saved.chargeId,
@@ -365,6 +407,8 @@ export function inventorySnapshot(s: State) {
     receipts: ordered(s, "stockReceipt"),
     movements: ordered(s, "stockMovement"),
     sales: ordered(s, "retailSale"),
+    cartReceipts: ordered(s, "payment").filter((p) => p.cartLines)
+      .map(({ forPersonId, ...p }): RecordData => ({ ...p, personId: forPersonId ?? p.personId })),
     returns: ordered(s, "retailReturn"),
     actions: ordered(s, "retailAction"),
     stock: skus.flatMap((sku) =>

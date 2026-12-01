@@ -85,3 +85,103 @@ test('SCHED-010: the front desk books a phoned-in member on a chosen pack, sells
     if (process.env.STRAP_PROOF_DIR) await (await import('./desk-browser.mjs')).deskBrowser(h, flow)
   })
 })
+
+test('SALE-002: a mixed desk cart records one booking, payment receipt and stock decrement per line, and a full class changes nothing', async () => {
+  await run(async h => {
+    await h.confirmSetup(h.owner)
+    await h.cmd('studio.save',{location:'Nashville',timeZone:'America/Chicago'})
+    const coach = await h.person('Coach','instructor'), buyer = await h.person('Buyer'), other = await h.person('Other')
+    const outsider = await h.person('Outsider'), desk = await h.person('Cashier')
+    const annex = await h.cmd('location.save',{name:'Annex',timeZone:'America/Chicago'})
+    const publish = async (title, offset, locationId = 'studio') => {
+      const start = at(offset)
+      const end = new Date(Date.parse(start) + 45 * minute).toISOString()
+      const draft = await h.cmd('classes.prepare',{week:monday(start),classes:[{title,start,end,capacity:1,room:title,locationId,instructorId:coach.id}]})
+      return (await h.cmd('classes.publish',{id:draft.id})).classes[0]
+    }
+    const flow = await publish('Mat Flow',26 * hour), stretch = await publish('Stretch',28 * hour,annex.id)
+    const price = await h.cmd('catalog.publish',{code:'one-visit',revision:0,name:'One visit',credits:1,validDays:1,
+      amountCents:2800,locationId:'studio',eligibleLocations:['studio'],eligibleServices:['Mat Flow']})
+    const supplier = await h.cmd('retail.supplier.add',{name:'Studio gear',reference:'synthetic-strap-cart-supplier',requestId:'cart-supplier'})
+    const socks = await h.cmd('retail.sku.add',{supplierId:supplier.id,sku:'SOCKS',barcode:'synthetic-strap-cart-1',name:'Grip socks',variant:'Sea glass',priceCents:1800,lowStock:1,requestId:'cart-socks'})
+    const mat = await h.cmd('retail.sku.add',{supplierId:supplier.id,sku:'MAT',barcode:'synthetic-strap-cart-2',name:'Studio mat',variant:'Plum',priceCents:3000,lowStock:1,requestId:'cart-mat'})
+    for (const [sku,locationId,quantity] of [[socks,'studio',5],[mat,'studio',2],[mat,annex.id,3]]) {
+      const key = `${sku.sku}-${locationId}`
+      await h.cmd('retail.receive',{skuId:sku.id,locationId,quantity,reference:'synthetic-strap-cart-'+key,requestId:'cart-receive-'+key})
+    }
+    const drawer = await h.cmd('drawer.open',{locationId:'studio',register:'Lobby',floatCents:10000,requestId:'cart-drawer'})
+    const grant = (...rights) => h.cmd('staff.access.grant',{personId:desk.id,role:'front-desk',enabled:true,
+      rights:Object.fromEntries(rights.map(right=>[right,{enabled:true,scopes:[{memberIds:[buyer.id,other.id],locationIds:['studio'],doors:['all']}]}]))})
+    await grant('sale','booking')
+    await h.enroll(desk.cookie)
+    const path = `/app/retail?cartClass=${flow.id}#desk-cart`
+    const retail = async (cookie = h.owner) => (await h.send('/api/strap/retail',undefined,cookie)).value
+    assert.match((await h.send(roster(flow),undefined,h.owner)).text,/Start a drop-in and merchandise cart/)
+    const entry = await h.send(path,undefined,desk.cookie)
+    assert.equal(entry.status,200)
+    assert.match(entry.text,/Front-desk cart[\s\S]*One visit · \$28\.00[\s\S]*Review cart/)
+    const cartMarkup = entry.text.split('id="desk-cart"')[1].split('</section>')[0]
+    assert.doesNotMatch(cartMarkup,/Outsider|Stretch|Manual drop-in price/)
+    const requestId = cartMarkup.match(/name="requestId" value="([^"]+)"/)[1]
+    const fields = {requestId,classId:flow.id,personId:buyer.id,catalogVersionId:price.id,[`qty_${socks.id}`]:2,
+      [`qty_${mat.id}`]:1,tender:'cash',sessionId:drawer.id,reference:'synthetic-strap-cart-cash'}
+    const before = (await h.state()).version
+    const preview = await form(h,'retail.cart.preview',path,fields,desk.cookie)
+    assert.equal(preview.status,200)
+    assert.match(await preview.text(),/Review front-desk cart[\s\S]*Drop-in · Mat Flow[\s\S]*Grip socks[\s\S]*Studio mat[\s\S]*\$94\.00[\s\S]*Record sale and issue receipt/)
+    assert.equal((await h.state()).version,before,'review writes nothing')
+    if (process.env.STRAP_RESERVATIONS_PROOF_DIR) await (await import('./desk-browser.mjs')).deskCartBrowser(h,desk.cookie,flow,buyer,socks,mat,drawer)
+    const checkout = 'retail.cart.checkout', cash = {...fields,expectedCents:9400}
+    const paid = await form(h,checkout,path,cash,desk.cookie)
+    assert.equal(paid.status,303)
+    const receiptPath = paid.headers.get('location')
+    assert.match(receiptPath,/\/app\/retail\?receipt=[\w-]+#desk-cart-receipt/)
+    const retry = await form(h,checkout,path,cash,desk.cookie)
+    assert.equal(retry.status,303)
+    assert.equal(retry.headers.get('location'),receiptPath)
+    const receipt = await h.send(receiptPath,undefined,desk.cookie)
+    assert.match(receipt.text,/Front-desk receipt[\s\S]*Drop-in · Mat Flow[\s\S]*Grip socks[\s\S]*Studio mat[\s\S]*\$94\.00[\s\S]*Cash received/)
+    assert.match((await h.send('/app/packs',undefined,buyer.cookie)).text,/data-desk-cart-receipt/)
+    assert.doesNotMatch((await h.send('/app/packs',undefined,outsider.cookie)).text,/data-desk-cart-receipt/)
+    const saved = await h.state(), inventory = await retail()
+    const [cashReceipt] = inventory.cartReceipts
+    assert.equal(inventory.cartReceipts.length,1)
+    assert.equal(saved.bookings.filter(b=>b.classId===flow.id).length,1)
+    assert.equal(saved.payments.filter(p=>p.reference===fields.reference).length,1)
+    assert.equal(saved.staffActions.filter(a=>a.command===checkout && a.after.id===cashReceipt.id).length,1)
+    assert.equal(saved.balances.find(b=>b.personId===buyer.id).balanceCents,0)
+    assert.deepEqual(inventory.movements.filter(m=>m.kind==='sale').map(m=>[m.skuId,m.quantity]).sort(),[[mat.id,-1],[socks.id,-2]].sort())
+    assert.equal(inventory.sessions.find(d=>d.id===drawer.id).expectedCents,19400)
+    assert.deepEqual(inventory.sessions.find(d=>d.id===drawer.id).entries.map(d=>d.sourceId),[cashReceipt.id])
+    const day = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date(cashReceipt.createdAt))
+    const tenderDay = await h.send('/api/strap/retail/day?date='+day,undefined,h.owner)
+    assert.equal(tenderDay.value.totals.find(t=>t.tender==='cash').amountCents,9400)
+
+    const external = {classId:stretch.id,personId:other.id,dropInCents:2500,items:[{skuId:mat.id,quantity:1}],
+      expectedCents:5500,tender:'external',reference:'synthetic-strap-cart-external',requestId:'cart-external'}
+    await refused(h,checkout,external,desk.cookie,403,'staff_scope_required')
+    const deniedPrice = {...external,classId:flow.id}
+    await refused(h,checkout,deniedPrice,desk.cookie,403,'staff_right_required')
+    const full = {...deniedPrice,catalogVersionId:price.id,expectedCents:5800}
+    delete full.dropInCents
+    await refused(h,checkout,full,desk.cookie,409,'class_full')
+    assert.deepEqual(await retail(),inventory,'full class leaves every receipt, drawer and stock row unchanged')
+    await refused(h,checkout,external,buyer.cookie,403,'owner_required')
+    await refused(h,checkout,external,coach.cookie,403,'retail_right_required')
+    const concurrent = await Promise.all([h.send('/api/strap/command',{name:checkout,input:external},h.owner),h.send('/api/strap/command',{name:checkout,input:external},h.owner)])
+    assert.ok(concurrent.some(r=>r.status===200))
+    assert.ok(concurrent.every(r=>r.status===200 || r.status===409))
+    const externalReceipt = await h.cmd(checkout,external)
+    assert.equal(externalReceipt.tender,'external')
+    assert.deepEqual(await h.cmd(checkout,external),externalReceipt)
+    await refused(h,checkout,{...external,expectedCents:5501},h.owner,409,'staff_request_changed')
+    assert.deepEqual((await retail()).cartReceipts.map(p=>p.id).sort(),[cashReceipt.id,externalReceipt.id].sort())
+    const hidden = await h.send(`/app/retail?receipt=${externalReceipt.id}`,undefined,desk.cookie)
+    assert.match(hidden.text,/This receipt is unavailable/)
+    assert.doesNotMatch(hidden.text,/synthetic-strap-cart-external/)
+    await grant('sale')
+    const revoked = await form(h,checkout,path,cash,desk.cookie)
+    assert.notEqual(revoked.status,303,'revoked booking access denies checkout replay')
+    assert.equal((await h.state()).bookings.length,2)
+  })
+})

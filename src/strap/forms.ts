@@ -121,6 +121,17 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
     if(name==='drawer.close') {input.denominations=Object.keys(input).filter(k=>k.startsWith('denom_')).map(k=>({cents:Number(k.slice(6)),count:Number(input[k])}));for(const k of Object.keys(input))if(k.startsWith('denom_'))delete input[k];}
     if(input.sessionId==='') delete input.sessionId;
   }
+  if (name === 'retail.cart.preview' || name === 'retail.cart.checkout') {
+    const items = Object.entries(input).filter(([key]) => key.startsWith('qty_'));
+    input.items = items.filter(([,quantity]) => quantity !== '' && Number(quantity) !== 0)
+      .map(([key,quantity]) => ({skuId:key.slice(4),quantity:Number(quantity)}));
+    for (const [key] of items) delete input[key];
+    if (!input.catalogVersionId) delete input.catalogVersionId;
+    if (input.dropInPrice) input.dropInCents = cents(input.dropInPrice,'drop-in price');
+    delete input.dropInPrice;
+    if (name === 'retail.cart.checkout') input.expectedCents = Number(input.expectedCents);
+    return input;
+  }
   if(name === 'intake.form.publish') {
     input.required=input.required === 'true';
     input.questions=Array.from({length:20},(_,i) => ({label:String(input['question'+i] ?? '').trim(),required:input['required'+i] === 'true',sensitive:input['sensitive'+i] === 'true'})).filter(q => q.label);

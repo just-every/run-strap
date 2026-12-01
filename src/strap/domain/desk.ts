@@ -1,6 +1,6 @@
 import { requireClassRight } from './staff-command-access';
 import { debtorOf } from './households';
-import { humanOwner, id, instant, insist, integer, list, now, person, record, text, type RecordData } from './types';
+import { humanOwner, id, instant, insist, integer, list, now, person, record, text, type Actor, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 import { acknowledged, bookingPack, planRefused, seat } from './bookings';
 import { bookingWindow, cancelTerms, classService, insistBookingOpen, priorityOnly } from './booking-policy';
@@ -9,6 +9,12 @@ import { countsCredits } from './entitlements';
 import { chooseSpot, seatCapacity } from './spots';
 import { bookingHistory } from './booking-history';
 import { promote } from './waitlist';
+import { hasStaffRight } from './staff-rights';
+import { locationOf, placed } from './locations';
+import { currentProductVersion } from './product-catalog';
+import { cartStockLines, recordCartMerchandise } from './inventory';
+import { postDrawerTender } from './drawer';
+import { confirmBooking } from './notices';
 
 // SCHED-010 front-desk booking. Until STAFF-001 the human owner operates the
 // desk and alone holds the booking and override rights. A desk booking names
@@ -31,17 +37,22 @@ function usable(tx: Transaction, pack: RecordData, personId: string, entry: Reco
     && (!priorityOnly(tx.state,entry,pack) || pack.priorityBooking === true);
 }
 
-function sell(tx: Transaction, personId: string, entry: RecordData, dropIn: boolean, input: Record<string,unknown>) {
+type CartFunding = {paymentId: string; chargeId: string; publishedPrice: boolean};
+
+function sell(tx: Transaction, personId: string, entry: RecordData, dropIn: boolean, input: Record<string,unknown>, cart?: CartFunding) {
   const credits = dropIn ? 1 : integer(input.credits,'credits',1,10_000);
   const amountCents = integer(input.amountCents,'amountCents',0,100_000_000);
   const expiresAt = dropIn ? entry.end : instant(input.expiresAt,'expiresAt');
   insist(expiresAt > entry.start && expiresAt > now(),'sale_must_cover_this_class');
   tx.future(expiresAt);
   const pack = {id:id(),personId,kind:dropIn ? 'drop-in' : 'pack',eligibleServices:dropIn ? [classService(entry)] : [],priorityBooking:false,creditLedgerVersion:1,creditRevision:0,
-    credits,remaining:0,amountCents,expiresAt,soldAtDesk:true,soldBy:tx.who.id,createdAt:now()};
+    credits,remaining:0,amountCents,expiresAt,soldAtDesk:true,soldBy:tx.who.id,createdAt:now(),
+    ...(cart ? {locationId:locationOf(entry),eligibleLocations:[locationOf(entry)],cartPaymentId:cart.paymentId} : {})};
   tx.put('pack',pack);
   appendPackEvent(tx,pack,{type:'grant',credits});
-  tx.put('charge',{id:id(),personId:debtorOf(tx.state,personId),...(debtorOf(tx.state,personId) === personId ? {} : {forPersonId:personId}),packId:pack.id,amountCents,createdAt:now(),createdBy:tx.who.id});
+  const payerId = debtorOf(tx.state,personId);
+  tx.put('charge',{id:cart?.chargeId ?? id(),personId:payerId,...(payerId === personId ? {} : {forPersonId:personId}),packId:pack.id,amountCents,createdAt:now(),createdBy:tx.who.id,
+    ...(cart ? {locationId:locationOf(entry)} : {})});
   if (input.reference !== undefined && input.reference !== '') {
     const reference = text(input.reference,'reference',160);
     insist(!list(tx.state,'payment').some(p => p.reference === reference),'payment_reference_used',409);
@@ -67,11 +78,18 @@ export function settleUnpaid(tx: Transaction, pack: RecordData) {
 }
 
 export function deskBook(tx: Transaction, input: Record<string,unknown>) {
+  return bookDeskVisit(tx,input);
+}
+
+function bookDeskVisit(tx: Transaction, input: Record<string,unknown>, cart?: CartFunding) {
   if (!['owner','front-desk','manager'].includes(tx.who.role)) humanOwner(tx.who);
   const member = person(tx.state,input.personId), entry = record(tx.state,input.classId,'class');
   requireClassRight(tx,'booking',member.id,entry);
   if (input.override) requireClassRight(tx,'override',member.id,entry);
-  if (['drop-in','sell-pack'].includes(String(input.pay))) { requireClassRight(tx,'sale',member.id,entry); requireClassRight(tx,'price',member.id,entry); }
+  if (['drop-in','sell-pack'].includes(String(input.pay))) {
+    requireClassRight(tx,'sale',member.id,entry);
+    if (!cart?.publishedPrice) requireClassRight(tx,'price',member.id,entry);
+  }
   insist(!entry.privatePersonId,'private_appointment_desk_review_required',403);
   insist(member.role === 'member','member_required');
   insist(entry.status !== 'cancelled','class_cancelled',409);
@@ -85,7 +103,7 @@ export function deskBook(tx: Transaction, input: Record<string,unknown>) {
   insist(acknowledged(tx.state,member.id,entry),'waiver_acknowledgement_required',409);
   insist(!list(tx.state,'booking').some(b => b.personId === member.id && b.classId === entry.id && b.status !== 'cancelled'),'already_booked',409);
   const bypassed: string[] = [];
-  const sold = pay === 'drop-in' || pay === 'sell-pack' ? sell(tx,member.id,entry,pay === 'drop-in',input) : null;
+  const sold = pay === 'drop-in' || pay === 'sell-pack' ? sell(tx,member.id,entry,pay === 'drop-in',input,cart) : null;
   const chosen = pay === 'pack' ? record(tx.state,input.packId,'pack') : null;
   // The booking window, as members meet it (the paying plan's rule first), unless the owner overrides it.
   const planned = sold ?? chosen ?? (pay === 'auto' ? bookingPack(tx.state,member.id,entry) : null);
@@ -116,4 +134,67 @@ export function deskBook(tx: Transaction, input: Record<string,unknown>) {
   if (pack) return seat(tx,booking,entry,pack,spot);
   const visit = {...booking,status:'booked',unpaid:true,packId:null,bookedAt:now(),...(spot ? {spot} : {})};
   tx.put('booking',visit); return visit;
+}
+
+export function authorizeDeskCart(tx: Transaction, input: Record<string,unknown>) {
+  insist(['owner','front-desk','manager'].includes(tx.who.role),'retail_right_required',403);
+  insist(Object.keys(input).every(key => ['requestId','personId','classId','catalogVersionId','dropInCents','items','tender','reference','sessionId','expectedCents'].includes(key)), 'invalid_cart_input');
+  const member = person(tx.state,input.personId), entry = record(tx.state,input.classId,'class');
+  insist(!entry.privatePersonId,'private_appointment_desk_review_required',403);
+  requireClassRight(tx,'sale',member.id,entry);
+  requireClassRight(tx,'booking',member.id,entry);
+  if (input.catalogVersionId === undefined) requireClassRight(tx,'price',member.id,entry);
+  return {member,entry};
+}
+
+function cartPriceFits(version: RecordData, entry: RecordData) {
+  return version.kind === 'finite-pack' && version.credits === 1 && version.amountCents > 0 && packServiceEligible(version,entry);
+}
+
+export function deskCartOptions(s: State, who: Actor) {
+  const members = s.people.filter(p => p.active && !p.erasedAt && p.role === 'member');
+  const prices = list(s,'productCatalog').filter(p => p.active).map(p => record(s,p.versionId,'productCatalogVersion'));
+  return list(s,'class').filter(c => !c.privatePersonId && c.status === 'published' && c.start > now())
+    .sort((a,b) => a.start.localeCompare(b.start))
+    .flatMap(entry => {
+      const locationId = locationOf(entry);
+      const allowed = members.filter(p => hasStaffRight(s,who,'sale',p.id,locationId,'class') && hasStaffRight(s,who,'booking',p.id,locationId,'class'));
+      if (!allowed.length) return [];
+      return [{id:entry.id,title:entry.title,start:entry.start,...placed(s,entry),
+        members:allowed.map(p => ({id:p.id,name:p.name,canPrice:hasStaffRight(s,who,'price',p.id,locationId,'class')})),
+        prices:prices.filter(v => cartPriceFits(v,entry)).map(v => ({id:v.id,name:v.name,amountCents:v.amountCents}))}];
+    });
+}
+
+export function runDeskCart(tx: Transaction, input: Record<string,unknown>, preview: boolean) {
+  const {member,entry} = authorizeDeskCart(tx,input), locationId = locationOf(entry);
+  const requestId = text(input.requestId,'request_id',100);
+  const version = input.catalogVersionId === undefined ? null : currentProductVersion(tx.state,input.catalogVersionId);
+  insist(!version || input.dropInCents === undefined && cartPriceFits(version,entry),'cart_drop_in_price_ineligible',409);
+  const unitCents = integer(version?.amountCents ?? input.dropInCents,'drop_in_price',1,100_000_000);
+  const tender = text(input.tender,'tender',20), reference = text(input.reference,'tender_reference',160);
+  insist(['cash','external'].includes(tender),'external_or_cash_only');
+  insist(!list(tx.state,'payment').some(p => p.reference === reference),'payment_reference_used',409);
+  const stock = cartStockLines(tx.state,locationId,input.items);
+  const dropIn = {name:entry.title, classId:entry.id, quantity:1, unitCents, amountCents:unitCents,
+    ...(version ? {catalogVersionId:version.id} : {})};
+  const amountCents = integer(unitCents + stock.reduce((n,line) => n + line.amountCents,0),'sale_total',1,100_000_000);
+  if (!preview) insist(input.expectedCents === amountCents,'sale_price_changed',409);
+  const paymentId = id(), chargeId = id(), createdAt = now();
+  const booking = bookDeskVisit(tx,{personId:member.id,classId:entry.id,pay:'drop-in',amountCents:unitCents},{paymentId,chargeId,publishedPrice:!!version});
+  insist(booking.status === 'booked' && 'packId' in booking && booking.packId,'class_full',409);
+  const drawer = postDrawerTender(tx,input.sessionId,locationId,tender,amountCents,paymentId,'sale');
+  const sessionId = drawer?.sessionId ?? null;
+  if (preview) return {id:requestId,personId:member.id,classId:entry.id,locationId,tender,reference,sessionId,amountCents,
+    status:'desk_cart_review',cartLines:[dropIn,...stock]};
+
+  const personId = debtorOf(tx.state,member.id);
+  const payment = {id:paymentId,personId,...(personId === member.id ? {} : {forPersonId:member.id}),
+    locationId,tender,reference,amountCents,createdAt,sessionId,recordedBy:tx.who.id};
+  const merchandise = recordCartMerchandise(tx,stock,payment);
+  const cartLines = [{...dropIn,bookingId:booking.id,packId:booking.packId,chargeId},...merchandise];
+  tx.put('payment',{...payment,cartLines});
+  confirmBooking(tx,booking);
+  const {forPersonId,...receipt} = payment;
+  return {...receipt,personId:forPersonId ?? personId,cartLines};
 }

@@ -4,7 +4,7 @@
 // and delivering a receipt by email or itemizing tax is BILL-009.
 import { packExpiration } from './pack-history';
 import { catalogTerms } from './product-catalog';
-import { money } from './format'
+import { money, whenLabel } from './format'
 import { packName } from './facts'
 import { addressText } from './locations'
 import { phoneText } from './profile'
@@ -35,6 +35,24 @@ export function receipt(s: any, pack: any, staff: boolean) {
 }
 
 export function receiptsPanel(s: any, packs: any[], staff: boolean) {
-  const list = [...packs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10)
-  return panel('Purchase receipts', list.length ? list.map(pack => receipt(s, pack, staff)).join('') : emptyLine('Receipts appear here when a plan is sold.'), { icon: 'report', id: 'receipts', className: 'history' })
+  const list = [...packs].filter(p => !p.cartPaymentId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 10)
+  const mixed = staff ? [] : rows(s,'payments').filter(p => p.cartLines).slice(-10).reverse()
+  return panel('Purchase receipts', mixed.map(p => deskCartReceipt(s,p)).join('') + list.map(pack => receipt(s, pack, staff)).join('')
+    || emptyLine('Receipts appear here when a plan is sold.'), { icon: 'report', id: 'receipts', className: 'history' })
+}
+
+export function deskCartLines(cart: any) {
+  const lines = cart.cartLines.map((line: any) => {
+    const item = line.classId ? `Drop-in · ${line.name}` : `${line.name} · ${line.variant}`
+    return `<tr>${cell('Item',h(item))}${cell('Qty',h(line.quantity),'right')}${cell('Unit price',money(line.unitCents),'right')}${cell('Amount',money(line.amountCents),'right')}</tr>`
+  }).join('')
+  return table(['Item','>Qty','>Unit price','>Amount'],lines + `<tr>${cell('Item','<strong>Total</strong>')}<td></td><td></td>${cell('Amount',`<strong>${money(cart.amountCents)}</strong>`,'right')}</tr>`)
+}
+
+export function deskCartReceipt(s: any, cart: any) {
+  const place = rows(s,'locations').find(l => l.id === cart.locationId)
+  return `<article class="receipt panel-body" data-desk-cart-receipt="${h(cart.id)}"><h3>${h(s.studio?.legalName ?? place?.name ?? 'Studio')}</h3>`
+    + `<p>${h(person(s,cart.forPersonId ?? cart.personId))} · ${h(whenLabel(s,cart.createdAt,place?.timeZone))}</p>`
+    + deskCartLines(cart)
+    + `<p>${cart.tender === 'cash' ? 'Cash received' : 'External payment received'} · <span style="overflow-wrap:anywhere">${h(cart.reference)}</span></p></article>`
 }
