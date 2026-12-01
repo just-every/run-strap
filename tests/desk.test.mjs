@@ -96,7 +96,8 @@ test('SALE-002: a mixed desk cart records one booking, payment receipt and stock
     const publish = async (title, offset, locationId = 'studio') => {
       const start = at(offset)
       const end = new Date(Date.parse(start) + 45 * minute).toISOString()
-      const draft = await h.cmd('classes.prepare',{week:monday(start),classes:[{title,start,end,capacity:1,room:title,locationId,instructorId:coach.id}]})
+      const day = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date(start))
+      const draft = await h.cmd('classes.prepare',{week:monday(day),classes:[{title,start,end,capacity:1,room:title,locationId,instructorId:coach.id}]})
       return (await h.cmd('classes.publish',{id:draft.id})).classes[0]
     }
     const flow = await publish('Mat Flow',26 * hour), stretch = await publish('Stretch',28 * hour,annex.id)
@@ -162,6 +163,9 @@ test('SALE-002: a mixed desk cart records one booking, payment receipt and stock
     await refused(h,checkout,external,desk.cookie,403,'staff_scope_required')
     const deniedPrice = {...external,classId:flow.id}
     await refused(h,checkout,deniedPrice,desk.cookie,403,'staff_right_required')
+    await refused(h,checkout,{...external,expectedCents:5501},h.owner,409,'sale_price_changed')
+    await refused(h,checkout,{...external,items:[{skuId:mat.id,quantity:4}],expectedCents:14500},h.owner,409,'insufficient_stock')
+    await refused(h,checkout,{...external,tender:'cash',sessionId:drawer.id},h.owner,409,'drawer_location_mismatch')
     const full = {...deniedPrice,catalogVersionId:price.id,expectedCents:5800}
     delete full.dropInCents
     await refused(h,checkout,full,desk.cookie,409,'class_full')
