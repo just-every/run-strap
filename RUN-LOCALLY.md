@@ -55,6 +55,27 @@ rer setup --owner-email you@example.com
 rer dev
 ```
 
+## Local launch recovery
+
+On a cloud machine the launcher can reach the npm registry while its automatic
+pnpm or Node download fails. If npm is available, install the exact versions from
+`package.json` into user-owned directories and retry in the same shell:
+
+```sh
+npm install --prefix "$HOME/.rer/manual-toolchain/node-22.20.0" --no-save node@22.20.0
+npm install --prefix "$HOME/.rer/manual-toolchain/pnpm-10.12.4" --no-save pnpm@10.12.4
+export PATH="$HOME/.rer/manual-toolchain/node-22.20.0/node_modules/.bin:$HOME/.rer/manual-toolchain/pnpm-10.12.4/node_modules/.bin:$HOME/.local/bin:$PATH"
+node --version
+pnpm --version
+rer dev
+```
+
+Run project tests and checks from the same shell. If launch exits before
+`RER_READY`, inspect the newest `.seed/installer/commands-*/install.log` locally
+for the last successful step. Keep installer logs and private owner links out of
+issue reports and commits. A busy Mac can time out during process inspection.
+Retry the same command to resume.
+
 Commands that run project work select the exact Node version declared by the
 project. They use an exact matching installed runtime or a checksum-verified
 copy cached at `~/.rer/node/node-vVERSION-PLATFORM-ARCH/`; when needed on
