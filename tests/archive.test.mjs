@@ -115,6 +115,19 @@ async function archiveCopyTablet(h,owner,waiver,suffix) {
 }
 const integrationKey = async h => (await (await formResult(h, await h.mf.dispatchFetch(h.origin + '/app/action?name=integration.create&returnTo=%2Fapp%2Fintegrations', { method: 'POST', redirect: 'manual', headers: { origin: h.origin, cookie: h.owner, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ label: 'Excluded integration', 'sc_roster:read': 'true', 'sc_attendance:read': 'true', location: 'studio', 'ev_booking.changed': 'true', 'ev_attendance.changed': 'true' }).toString() }))).text()).match(/<p class="token">(strap_int_[0-9a-f]{64})<\/p>/)[1]
 const integrationRead = (h, token, resource = 'roster') => h.mf.dispatchFetch(h.origin + '/api/strap/integration/' + resource, { headers: { host: new URL(h.origin).host, authorization: `Bearer ${token}`, 'strap-schema-version': '1' } })
+
+async function subscribeCalendar(h, memberCookie) {
+  const response = await h.mf.dispatchFetch(h.origin + '/app/action?name=calendar.subscribe&returnTo=%2Fapp%23personal-calendar', {
+    method: 'POST', headers: { origin: h.origin, cookie: memberCookie, 'content-type': 'application/x-www-form-urlencoded' }, body: '', redirect: 'manual',
+  })
+  assert.equal(response.status, 303)
+  const page = await formResult(h, response, memberCookie)
+  const url = (await page.text()).match(/name="calendarUrl" type="url" value="([^"]+)" readonly/)?.[1]
+  assert.ok(url, 'the signed-in member can create a calendar link')
+  const { pathname, search } = new URL(url)
+  return pathname + search
+}
+
 test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API-002 / API-003 / RPT-007: portable exit reconstruction and public CLI archive round trip refuses damaged or populated stores and respects erasure, including a member’s emergency contact and its history', { timeout: 240_000 }, async () => {
   const temporary = await mkdtemp(join(tmpdir(),'strap-archive-')), source=join(temporary,'source'), restored=join(temporary,'restored'), erased=join(temporary,'erased')
   let h
@@ -148,7 +161,11 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     await h.cmd('waiver.publish',{text:'Earlier studio waiver.'})
     const waiver=await h.cmd('waiver.publish',{text:'Studio waiver, "current"\nKeep your own limits.'})
     await h.cmd('waiver.acknowledge',{id:waiver.id},member.cookie)
-    await h.cmd('booking.book',{classId:(await h.state()).classes[0].id},member.cookie)
+    const calendarBooking = await h.cmd('booking.book',{classId:(await h.state()).classes[0].id},member.cookie)
+    const calendarPath = await subscribeCalendar(h, member.cookie)
+    const sourceCalendar = await h.send(calendarPath)
+    assert.equal(sourceCalendar.status, 200)
+    assert.ok(sourceCalendar.text.includes(`UID:strap-${calendarBooking.id}@run-strap.com`))
     const repeating=await h.cmd('series.publish',{id:(await h.cmd('series.prepare',{startDate:'2099-11-03',endDate:'2099-11-10',time:'09:00',minutes:50,title:'Restored weekly mobility',service:'Mobility',room:'Movement',capacity:2,instructorId:coach.id})).id})
     const closedOccurrence=await h.cmd('series.cancel.prepare',{classId:repeating.classes[1].id,scope:'this',reason:'Holiday closure'})
     await h.cmd('series.cancel.confirm',{id:closedOccurrence.id,impact:closedOccurrence.impact.key})
@@ -225,6 +242,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const portable=download.value
     assert.ok(!('st_widget_connections' in portable.tables) && !('st_widget_selections' in portable.tables));
     assert.ok(!download.text.includes(archivedSelection.token),'portable exit carries no selection authority');
+    assert.ok(!Object.hasOwn(portable.tables, 'st_calendar_subscriptions'), 'portable exit excludes initialized calendar credentials')
     assert.deepEqual(portable.tables.st_records.filter(r=>r.kind==='widgetClass').map(r=>JSON.parse(r.data)),[widgetProof.publication]);
     assert.ok(!('st_tax_connections' in portable.tables));assert.ok(!download.text.includes(billingAuth.STRIPE_TAX_TEST_KEY),'portable exit excludes the configured tax provider credential');
     assertPortableTax(portable,taxProof);
@@ -254,6 +272,8 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.ok(!bytes.includes(billingAuth.STRIPE_TAX_TEST_KEY),'native archive excludes the tax provider credential');
     assert.ok(!bytes.includes(billingAuth.STRIPE_BILLING_TEST_KEY),'native archive excludes billing provider credentials');
     const archived = bytes.split('\n').filter(Boolean).map(JSON.parse)
+    assert.ok(!archived.find(row => row.kind === 'manifest').tables.some(table => table.name === 'st_calendar_subscriptions'),
+      'native archive inventory excludes initialized calendar credentials')
     for(const table of ['st_evidence_copies','st_evidence_copy_mail']) {
       assert.ok(!archived.find(row=>row.kind==='manifest').tables.some(entry=>entry.name===table),'native archive inventory excludes initialized personal-copy authority')
       assert.ok(!archived.filter(row=>row.kind==='part').flatMap(row=>row.items).some(row=>row.kind==='row'&&row.table===table),'native archive payload excludes initialized personal-copy authority')
@@ -272,6 +292,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.ok(rows(bytes).length>0);assert.deepEqual(rows(await readFile(again,'utf8')),rows(bytes))
     // Recover access through native sign-in; the old session never travels.
     h=await harness({root:restored,...identity})
+    assert.equal((await h.send(calendarPath)).status, 404, 'an issued feed credential cannot be used in a restored installation')
     for(const table of ['st_evidence_copies','st_evidence_copy_mail'])assert.equal((await h.db.prepare('SELECT count(*) AS count FROM '+table).first()).count,0,'native restore leaves personal-copy credentials and review empty')
     assert.equal((await h.send(copyPath)).status,410,'the source capability cannot open a confirmation on the restored installation')
     assert.equal((await copyPost(h,'/evidence/copy',{token:copyToken})).status,410,'the source capability cannot download retained evidence after restore')
@@ -296,6 +317,9 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual(restoredDownload.value.tables,portable.tables)
     await h.cmd('widget.settings.save',{enabled:true,origins:[widgetOrigin],confirm:true},restoredOwner);
     const widgetRestoredMember=await h.signIn(member.email);
+    const restoredCalendar = await h.send(await subscribeCalendar(h, widgetRestoredMember))
+    assert.equal(restoredCalendar.status, 200)
+    assert.ok(restoredCalendar.text.includes(`UID:strap-${calendarBooking.id}@run-strap.com`), 'the fresh link reads the original restored booking')
     await h.cmd('booking.book',{classId:timetable.classes[0].id,selection:archivedSelection.token,adultConfirmed:true},widgetRestoredMember,410);
     assert.ok(!(await h.send('/app/packs?billing=returned',undefined,widgetRestoredMember+'; '+archivedReturnCookie)).text.includes('Return to selected class'),'restored sign-in cannot revive a captured provider return');
     await h.cmd('widget.settings.save',{enabled:false,origins:[widgetOrigin],confirm:true},restoredOwner);

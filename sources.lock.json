@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "3eef8eeeec96209501f899169fb405413c6ef583333838b1d996c5326d7b43e6",
+      "sha256": "abb61cd96f99a6f08bef755d73626b049db9747bb97b0d18fcf887e1a74643d9",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "0424124fb8378c5ecdda207a6838e188478f3f300078400f383dec0a2a99335b",
+      "sha256": "c8213145e3afc91f60dfa5e6439466464fe1c153d6229015523a41ce9c9290bf",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "3985f625d26339016d8e58061e40b0cd4121eb0e74e8ae0be230c6d8774173a2",
+      "sha256": "4bdb37ca977c56de857acee401deff31e2b4d6000bcf7d1b8f23e83aa31eb513",
       "executable": false
     },
     "docs/classes.md": {
@@ -639,6 +639,10 @@
     },
     "migrations/core/0046_calendar-subscriptions.sql": {
       "sha256": "960deb4d5d17f7bed11c59a72db0838697c993932c9bcde5654af61c6be49d80",
+      "executable": false
+    },
+    "migrations/core/0047_calendar-operator-revocation.sql": {
+      "sha256": "b11634ab309d60671d2a58d697e30ce3b10ecd7478df91f19902dba950f15734",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -3198,7 +3202,7 @@
       "executable": false
     },
     "src/strap/domain/appointment-change.ts": {
-      "sha256": "e1bdfb0f89949a12595093402071a509e5b2b14ce576cd5cfa8b0b6fc5693ff2",
+      "sha256": "667299a003a66c52cf7640f1fb4407c425f133de0912b693f546b04b55572448",
       "executable": false
     },
     "src/strap/domain/appointment-funding.ts": {
@@ -3214,7 +3218,7 @@
       "executable": false
     },
     "src/strap/domain/appointments.ts": {
-      "sha256": "80f2f7664cfa91b05fc6c80786758c6bc7986ba707b1fc4a43e28a300614e964",
+      "sha256": "fb6f4835e20c3e27b3f907f841990f0f7f26482ce9355234e739a70964437738",
       "executable": false
     },
     "src/strap/domain/attendance-access.ts": {
@@ -3258,7 +3262,7 @@
       "executable": false
     },
     "src/strap/domain/calendar-subscriptions.ts": {
-      "sha256": "d81e9d39961cdab1a7e838bc8b80485a219ee4754e125ef717f05b07a869c842",
+      "sha256": "a3784aa53f30fe8730b127764dc853bbe3206852a42b129b07f5f9db06b43b04",
       "executable": false
     },
     "src/strap/domain/cancellation-calendar.ts": {
@@ -3294,7 +3298,7 @@
       "executable": false
     },
     "src/strap/domain/client-appointments.ts": {
-      "sha256": "27c99680dfff8ea143fd03104090d64208e7b0627551414a0c46d51469d1c460",
+      "sha256": "90d000d011ae458f7ec77e8b52df232e4aae4459aee60289826cb82c64afc789",
       "executable": false
     },
     "src/strap/domain/closures.ts": {
@@ -4246,7 +4250,7 @@
       "executable": false
     },
     "tests/archive.test.mjs": {
-      "sha256": "eb7f6e0906f7383726cb815d245972b019508bf93034d14f554b94381bc19daf",
+      "sha256": "b915131883d905e5f9ed5fc925965c1639eacd2a01c3dd464b58115405e5b7b4",
       "executable": false
     },
     "tests/attendance-browser.mjs": {
@@ -4522,7 +4526,7 @@
       "executable": false
     },
     "tests/integrations.test.mjs": {
-      "sha256": "62ba0a32f303ec9fda2e8b9aec24dd917a1688e48b56d51b346fbdbe32cb1d97",
+      "sha256": "038d5671a80d0c381e0574c9e641d1e260c4536966223678e7dc9bd39372d7de",
       "executable": false
     },
     "tests/intro-offers-browser.mjs": {

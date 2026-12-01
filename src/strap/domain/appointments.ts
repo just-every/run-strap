@@ -44,7 +44,7 @@ function allocate(tx: Transaction, occurrences: RecordData[], personId: string, 
     requireIntake(tx.state,personId,[entry.service]);
     const saved = {...entry,privatePersonId:personId,appointmentReservationId:reservationId,appointmentIndex:index,status:'published'};
     if (payment) {
-      insistBookingOpen(tx,saved,false,null);tx.put('class',saved);
+      insistBookingOpen(tx,saved,false,null);tx.put('class',{...saved,publishedAt:now()});
       const booking={id:id(),classId:saved.id,personId,status:'booked',packId:null,payment,capacityPool:'desk',bookingChannel:channel,madeBy:tx.who.id,madeByRole:tx.who.role,right:'booking',appointmentReservationId:reservationId,cancelTerms:cancelTerms(tx.state,saved,null),createdAt:now()};
       tx.put('booking',booking);allocateAppointmentPayment(tx,booking,saved,payment);
       return {...saved,bookingId:booking.id,packId:null,payment,packLabel:`Pay per visit: $${(payment.amountCents/100).toFixed(2)}`,status:'booked'};
@@ -52,7 +52,7 @@ function allocate(tx: Transaction, occurrences: RecordData[], personId: string, 
     const pack = bookingPack(tx.state,personId,saved);
     insist(pack,planRefused(tx.state,personId,saved)?.code ?? 'private_session_pack_required',409);
     insistBookingOpen(tx,saved,pack.priorityBooking === true,pack);
-    tx.put('class',saved);
+    tx.put('class',{...saved,publishedAt:now()});
     const booking = seat(tx,{id:id(),classId:saved.id,personId,status:'booked',capacityPool:'desk',bookingChannel:channel,
       madeBy:tx.who.id,madeByRole:tx.who.role,right:'booking',appointmentReservationId:reservationId,cancelTerms:cancelTerms(tx.state,saved,pack),createdAt:now()},saved,pack);
     return {...saved,bookingId:booking.id,packId:pack.id,packLabel:fundingLabel(pack),status:'booked'};

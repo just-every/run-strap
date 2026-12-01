@@ -42,7 +42,7 @@ test('INT-002: personal feeds follow confirmed bookings and assigned sessions th
   const nov = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 10, 1))
   const after = new Date(nov.getTime() + (7 - nov.getUTCDay()) % 7 * 24 * hour).toISOString().slice(0, 10)
   const before = new Date(Date.parse(after) - 24 * hour).toISOString().slice(0, 10)
-  const title = 'Yoga, breath; ' + 'é'.repeat(35)
+  const title = 'Yoga, breath; · ' + 'é'.repeat(35)
   const publish = async (title, instructorId, time) => {
     const draft = await h.cmd('series.prepare', { title, instructorId, time, room: 'Main', minutes: 45, capacity: 1, startDate: before, endDate: before })
     return (await h.cmd('series.publish', { id: draft.id })).classes[0]
@@ -108,7 +108,7 @@ test('INT-002: personal feeds follow confirmed bookings and assigned sessions th
   const memberEvents = await fetchFeed(personal), instructorEvents = await fetchFeed(teaching)
   assert.equal(memberEvents.length, 1, 'the member receives neither someone else’s booking nor their own waitlist place')
   assert.equal(instructorEvents.length, 1, 'the instructor receives just their assigned session')
-  assert.equal(memberEvents[0].SUMMARY, 'Yoga\\, breath\\; ' + 'é'.repeat(35))
+  assert.equal(memberEvents[0].SUMMARY, 'Yoga\\, breath\\; · ' + 'é'.repeat(35))
   const expectedTime = (date, utc) => date.replaceAll('-', '') + 'T' + utc + 'Z'
   for (const event of [memberEvents[0], instructorEvents[0]]) assert.equal(event.DTSTART, expectedTime(before, '130000'))
   const write = await submit(personal.path, '', { name: 'booking.cancel', id: booking.id })
@@ -134,7 +134,37 @@ test('INT-002: personal feeds follow confirmed bookings and assigned sessions th
   await h.cmd('series.cancel.confirm', { id: cancel.id, impact: cancel.impact.key })
   assert.deepEqual(await fetchFeed(teaching), [])
 
-  await formResult(h, await submit(teaching.revoke, coach.cookie, { id: personal.id }), coach.cookie)
+  const confirmAppointment = (name, draft) => h.cmd(name, { id: draft.id, key: draft.key, channel: 'phone' })
+  const reservation = await confirmAppointment('appointment.reservation.confirm', await h.cmd('appointment.reservation.prepare', {
+    personId: member.id, service: 'Private Pilates', instructorId: coach.id, room: 'Private room',
+    startDate: before, endDate: before, time: '11:00', minutes: 45, channel: 'phone',
+  }))
+  const appointment = { reservationId: reservation.id, classId: reservation.occurrences[0].id, channel: 'phone' }
+  const appointmentLinks = [personal, teaching]
+  const originals = await Promise.all(appointmentLinks.map(fetchFeed))
+  for (const events of originals) {
+    assert.equal(events.length, 1)
+    assert.equal(events[0].SUMMARY, 'Private Pilates')
+    assert.equal(events[0].DTSTART, expectedTime(before, '150000'))
+  }
+  const otherPersonal = await subscribe(other.cookie)
+  assert.deepEqual((await fetchFeed(otherPersonal)).map(event => event.SUMMARY), ['Other instructor session'])
+  const appointmentMove = await h.cmd('appointment.move.prepare', { ...appointment, startDate: after, time: '11:00' })
+  await confirmAppointment('appointment.change.confirm', appointmentMove)
+  for (const [i, link] of appointmentLinks.entries()) {
+    const events = await fetchFeed(link)
+    assert.equal(events.length, 1)
+    assert.equal(events[0].UID, originals[i][0].UID)
+    assert.equal(events[0].DTSTART, expectedTime(after, '160000'))
+    assert.equal(events[0].DTEND, expectedTime(after, '164500'))
+    assert.ok(Number(events[0].SEQUENCE) > Number(originals[i][0].SEQUENCE))
+  }
+  const appointmentCancel = await h.cmd('appointment.cancel.prepare', { ...appointment, reason: 'Client away' })
+  await confirmAppointment('appointment.change.confirm', appointmentCancel)
+  for (const link of appointmentLinks) assert.deepEqual(await fetchFeed(link), [])
+
+  const wrongRevoke = await formResult(h, await submit(teaching.revoke, coach.cookie, { id: personal.id }), coach.cookie)
+  assert.match(await wrongRevoke.text(), /The calendar link changed/)
   assert.deepEqual(await fetchFeed(personal), [], 'the instructor cannot revoke the member’s link')
   const revoked = await formResult(h, await submit(personal.revoke, member.cookie, { id: personal.id }), member.cookie)
   assert.match(await revoked.text(), /Calendar link revoked/)
@@ -142,6 +172,12 @@ test('INT-002: personal feeds follow confirmed bookings and assigned sessions th
   const replacement = await subscribe(member.cookie)
   assert.ok(replacement.path !== personal.path)
   assert.deepEqual(await fetchFeed(replacement), [])
+  const operator = await h.db.prepare('SELECT id FROM oa_operators WHERE email=?').bind(member.email).first()
+  for (const status of ['inactive', 'active']) {
+    assert.equal((await h.send('/auth/operator/status', { operatorId: operator.id, status }, h.owner)).status, 200)
+    assert.equal((await h.mf.dispatchFetch(h.origin + replacement.path)).status, 404, 'native account deactivation permanently ends the link')
+  }
+  assert.match((await h.send('/app', undefined, await h.signIn(member.email))).text, /Create calendar link/)
   for (const active of [false, true]) {
     await h.cmd('person.save', { id: coach.id, name: coach.name, email: coach.email, role: 'instructor', active })
     assert.equal((await h.mf.dispatchFetch(h.origin + teaching.path)).status, 404, 'deactivation permanently ends the link')

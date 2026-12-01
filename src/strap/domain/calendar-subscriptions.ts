@@ -30,9 +30,11 @@ export async function calendarCommand(db: D1Database, who: Actor, name: string, 
   const token = crypto.randomUUID() + crypto.randomUUID()
   const write = await db.prepare(`INSERT INTO st_calendar_subscriptions(person_id, operator_id, id, token_hash, created_at)
     SELECT p.id, o.id, ?, ?, ? FROM st_people p ${operatorJoin}
+    JOIN oa_sessions session ON session.operator_id=o.id AND session.operator_version=o.version
     WHERE ${activeIdentity} AND p.id=? AND o.id=? AND p.role=?
+      AND session.id=? AND session.revoked_at IS NULL AND session.expires_at>?
     ON CONFLICT(person_id) DO NOTHING`)
-    .bind(id, await hash(token), new Date().toISOString(), who.personId, who.id, who.role).run()
+    .bind(id, await hash(token), new Date().toISOString(), who.personId, who.id, who.role, who.sessionId, Date.now()).run()
   insist(write.meta.changes === 1, 'calendar_link_exists_or_access_changed', 409)
   const url = new URL(calendarFeedPath, origin)
   url.searchParams.set('token', token)
@@ -91,8 +93,8 @@ export async function personalCalendar(db: D1Database, token: string) {
       AND json_extract(c.data,'$.instructorId')=s.id AND json_extract(c.data,'$.status')='published'
     ORDER BY json_extract(c.data,'$.start'), c.id` : `${authority}
     SELECT s.created_at, c.data AS class_data, b.id AS booking_id,
-      coalesce(json_extract(b.data,'$.movedAt'), json_extract(b.data,'$.restoredAt'),
-        json_extract(b.data,'$.bookedAt'), json_extract(b.data,'$.createdAt')) AS booking_at,
+      max(coalesce(json_extract(b.data,'$.movedAt'), ''), coalesce(json_extract(b.data,'$.restoredAt'), ''),
+        coalesce(json_extract(b.data,'$.bookedAt'), ''), coalesce(json_extract(b.data,'$.createdAt'), '')) AS booking_at,
       max(c.version,b.version) AS sequence
     FROM subscription s LEFT JOIN st_records b ON b.kind='booking'
       AND json_extract(b.data,'$.personId')=s.id AND json_extract(b.data,'$.status')='booked'
@@ -109,10 +111,11 @@ export async function personalCalendar(db: D1Database, token: string) {
     const entry: RecordData = JSON.parse(row.class_data)
     const updated = [entry.updatedAt ?? entry.publishedAt, row.booking_at].filter(Boolean).sort().at(-1) ?? row.created_at
     const location = [entry.location, roomOf(entry)].filter(Boolean).join(' · ')
+    const title = entry.room == null ? entry.title.split(' · ')[0] : entry.title
     lines.push('BEGIN:VEVENT', `UID:strap-${row.booking_id ?? entry.id}@run-strap.com`,
       `DTSTAMP:${stamp(updated)}`, `SEQUENCE:${row.sequence}`,
       `DTSTART:${stamp(entry.start)}`, `DTEND:${stamp(entry.end)}`,
-      `SUMMARY:${text(entry.title.split(' · ')[0])}`)
+      `SUMMARY:${text(title)}`)
     if (location) lines.push(`LOCATION:${text(location)}`)
     lines.push('END:VEVENT')
   }

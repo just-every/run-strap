@@ -51,7 +51,7 @@ function allocate(tx: Transaction, offer: RecordData, reservationId: string, cha
     const terms = cancelTerms(tx.state,entry,pack);
     if (!reviewing) insist(occurrence.packId === pack.id && JSON.stringify(occurrence.cancelTerms) === JSON.stringify(terms),'appointment_terms_changed',409);
     insistBookingOpen(tx,entry,pack.priorityBooking === true,pack);
-    tx.put('class',entry);
+    tx.put('class',{...entry,publishedAt:now()});
     const booking = seat(tx,{id:id(),classId:entry.id,personId:offer.personId,status:'booked',capacityPool:channel === 'online' ? 'online' : 'desk',
       bookingChannel:channel,madeBy:tx.who.id,madeByRole:tx.who.role,appointmentReservationId:reservationId,cancelTerms:terms,createdAt:now()},entry,pack);
     return {...entry,bookingId:booking.id,packId:pack.id,packLabel:pack.entitlement?.name ?? `${pack.credits}-session pack · expires ${pack.expiresAt.slice(0,10)}`,cancelTerms:terms,status:'booked'};

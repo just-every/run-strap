@@ -86,10 +86,10 @@ export function applyAppointmentChanges(tx: Transaction, occurrences: RecordData
         appointmentRestorations:[...(booking.appointmentRestorations ?? []),{at:now(),actorId:tx.who.id,reason,
           cancellation:{cancelledAt,cancelledBy,cancelledByRole,cancellation,refunded,feeCents}}]});
       const {cancelledAt:classCancelledAt,cancelledBy:classCancelledBy,...published} = entry;
-      tx.put('class',{...published,status:'published'});
+      tx.put('class',{...published,status:'published',updatedAt:now(),updatedBy:tx.who.id});
       return {...published,bookingId:booking.id,packId:booking.packId,packLabel:occurrence.packLabel,status:'booked'};
     } else {
-      tx.put('class',{...entry,start:occurrence.start,end:occurrence.end,localDate:occurrence.localDate});
+      tx.put('class',{...entry,start:occurrence.start,end:occurrence.end,localDate:occurrence.localDate,updatedAt:now(),updatedBy:tx.who.id});
       bookingCredit(tx,booking,{type:'transfer',credits:0,bookingId:booking.id,classId:entry.id,reason:'private_appointment_move'});
     }
     const {before,...saved} = occurrence;
