@@ -3,7 +3,7 @@ import { studioSettings } from './studio';
 import { catalogPackInput, currentProductVersion, personalCatalogMember } from './product-catalog';
 import { halfUp } from './plan-changes';
 import { parseGuestTerms } from './guest-allowances';
-import { humanOwner, preparer, id, instant, integer, insist, list, now, person, record, text, type State } from './types';
+import { humanOwner, preparer, id, instant, integer, insist, list, now, person, record, text, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 import { approveDraft } from './drafts';
 import { promoteAll } from './bookings';
@@ -16,6 +16,12 @@ import { debtorOf } from './households';
 export function balance(state: State, personId: string) {
   return list(state,'charge').filter(r => r.personId === personId).reduce((sum,r) => sum+r.amountCents,0)
     - list(state,'payment').filter(r => r.personId === personId).reduce((sum,r) => sum+r.amountCents,0);
+}
+export function unallocatedReceiptCents(payment: RecordData, allocations: RecordData[]) {
+  // The mixed cart settles its own charge lines at checkout.
+  const cartCents = (payment.cartLines ?? []).reduce((sum: number, line: RecordData) => sum + line.amountCents, 0);
+  const allocatedCents = allocations.filter(a => a.paymentId === payment.id).reduce((sum,a) => sum + a.amountCents, 0);
+  return payment.amountCents - cartCents - allocatedCents;
 }
 export function preparePack(tx: Transaction, input: Record<string,unknown>) {
   preparer(tx.who);

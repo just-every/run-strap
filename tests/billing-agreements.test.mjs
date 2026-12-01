@@ -405,6 +405,33 @@ test('Merchant readiness, hosted plan payment and signed reconciliation retain h
     await connectPayment(h,'synthetic-strap-after-disconnect');
     const receipt=await paymentSeed(h,'ReceiptAlreadyMember');await h.cmd('payment.record',{personId:receipt.member.id,amountCents:100,reference:'synthetic-strap-existing-receipt'});
     await refuse('billing.checkout.start',{...start,packId:receipt.pack.id,requestId:'synthetic-strap-already'},h.owner,409);
+    const mixed = await paymentSeed(h,'CartAndPackMember');
+    const instructor = await h.person('CartInstructor','instructor');
+    const begins = new Date(Math.ceil((Date.now()+86_400_000)/60_000)*60_000);
+    const timeZone = (await h.state()).studio?.timeZone ?? 'UTC';
+    const week = new Date(new Intl.DateTimeFormat('en-CA',{timeZone}).format(begins));
+    week.setUTCDate(week.getUTCDate() - (week.getUTCDay()+6)%7);
+    const cartDraft = await h.cmd('classes.prepare',{week:week.toISOString().slice(0,10),classes:[{
+      title:'Fitness',room:'Desk cart studio',start:begins.toISOString(),end:new Date(+begins+45*60_000).toISOString(),instructorId:instructor.id,capacity:2,
+    }]});
+    const [cartClass] = (await h.cmd('classes.publish',{id:cartDraft.id})).classes;
+    const supplier = await h.cmd('retail.supplier.add',{name:'Synthetic apparel',reference:'cart-supplier',requestId:'billing-cart-supplier'});
+    const sku = await h.cmd('retail.sku.add',{supplierId:supplier.id,sku:'TOWEL',barcode:'synthetic-towel',name:'Towel',variant:'Small',priceCents:1500,lowStock:1,requestId:'billing-cart-sku'});
+    await h.cmd('retail.receive',{skuId:sku.id,quantity:1,reference:'cart-stock',requestId:'billing-cart-stock'});
+    const cartReceipt = await h.cmd('retail.cart.checkout',{classId:cartClass.id,personId:mixed.member.id,dropInCents:2000,
+      items:[{skuId:sku.id,quantity:1}],expectedCents:3500,tender:'external',reference:'synthetic-strap-billing-cart',requestId:'billing-cart'});
+    const packCharge = (await h.state()).charges.find(c=>c.packId===mixed.pack.id);
+    const reallocate = await h.send('/api/strap/command',{name:'contract.prepayment.record',input:{
+      paymentId:cartReceipt.id,packId:mixed.pack.id,chargeId:packCharge.id,amountCents:1500,reference:'synthetic-strap-cart-reallocate',
+    }},h.owner);
+    assert.equal(reallocate.status,409);
+    assert.equal(reallocate.value.error,'receipt_overallocated');
+    const newCheckout = await h.cmd('billing.checkout.start',{...start,packId:mixed.pack.id,requestId:'synthetic-strap-after-cart'});
+    assert.equal(newCheckout.amountCents,5000);
+    edge.complete(newCheckout.providerSessionId);
+    await h.cmd('billing.reconcile',{id:newCheckout.id,requestId:'synthetic-strap-after-cart-paid'});
+    assert.equal((await view()).invoices.find(i=>i.id===newCheckout.id).status,'paid');
+    assert.equal((await h.state()).balances.find(b=>b.personId===mixed.member.id).balanceCents,0);
     const erased=await h.cmd('person.save',{name:'Unused erased person',email:crypto.randomUUID()+'@'+['invalid','local'].join('.'),role:'member',active:true});
     await h.cmd('person.erase',{id:erased.id});
     const unmatched={id:'synthetic-strap-erased-event',object:'event',type:'invoice.paid',livemode:false,created:Math.floor(Date.now()/1000),data:{object:{id:'synthetic-strap-erased-invoice',object:'invoice',metadata:{strapInvoiceId:erased.id}}}};edge.events.set(unmatched.id,unmatched);

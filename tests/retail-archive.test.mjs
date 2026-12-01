@@ -211,6 +211,17 @@ test(
       const before = (await h.send("/api/strap/retail", undefined, h.owner))
           .value,
         auth = h.auth;
+      const cartRecordIds = [cartReceipt.id, ...cartReceipt.cartLines.flatMap(line =>
+        [line.bookingId,line.classId,line.packId,line.chargeId,line.retailSaleId,line.skuId].filter(Boolean))];
+      const cartExit = async cookie => {
+        const exit = await h.send("/api/strap/exit.json", undefined, cookie);
+        assert.equal(exit.status,200);
+        const related = exit.value.tables.st_records.filter(row => cartRecordIds.includes(row.id));
+        assert.equal(related.length,cartRecordIds.length);
+        assert.deepEqual(JSON.parse(related.find(row => row.id === cartReceipt.id).data).cartLines,cartReceipt.cartLines);
+        return related;
+      };
+      const beforeCartExit = await cartExit(h.owner);
       await h.close();
       h = null;
       await archive(source, ["export", "--output", file]);
@@ -221,6 +232,7 @@ test(
       await h.enroll(owner);
       const after = (await h.send("/api/strap/retail", undefined, owner)).value;
       assert.deepEqual(after, before);
+      assert.deepEqual(await cartExit(owner), beforeCartExit);
       assert.deepEqual(await h.cmd("retail.sell", input, owner), sale);
       assert.deepEqual(await h.cmd("retail.cart.checkout", cart, owner), cartReceipt);
       assert.equal((await h.state(owner)).bookings.filter(b => b.classId === entry.id).length, 1);

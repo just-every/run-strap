@@ -185,15 +185,15 @@ export function runDeskCart(tx: Transaction, input: Record<string,unknown>, prev
   insist(booking.status === 'booked' && 'packId' in booking && booking.packId,'class_full',409);
   const drawer = postDrawerTender(tx,input.sessionId,locationId,tender,amountCents,paymentId,'sale');
   const sessionId = drawer?.sessionId ?? null;
-  if (preview) return {id:requestId,personId:member.id,classId:entry.id,locationId,tender,reference,sessionId,amountCents,
-    status:'desk_cart_review',cartLines:[dropIn,...stock]};
-
   const personId = debtorOf(tx.state,member.id);
   const payment = {id:paymentId,personId,...(personId === member.id ? {} : {forPersonId:member.id}),
     locationId,tender,reference,amountCents,createdAt,sessionId,recordedBy:tx.who.id};
   const merchandise = recordCartMerchandise(tx,stock,payment);
   const cartLines = [{...dropIn,bookingId:booking.id,packId:booking.packId,chargeId},...merchandise];
   tx.put('payment',{...payment,cartLines});
+  // Review stages the same records and exercises their validation without committing.
+  if (preview) return {id:requestId,personId:member.id,classId:entry.id,locationId,tender,reference,sessionId,amountCents,
+    status:'desk_cart_review',cartLines:[dropIn,...stock]};
   confirmBooking(tx,booking);
   const {forPersonId,...receipt} = payment;
   return {...receipt,personId:forPersonId ?? personId,cartLines};

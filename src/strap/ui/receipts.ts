@@ -46,13 +46,16 @@ export function deskCartLines(cart: any) {
     const item = line.classId ? `Drop-in · ${line.name}` : `${line.name} · ${line.variant}`
     return `<tr>${cell('Item',h(item))}${cell('Qty',h(line.quantity),'right')}${cell('Unit price',money(line.unitCents),'right')}${cell('Amount',money(line.amountCents),'right')}</tr>`
   }).join('')
-  return table(['Item','>Qty','>Unit price','>Amount'],lines + `<tr>${cell('Item','<strong>Total</strong>')}<td></td><td></td>${cell('Amount',`<strong>${money(cart.amountCents)}</strong>`,'right')}</tr>`)
+  return '<div class="table-wrap">' + table(['Item','>Qty','>Unit price','>Amount'],lines + `<tr>${cell('Item','<strong>Total</strong>')}<td></td><td></td>${cell('Amount',`<strong>${money(cart.amountCents)}</strong>`,'right')}</tr>`) + '</div>'
 }
 
 export function deskCartReceipt(s: any, cart: any) {
   const place = rows(s,'locations').find(l => l.id === cart.locationId)
+  const customer = rows(s,'people').find(p => p.id === (cart.forPersonId ?? cart.personId))
   return `<article class="receipt panel-body" data-desk-cart-receipt="${h(cart.id)}"><h3>${h(s.studio?.legalName ?? place?.name ?? 'Studio')}</h3>`
-    + `<p>${h(person(s,cart.forPersonId ?? cart.personId))} · ${h(whenLabel(s,cart.createdAt,place?.timeZone))}</p>`
+    + (place ? `<p>${h(place.name)}${place.address ? ` · ${h(addressText(place.address))}` : ''}${place.phone ? ` · ${h(phoneText(place.phone))}` : ''}</p>` : '')
+    + `<p>${customer ? h(customer.name) + ' · ' : ''}${h(whenLabel(s,cart.createdAt,place?.timeZone))}</p>`
     + deskCartLines(cart)
+    + (s.studio?.receiptDetails ? `<p>${h(s.studio.receiptDetails)}</p>` : '')
     + `<p>${cart.tender === 'cash' ? 'Cash received' : 'External payment received'} · <span style="overflow-wrap:anywhere">${h(cart.reference)}</span></p></article>`
 }

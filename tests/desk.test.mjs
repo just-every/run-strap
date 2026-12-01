@@ -126,16 +126,30 @@ test('SALE-002: a mixed desk cart records one booking, payment receipt and stock
     const requestId = cartMarkup.match(/name="requestId" value="([^"]+)"/)[1]
     const fields = {requestId,classId:flow.id,personId:buyer.id,catalogVersionId:price.id,[`qty_${socks.id}`]:2,
       [`qty_${mat.id}`]:1,tender:'cash',sessionId:drawer.id,reference:'synthetic-strap-cart-cash'}
+    const checkout = 'retail.cart.checkout';
+    const intake = await h.cmd('intake.form.publish',{title:'Mat Flow intake',scope:'service',service:'Mat Flow',required:true,
+      questions:[{label:'Preferred pace',required:true,sensitive:false}],requestId:'cart-intake'})
+    const apiFields = {requestId,classId:flow.id,personId:buyer.id,catalogVersionId:price.id,tender:'cash',reference:fields.reference,
+      sessionId:drawer.id,items:[{skuId:socks.id,quantity:2},{skuId:mat.id,quantity:1}]}
+    await refused(h,'retail.cart.preview',apiFields,desk.cookie,409,'intake_completion_required')
+    await refused(h,checkout,{...apiFields,expectedCents:9400},desk.cookie,409,'intake_completion_required')
+    for (const member of [buyer,other]) {
+      await h.cmd('intake.submit',{formId:intake.id,answers:{q0:'Gentle'},requestId:'cart-intake-answer-'+member.id},member.cookie)
+    }
     const before = (await h.state()).version
     const preview = await form(h,'retail.cart.preview',path,fields,desk.cookie)
     assert.equal(preview.status,200)
     assert.match(await preview.text(),/Review front-desk cart[\s\S]*Drop-in · Mat Flow[\s\S]*Grip socks[\s\S]*Studio mat[\s\S]*\$94\.00[\s\S]*Record sale and issue receipt/)
     assert.equal((await h.state()).version,before,'review writes nothing')
-    if (process.env.STRAP_RESERVATIONS_PROOF_DIR) await (await import('./desk-browser.mjs')).deskCartBrowser(h,desk.cookie,flow,buyer,socks,mat,drawer)
-    const checkout = 'retail.cart.checkout', cash = {...fields,expectedCents:9400}
-    const paid = await form(h,checkout,path,cash,desk.cookie)
-    assert.equal(paid.status,303)
-    const receiptPath = paid.headers.get('location')
+    const browserSale = process.env.STRAP_RESERVATIONS_PROOF_DIR &&
+      await (await import('./desk-browser.mjs')).deskCartBrowser(h,desk.cookie,flow,buyer,socks,mat,drawer,fields.reference)
+    const cash = browserSale ? browserSale.fields : {...fields,expectedCents:9400}
+    let receiptPath = browserSale ? browserSale.receiptPath : null
+    if (!receiptPath) {
+      const paid = await form(h,checkout,path,cash,desk.cookie)
+      assert.equal(paid.status,303)
+      receiptPath = paid.headers.get('location')
+    }
     assert.match(receiptPath,/\/app\/retail\?receipt=[\w-]+#desk-cart-receipt/)
     const retry = await form(h,checkout,path,cash,desk.cookie)
     assert.equal(retry.status,303)
@@ -157,6 +171,9 @@ test('SALE-002: a mixed desk cart records one booking, payment receipt and stock
     const day = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date(cashReceipt.createdAt))
     const tenderDay = await h.send('/api/strap/retail/day?date='+day,undefined,h.owner)
     assert.equal(tenderDay.value.totals.find(t=>t.tender==='cash').amountCents,9400)
+    const renewal = (await h.send('/api/strap/reports/renewals',undefined,h.owner)).value.rows.find(r=>r.packId===cashReceipt.cartLines[0].packId)
+    assert.equal(renewal.valueBasis.paidCents,2800)
+    assert.equal(renewal.valueBasis.needsAllocation,false)
 
     const external = {classId:stretch.id,personId:other.id,dropInCents:2500,items:[{skuId:mat.id,quantity:1}],
       expectedCents:5500,tender:'external',reference:'synthetic-strap-cart-external',requestId:'cart-external'}

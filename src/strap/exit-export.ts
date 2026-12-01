@@ -96,6 +96,8 @@ const relationships = [
   { from: 'st_records.data.cartLines[].classId', to: 'st_records.id', kind: 'class', when: 'kind=payment' },
   { from: 'st_records.data.cartLines[].packId', to: 'st_records.id', kind: 'pack', when: 'kind=payment' },
   { from: 'st_records.data.cartLines[].chargeId', to: 'st_records.id', kind: 'charge', when: 'kind=payment' },
+  { from: 'st_records.data.cartLines[].skuId', to: 'st_records.id', kind: 'sku', when: 'kind=payment' },
+  { from: 'st_records.data.cartLines[].catalogVersionId', to: 'st_records.id', kind: 'productCatalogVersion', when: 'kind=payment' },
   { from: 'st_records.data.cartLines[].retailSaleId', to: 'st_records.id', kind: 'retailSale', when: 'kind=payment' },
   { from: 'st_records.data.retailSaleId', to: 'st_records.id', kind: 'retailSale' },
   { from: 'st_records.data.retailReturnId', to: 'st_records.id', kind: 'retailReturn' },

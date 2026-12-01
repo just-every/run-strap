@@ -387,7 +387,14 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
     insist(!entry?.privatePersonId && !source?.privatePersonId,'private_appointment_desk_review_required',403);
   }
   if (!spec) throw new DomainError('unknown_command',404);
-  if (name === 'retail.cart.preview') return spec.run(tx,input,context);
+  const enrollmentBasis = intakeEnrollmentBasis(tx.state);
+  const signingEnrollmentBasis = new Set(list(tx.state,'pack').map(p => p.id));
+  if (name === 'retail.cart.preview') {
+    const review = spec.run(tx,input,context);
+    assertIntakeEnrollments(tx.state,enrollmentBasis);
+    assertSigningEnrollments(tx.state,signingEnrollmentBasis);
+    return review;
+  }
   tx.notices = context;
   const delegatedRight = delegatedCommandRight(name), commonAccess = staffAccess(tx.state,tx.who);
   const delegatedStaff = !!delegatedRight && !!commonAccess && who.role !== 'member';
@@ -405,8 +412,6 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   }
   const staff = !!spec.staffRight && (['owner','front-desk','manager'].includes(tx.who.role) || (tx.who.staffAccess && tx.who.role === 'instructor') || (name === 'attendance.checkin' && tx.who.role === 'instructor'));
   if(name === 'intake.submit.staff') authorizeIntakeSubmission(tx,input);
-  const enrollmentBasis = intakeEnrollmentBasis(tx.state);
-  const signingEnrollmentBasis=new Set(list(tx.state,'pack').map(p=>p.id));
   if (name === 'retail.cart.checkout') authorizeDeskCart(tx,input);
   else if (name.startsWith('retail.') && who.role !== 'owner') requireRetail(tx, name === 'retail.sell' ? 'sale' : name.slice(7), input);
   if (name.startsWith('appointment.client.')) authorizeClientAppointment(tx,name,input);

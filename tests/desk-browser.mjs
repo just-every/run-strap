@@ -34,7 +34,7 @@ export async function deskBrowser(h, entry) {
   } finally { await browser.close() }
 }
 
-export async function deskCartBrowser(h, cookie, flow, buyer, socks, mat, drawer) {
+export async function deskCartBrowser(h, cookie, flow, buyer, socks, mat, drawer, reference) {
   const browser = await chromium.launch({ headless: true })
   const proof = process.env.STRAP_RESERVATIONS_PROOF_DIR
   await mkdir(proof,{recursive:true})
@@ -50,7 +50,7 @@ export async function deskCartBrowser(h, cookie, flow, buyer, socks, mat, drawer
       await cart.locator(`input[name="qty_${mat.id}"]`).fill('1')
       await cart.getByLabel('Payment method').selectOption('cash')
       await cart.getByLabel('Drawer session').selectOption(drawer.id)
-      await cart.getByLabel('Payment reference').fill('synthetic-strap-cart-browser')
+      await cart.getByLabel('Payment reference').fill(reference)
       await cart.getByRole('button',{name:'Review cart'}).click()
       await page.getByRole('heading',{name:'Review front-desk cart'}).waitFor()
       assert.ok(await cart.getByText('$94.00',{exact:true}).isVisible())
@@ -58,6 +58,22 @@ export async function deskCartBrowser(h, cookie, flow, buyer, socks, mat, drawer
       const bounds = await cart.boundingBox()
       assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width)
       await cart.screenshot({path:join(proof,`SALE-002-cart-review-${width}.png`)})
+      if (width === 390) {
+        const fields = await cart.locator('form').evaluate(form => Object.fromEntries(new FormData(form)))
+        const checkout = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('name=retail.cart.checkout'))
+        await cart.getByRole('button',{name:'Record sale and issue receipt'}).click()
+        const response = await checkout
+        const receiptPath = response.headers().location
+        assert.equal(response.status(),303)
+        await page.waitForURL(h.origin + receiptPath)
+        const receipt = page.locator('[data-desk-cart-receipt]')
+        await receipt.getByText('Cash received',{exact:false}).waitFor()
+        for (const item of ['Drop-in · Mat Flow','Grip socks · Sea glass','Studio mat · Plum','$94.00']) {
+          assert.ok(await receipt.getByText(item,{exact:true}).isVisible())
+        }
+        await receipt.screenshot({path:join(proof,'SALE-002-cart-receipt-390.png')})
+        return {fields,receiptPath}
+      }
       await context.close()
     }
   } finally { await browser.close() }
