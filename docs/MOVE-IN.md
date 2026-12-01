@@ -18,9 +18,15 @@ synthetic-001,Alex,Example,alex.member@example.test
 
 The limit is 1–1000 member records and 1,000,000 UTF-8 bytes, including the header. Commas, doubled quotes and quoted line breaks follow CSV quoting rules; names cannot contain line breaks. Empty rows and extra or missing columns are errors. A trailing newline is accepted. Existing members are never overwritten or merged.
 
+## Export from WellnessLiving
+
+In WellnessLiving's English staff interface, open **App Drawer → View All → Clients**. On **All Clients**, check the client status and location filters, then choose **Export → CSV**. Include **Client ID**, email and either the client name or first and last name columns. If clients are missing IDs, WellnessLiving can generate them in bulk. [Export the client list](https://help.wellnessliving.com/en/articles/11055902-export-the-client-list) · [Assign client IDs](https://help.wellnessliving.com/en/articles/11498671-assign-a-client-id)
+
+In Strap, sign in as owner, open **Import → WellnessLiving**, select the downloaded UTF-8 CSV and preview it. The preview identifies incomplete or duplicate rows by line. Identical rows count once, and conflicting IDs or emails are skipped for review. Existing Strap records are flagged for review. Apply the valid rows after reviewing them, then resume if the job has more batches. Client IDs retain their leading zeros and use a `wellnessliving-` prefix in Strap. Only member identity fields are loaded. Dates and other report columns are retained in the private original CSV. The [synthetic example](../tests/fixtures/wellnessliving-all-clients.csv) illustrates the mapping.
+
 ## Review and apply
 
-Sign in as the owner, open Import, paste the file and preview it. Check the member names, counts, diagnostics and conflicts before applying. Apply requires the fingerprint from that exact preview. Any source-byte change, including whitespace or a line ending, requires another preview. Preview changes no member records.
+Sign in as the owner, open Import and preview the source. Paste the Mindbody CSV or upload the WellnessLiving CSV. Check the member names, counts, diagnostics and conflicts before applying. Apply requires the fingerprint from that exact preview. Any source-byte change, including whitespace or a line ending, requires another preview. Preview changes no member records.
 
 On a laptop, scroll the sidebar to reach **Import**, **Agent access**, **Integrations**, **Security**, **Sign-in settings** and **Sign out**. On a phone, open **Menu** and scroll its navigation list.
 

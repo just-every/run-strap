@@ -6,13 +6,32 @@ import type { D1ImportContext, D1Database as KitDatabase, ImportMapping, ImportP
 import { formatName, namespace, memberSource } from './csv.ts'
 import { destination, mappingVersion, memberTargets, nativeConflicts } from './targets.ts'
 import { ImportError, requiredText } from './errors.ts'
+import { wellnessLiving } from './wellnessliving.ts'
 export { ImportError } from './errors.ts'
 export type ImportActor = { id: string; email: string; role: string }
 
-export function importContext(db: D1Database, actor: ImportActor): D1ImportContext {
+const mindbody = { key: 'mindbody', name: formatName, namespace, mappingVersion,
+  source: (input: Record<string, unknown>) => memberSource(input.csv) }
+const importers = [mindbody, wellnessLiving]
+type Importer = (typeof importers)[number]
+const matchingImporter = (row: { namespace: string; mapping_version: string }) =>
+  importers.find(importer => importer.namespace === row.namespace && importer.mappingVersion === row.mapping_version)
+
+export async function listMemberImports(db: D1Database, actor: ImportActor) {
+  if (actor.role !== 'owner') return []
+  const registered = importers.map(() => '(namespace=? AND mapping_version=?)').join(' OR ')
+  const { results } = await db.prepare(`SELECT id,state,checkpoint,total,fingerprint,error,namespace,mapping_version
+    FROM ik_jobs WHERE destination=? AND principal_id=? AND (${registered}) ORDER BY rowid DESC LIMIT 30`)
+    .bind(destination, actor.id, ...importers.flatMap(importer => [importer.namespace, importer.mappingVersion]))
+    .all<{ id: string; namespace: string; mapping_version: string }>()
+  return results.map(row => ({ ...row, format: matchingImporter(row)?.name }))
+}
+
+export function importContext(db: D1Database, actor: ImportActor, importer: Importer = mindbody): D1ImportContext {
   if (actor.role !== 'owner') throw new ImportError('owner_required', 403)
   return {
-    destination, namespace, mappingVersion, storage: { database: db as unknown as KitDatabase, targets: memberTargets },
+    destination, namespace: importer.namespace, mappingVersion: importer.mappingVersion,
+    storage: { database: db as unknown as KitDatabase, targets: memberTargets },
     batchSize: 10, maxBatches: 1, reversalPolicy: 'preserve-conflicts',
     authorization: { principalId: actor.id, predicate: () => ({
       sql: "EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND lower(email)=? AND role='owner' AND status='active')",
@@ -20,37 +39,44 @@ export function importContext(db: D1Database, actor: ImportActor): D1ImportConte
     }) },
   }
 }
-const mapping: ImportMapping = {
-  version: mappingVersion,
-  map(record) {
-    return { effects: [{ targetKind: 'member', targetId: record.sourceId,
-      value: { ...(record.payload as Record<string, string>), role: 'member', active: 0, version: 1, erased_at: null,
-        dependencies: '[]', invitations: '[]' } }] }
-  },
+const mapMember: ImportMapping['map'] = record => {
+  const payload = record.payload as Record<string, string>
+  return { effects: [{ targetKind: 'member', targetId: payload.id,
+    value: { ...payload, role: 'member', active: 0, version: 1, erased_at: null, dependencies: '[]', invitations: '[]' } }] }
 }
 const memberValues = (plan: ImportPlan) => plan.entries.flatMap(entry => entry.effects.map(effect => effect.value as Record<string, any>))
 
 /** The transport authenticates a human session and checks request origin.
  * Current owner authority is also fenced inside every kit transaction. */
 export async function importCommand(db: D1Database, actor: ImportActor, name: string, input: Record<string, unknown>): Promise<unknown> {
-  const context = d1RequestContext(importContext(db, actor))
+  if (actor.role !== 'owner') throw new ImportError('owner_required', 403)
   const owner = await db.prepare("SELECT 1 FROM oa_operators WHERE id=? AND lower(email)=? AND role='owner' AND status='active'")
     .bind(actor.id, actor.email.toLowerCase()).first()
   if (!owner) throw new ImportError('owner_required', 403)
   try {
     if (name === 'import.preview' || name === 'import.apply') {
-      const plan = await planD1Import(memberSource(input.csv), mapping, context)
+      const format = input.format ?? mindbody.key
+      const importer = importers.find(candidate => candidate.key === format)
+      if (!importer) throw new ImportError('invalid_import_format', 422, 'Choose a supported member import format')
+      const context = d1RequestContext(importContext(db, actor, importer))
+      const plan = await planD1Import(importer.source(input), { version: importer.mappingVersion, map: mapMember }, context)
       const members = memberValues(plan), conflicts = await nativeConflicts(db, members)
-      if (name === 'import.preview') return { format: formatName, fingerprint: plan.fingerprint,
+      if (name === 'import.preview') return { format: importer.name, fingerprint: plan.fingerprint,
         counts: plan.counts, diagnostics: plan.diagnostics, members, conflicts }
       const reviewedFingerprint = requiredText(input.fingerprint, 'fingerprint')
       if (reviewedFingerprint !== plan.fingerprint) throw new ImportError('review_fingerprint_mismatch', 409, 'Preview this exact CSV again before applying')
+      if (!members.length) throw new ImportError('no_members_to_import', 422, 'There are no valid member rows to import')
       if (conflicts.some(c => c.reason === 'erased_identity')) throw new ImportError('erased_identity', 409, 'An erased member identity cannot be imported again')
       const job = await createD1ImportJob(plan, { ...context, reviewedFingerprint })
       return { job: await applyD1ImportBatches(job.id, context) }
     }
     if (!['import.rollback', 'import.undo', 'import.resume', 'import.journal'].includes(name)) throw new ImportError('unknown_import_command', 400)
     const jobId = requiredText(input.jobId, 'jobId')
+    const binding = await db.prepare('SELECT namespace,mapping_version FROM ik_jobs WHERE id=? AND destination=? AND principal_id=?')
+      .bind(jobId, destination, actor.id).first<{ namespace: string; mapping_version: string }>()
+    const importer = binding && matchingImporter(binding)
+    if (!importer) throw new ImportError('import_job_not_found', 404)
+    const context = d1RequestContext(importContext(db, actor, importer))
     if (name === 'import.rollback') return { job: await rollbackD1Import(jobId, context) }
     if (name === 'import.undo') return { job: await undoD1Import(jobId, context) }
     if (name === 'import.resume') return { job: await resumeD1Import(jobId, context) }

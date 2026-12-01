@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { test } from 'node:test'
+import { run } from './harness.mjs'
+
+const format = 'wellnessliving'
+async function action(h, name, body) {
+  const request = new Request(h.origin + '/app/action?name=' + name + '&returnTo=%2Fapp%2Fimport', {
+    method: 'POST', headers: { origin: h.origin, cookie: h.owner }, body,
+  })
+  return h.mf.dispatchFetch(request.url, {
+    method: request.method, headers: request.headers, body: await request.arrayBuffer(), redirect: 'manual',
+  })
+}
+
+test('WellnessLiving client upload reviews skipped rows, imports once and isolates studio data', () => run(async studio => {
+  assert.equal((await studio.confirmSetup(studio.owner)).status, 303)
+  const fixture = await readFile(new URL('./fixtures/wellnessliving-all-clients.csv', import.meta.url), 'utf8')
+  const csv = '\uFEFF' + fixture.replaceAll('\n', '\r\n')
+  const input = { format, csv }
+  const preview = await studio.cmd('import.preview', input)
+  assert.equal(preview.format, 'WellnessLiving All Clients CSV')
+  assert.equal(preview.counts.mapped, 13)
+  assert.deepEqual(preview.diagnostics.map(d => [d.location.row, d.code]), [
+    [14, 'duplicate_row'], [15, 'invalid_client_email'], [16, 'invalid_client_id'], [17, 'invalid_client_email'],
+    [18, 'conflicting_client'], [19, 'conflicting_client'], [20, 'conflicting_client'], [21, 'conflicting_client'],
+    [22, 'blank_row'], [23, 'invalid_csv_row'],
+  ])
+  assert.equal((await studio.state()).people.length, 0)
+  await studio.cmd('import.apply', { ...input, csv: csv.replace('2024-03-18', '2024-03-19'), fingerprint: preview.fingerprint }, studio.owner, 409)
+  await studio.cmd('import.apply', { csv, fingerprint: preview.fingerprint }, studio.owner, 422)
+  await studio.cmd('import.preview', { format, csv: 'Client,Email\nNo ID,x@example.test\n' }, studio.owner, 422)
+
+  const page = await studio.send('/app/import', undefined, studio.owner)
+  assert.match(page.text, /type="file"[^>]*accept="\.csv,text\/csv"/)
+  const upload = new FormData()
+  upload.set('wellnessLivingFile', new Blob([csv], { type: 'text/csv' }), 'All Clients.csv')
+  const reviewed = await action(studio, 'import.preview', upload)
+  assert.equal(reviewed.status, 200)
+  const review = await reviewed.text()
+  assert.ok(review.includes('Line 15 skipped. A valid email is required.'), review.match(/data-app-notice[^>]*>([^<]+)/)?.[1])
+  assert.match(review, /Mara Lee, Jr\./)
+  assert.match(review, /Gabriela &quot;Gabi&quot; Mora/)
+  const submittedCsv = review.match(/name="csvBase64" value="([^"]+)"/)?.[1]
+  assert.ok(submittedCsv)
+  assert.equal(Buffer.from(submittedCsv, 'base64').toString('utf8'), csv)
+  assert.ok(review.includes(`name="format" value="${format}"`))
+  assert.ok(review.includes(`name="fingerprint" value="${preview.fingerprint}"`))
+
+  const applied = await action(studio, 'import.apply', new URLSearchParams({ format, csvBase64: submittedCsv, fingerprint: preview.fingerprint }))
+  assert.equal(applied.status, 303)
+  const history = await studio.send('/app/import', undefined, studio.owner)
+  const jobId = history.text.match(/name="jobId" value="([^"]+)"/)?.[1]
+  assert.ok(jobId)
+  assert.match(history.text, /<h3>WellnessLiving All Clients CSV<\/h3>/)
+  const { job } = await studio.cmd('import.journal', { jobId })
+  assert.equal(job.state, 'applying')
+  assert.equal(job.checkpoint, 10)
+  const resumed = await studio.cmd('import.resume', { jobId })
+  assert.equal(resumed.job.state, 'completed')
+
+  const state = await studio.state()
+  assert.deepEqual(state.people.map(({ id, name, email, role, active }) => [id, name, email, role, active]).sort(), [
+    ['000421', 'Ada Reyes', 'ada.reyes'],
+    ['000422', 'Mara Lee, Jr.', 'mara.lee'],
+    ['000423', 'Gabriela "Gabi" Mora', 'gmora'],
+    ['000424', 'João da Silva', 'joao.silva'],
+    ['000425', 'Zoë Grøn', 'zoe.gron'],
+    ['000426', '小川 葵', 'aoi.ogawa'],
+    ['000427', 'Phoenix', 'phoenix'],
+    ['000428', 'Alvarez', 'alvarez'],
+    ['000430', 'Nia Woods', 'nia.woods'],
+    ['000431', 'Sofia Patel', 'sofia.patel'],
+    ['000432', 'Jun Park', 'jun.park'],
+    ['000439', 'Eli Banks', 'eli.banks'],
+    ['WL0429', 'Renée O’Neill', 'renee.oneill'],
+  ].map(([id, name, login]) => [`wellnessliving-${id}`, name, `${login}@example.test`, 'member', false]))
+  assert.deepEqual(state.packs, [])
+  assert.deepEqual(state.payments, [])
+  const replay = await studio.cmd('import.apply', { ...input, fingerprint: preview.fingerprint })
+  assert.equal(replay.job.id, jobId)
+  assert.equal((await studio.state()).people.length, 13)
+
+  const { originals } = await studio.cmd('import.journal', { jobId })
+  assert.equal(originals[0].name, 'wellnessliving-all-clients.csv')
+  assert.equal(Buffer.from(originals[0].original.base64, 'base64').toString('utf8'), csv)
+  await run(async other => {
+    assert.deepEqual((await other.state()).people, [])
+    await other.cmd('import.journal', { jobId }, other.owner, 404)
+    await other.cmd('import.undo', { jobId }, other.owner, 404)
+    const otherPreview = await other.cmd('import.preview', input)
+    assert.deepEqual(otherPreview.conflicts, [])
+    const otherJob = await other.cmd('import.apply', { ...input, fingerprint: otherPreview.fingerprint })
+    assert.notEqual(otherJob.job.id, jobId)
+  }, { auth: { OWNER_EMAIL: 'other-owner@studio.example' } })
+  assert.equal((await studio.state()).people.length, 13)
+  const member = await studio.person('JournalReader')
+  await studio.cmd('import.preview', input, member.cookie, 403)
+  await studio.cmd('import.journal', { jobId }, member.cookie, 403)
+  let undo = await studio.cmd('import.undo', { jobId })
+  while (undo.job.state === 'undoing') undo = await studio.cmd('import.resume', { jobId })
+  assert.equal(undo.job.state, 'undone')
+  assert.deepEqual((await studio.state()).people.map(person => person.id), [member.id])
+}))
+
+test('WellnessLiving CSV uses named columns and refuses approval when every row is skipped', () => run(async studio => {
+  const csv = 'Home Location,Client,Email Address,Client ID\nDowntown,Leaf,leaf@example.test,001\n'
+  const preview = await studio.cmd('import.preview', { format, csv })
+  assert.deepEqual(preview.members.map(({ id, name, email }) => [id, name, email]), [['wellnessliving-001', 'Leaf', 'leaf@example.test']])
+  const empty = { format, csv: csv.replace('leaf@example.test', '') }
+  const rejected = await studio.cmd('import.preview', empty)
+  assert.deepEqual(rejected.members, [])
+  assert.equal(rejected.diagnostics[0].code, 'invalid_client_email')
+  await studio.cmd('import.apply', { ...empty, fingerprint: rejected.fingerprint }, studio.owner, 422)
+  assert.deepEqual((await studio.state()).people, [])
+}))

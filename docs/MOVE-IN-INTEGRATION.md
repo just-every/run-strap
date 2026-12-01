@@ -6,14 +6,16 @@ Owner instructions and the CSV format are in [Move members into Strap](MOVE-IN.m
 
 | Command | Input | Result |
 | --- | --- | --- |
-| `import.preview` | `{ csv }` | `{ format, fingerprint, counts, diagnostics, members, conflicts }` |
-| `import.apply` | `{ csv, fingerprint }` | `{ job }` |
+| `import.preview` | `{ format?, csv }` | `{ format, fingerprint, counts, diagnostics, members, conflicts }` |
+| `import.apply` | `{ format?, csv, fingerprint }` | `{ job }` |
 | `import.resume` | `{ jobId }` | `{ job }` |
 | `import.undo` | `{ jobId }` | `{ job }` |
 | `import.rollback` | `{ jobId }` | `{ job }` |
 | `import.journal` | `{ jobId }` | `{ job, originals, batches, undo }` |
 
-Job lists must filter `ik_jobs` by `destination='strap:members'`, `namespace='strap.mindbody.csv.v1'`, `mapping_version='mindbody-members-v1'` and the authenticated owner's `principal_id`. Detailed reads also enforce this binding. Render job/checkpoint states from the returned kit job; do not infer completion from an HTTP success.
+Use `format: 'wellnessliving'` for the All Clients CSV. The original member CSV remains the default. The WellnessLiving browser form carries the reviewed file as `csvBase64` in place of `csv` to preserve the bytes across review and apply.
+
+Job lists filter `ik_jobs` by `destination='strap:members'`, the registered namespace and mapping version pairs, and the authenticated owner's `principal_id`. Detailed reads also enforce this binding. Render job/checkpoint states from the returned kit job; do not infer completion from an HTTP success.
 
 Migration `0017_import_kit.sql` contains all Base D1 schema exports in initializer order and the native ownership table `st_import_people_revisions`. Product rows live in `st_people`; every import mutation increments `st_meta.version`. Native snapshots cover every person field, import revision, matching complete `st_records` rows and matching active/invited `oa_operators` rows. Both the observed set and dependency absence are fenced in the same transaction as reversal. No payroll identifier is used.
 

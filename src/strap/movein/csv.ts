@@ -8,7 +8,7 @@ export const formatName = 'Mindbody member CSV v1'
 const columns = ['MemberId', 'FirstName', 'LastName', 'Email']
 
 /** RFC 4180 quoting; diagnostic rows name the physical starting line. */
-function parse(text: string): { cells: string[]; line: number }[] {
+export function parseCsv(text: string): { cells: string[]; line: number }[] {
   const rows: { cells: string[]; line: number }[] = []
   let cells: string[] = [], cell = '', state: 'plain' | 'quoted' | 'closed' = 'plain', line = 1, start = 1
   const push = () => { cells.push(cell); rows.push({ cells, line: start }); cells = []; cell = ''; state = 'plain' }
@@ -16,7 +16,7 @@ function parse(text: string): { cells: string[]; line: number }[] {
     const ch = text[i]
     if (state === 'quoted') {
       if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++ } else state = 'closed' }
-      else { cell += ch; if (ch === '\n') line++ }
+      else { cell += ch; if (ch === '\n' || (ch === '\r' && text[i + 1] !== '\n')) line++ }
       continue
     }
     if (ch === '"') {
@@ -40,7 +40,7 @@ export function memberSource(value: unknown): SourceBundle {
   const csv = requiredText(value, 'csv'), bytes = Buffer.from(csv, 'utf8')
   if (bytes.length > 1_000_000) throw new ImportError('csv_too_large', 413, 'Member CSV is limited to 1,000,000 UTF-8 bytes')
   if (csv.includes('\0')) throw new ImportError('invalid_csv', 422)
-  const rows = parse(csv.replace(/^\uFEFF/, ''))
+  const rows = parseCsv(csv.replace(/^\uFEFF/, ''))
   if (!rows.length || rows[0].cells.length !== columns.length || rows[0].cells.some((v, i) => v !== columns[i])) {
     throw new ImportError('invalid_csv_headers', 422, `Use these exact headers: ${columns.join(',')}`)
   }

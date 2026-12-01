@@ -1,0 +1,136 @@
+import { Buffer } from 'node:buffer'
+import { canonicalJson, sha256 } from '../../modules/import-kit/src/d1/index.ts'
+import type { Diagnostic, SourceBundle, SourceRecord } from '../../modules/import-kit/src/types.ts'
+import { parseCsv } from './csv.ts'
+import { ImportError, requiredText } from './errors.ts'
+
+const artifact = 'wellnessliving-all-clients.csv'
+const maxBytes = 1_000_000
+const decoder = new TextDecoder('utf-8', { fatal: true })
+
+export const wellnessLiving = {
+  key: 'wellnessliving',
+  name: 'WellnessLiving All Clients CSV',
+  namespace: 'strap.wellnessliving.all-clients.csv.v1',
+  mappingVersion: 'wellnessliving-all-clients-v1',
+  source: wellnessLivingSource,
+}
+
+export async function wellnessLivingUpload(request: Request) {
+  // Multipart framing and the browser's file name add a small amount to the file.
+  const body = await request.arrayBuffer()
+  if (body.byteLength > maxBytes + 16_384) throw oversizedCsv()
+  let fields: FormData
+  try {
+    fields = await new Response(body, { headers: request.headers }).formData()
+  } catch {
+    throw new ImportError('invalid_csv', 422, 'Choose a WellnessLiving All Clients CSV file')
+  }
+  const files = fields.getAll('wellnessLivingFile')
+  const file = files[0]
+  if (files.length !== 1 || !file || typeof file === 'string' || !file.size) {
+    throw new ImportError('invalid_csv', 422, 'Choose a WellnessLiving All Clients CSV file')
+  }
+  if (file.size > maxBytes) throw oversizedCsv()
+  return { format: wellnessLiving.key, csvBase64: Buffer.from(await file.arrayBuffer()).toString('base64') }
+}
+
+function oversizedCsv() {
+  return new ImportError('csv_too_large', 413, 'Member CSV is limited to 1,000,000 UTF-8 bytes')
+}
+
+function sourceBytes(input: Record<string, unknown>) {
+  if (input.csvBase64 === undefined) return Buffer.from(requiredText(input.csv, 'csv'), 'utf8')
+  const base64 = requiredText(input.csvBase64, 'csv')
+  if (base64.length > 4 * Math.ceil(maxBytes / 3)) throw oversizedCsv()
+  const bytes = Buffer.from(base64, 'base64')
+  if (input.csv !== undefined || !bytes.length || bytes.toString('base64') !== base64) {
+    throw new ImportError('invalid_csv', 422, 'Use one valid CSV source')
+  }
+  return bytes
+}
+
+function wellnessLivingSource(input: Record<string, unknown>): SourceBundle {
+  const bytes = sourceBytes(input)
+  if (bytes.length > maxBytes) throw oversizedCsv()
+  let csv: string
+  try {
+    csv = decoder.decode(bytes)
+  } catch {
+    throw new ImportError('invalid_csv', 422, 'Select the CSV download encoded as UTF-8')
+  }
+  if (csv.includes('\0')) throw new ImportError('invalid_csv', 422, 'Select the CSV download from WellnessLiving')
+  const [header, ...rows] = parseCsv(csv)
+  const headings = header?.cells.map(value => value.trim().replace(/\s+/g, ' ').toLowerCase()) ?? []
+  const column = (...names: string[]) => {
+    const matches = headings.flatMap((heading, index) => names.includes(heading) ? [index] : [])
+    if (matches.length > 1) throw new ImportError('invalid_csv_headers', 422, `Select one column for ${names[0]}`)
+    return matches[0] ?? -1
+  }
+  const clientId = column('client id')
+  const emailAddress = column('email', 'email address', 'client email', 'email/username')
+  const firstName = column('first name')
+  const lastName = column('last name')
+  const fullName = column('client', 'client name', 'name')
+  if (clientId < 0 || emailAddress < 0 || (fullName < 0 && (firstName < 0 || lastName < 0))) {
+    throw new ImportError('invalid_csv_headers', 422, 'The All Clients CSV needs Client ID, Email, and First Name and Last Name or Client Name')
+  }
+  if (!rows.length || rows.length > 1000) throw new ImportError('invalid_member_count', 422, 'Import between 1 and 1000 client rows')
+
+  const diagnostics: Diagnostic[] = []
+  const skip = (line: number, code: string, reason: string) => {
+    diagnostics.push({ severity: 'warning', code, message: `Line ${line} skipped. ${reason}`, location: { artifact, row: line } })
+  }
+  const candidates = []
+  const seen = new Set<string>()
+  const ids = new Map<string, number>(), emails = new Map<string, number>()
+  for (const { cells, line } of rows) {
+    if (cells.every(value => !value.trim())) {
+      skip(line, 'blank_row', 'The row is empty.')
+      continue
+    }
+    if (cells.length !== headings.length) {
+      skip(line, 'invalid_csv_row', 'The row has a different number of fields than the header.')
+      continue
+    }
+    const field = (index: number) => cells[index]?.trim() ?? ''
+    const sourceId = field(clientId)
+    const name = [field(firstName), field(lastName)].filter(Boolean).join(' ') || field(fullName)
+    const email = field(emailAddress).toLowerCase()
+    if (!/^[a-zA-Z0-9]{1,100}$/.test(sourceId)) {
+      skip(line, 'invalid_client_id', 'A valid Client ID is required.')
+      continue
+    }
+    if (!name || name.length > 200 || /[\u0000-\u001f\u007f]/.test(name)) {
+      skip(line, 'invalid_client_name', 'A valid client name is required.')
+      continue
+    }
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      skip(line, 'invalid_client_email', 'A valid email is required.')
+      continue
+    }
+    const payload = { id: `wellnessliving-${sourceId}`, name, email }
+    const payloadHash = sha256(canonicalJson(payload))
+    if (seen.has(payloadHash)) {
+      skip(line, 'duplicate_row', 'The same client ID, name and email already appear in the file.')
+      continue
+    }
+    seen.add(payloadHash)
+    candidates.push({ sourceId, payload, payloadHash, line })
+    ids.set(sourceId, (ids.get(sourceId) ?? 0) + 1)
+    emails.set(email, (emails.get(email) ?? 0) + 1)
+  }
+
+  const records: SourceRecord[] = []
+  const artifactHash = sha256(bytes)
+  for (const { line, ...candidate } of candidates) {
+    if (ids.get(candidate.sourceId)! > 1 || emails.get(candidate.payload.email)! > 1) {
+      skip(line, 'conflicting_client', 'Different clients share this Client ID or email. Resolve the conflict before importing these clients.')
+      continue
+    }
+    records.push({ ...candidate, namespace: wellnessLiving.namespace, kind: 'member', artifactHash, location: { artifact, row: line } })
+  }
+  diagnostics.sort((a, b) => a.location!.row! - b.location!.row!)
+  return { records, diagnostics, artifacts: [{ name: artifact, sha256: artifactHash, size: bytes.length,
+    original: { status: 'available', base64: bytes.toString('base64') } }] }
+}
