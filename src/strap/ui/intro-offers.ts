@@ -34,7 +34,7 @@ export function introOffersPanel(s: any, chosen = '') {
       +`<p>Preview valid until ${when(s,p.validUntil)}. Eligibility is checked again on confirmation.</p>`
       +(expired ? '<p>Preview expired. Prepare a new one.</p>' : form('intro.purchase',path,hidden('id',p.id)+hidden('key',p.key)+request()+(staff ? channel() : '')+'<label class="check"><input type="checkbox" name="confirm" value="true" required> Confirm these exact intro terms and studio-balance charge.</label>','Confirm intro purchase'))+'</article>';
   }).join('');
-  const sales = data.sales.filter((r: any) => !chosen || r.personId === chosen).map((r: any) => `<article data-intro-sale="${h(r.id)}"><h3>${h(r.offerName)} · ${statusPill(r.expiresAt > new Date().toISOString() ? 'active' : 'expired')}</h3>`
+  const sales = data.sales.filter((r: any) => !chosen || r.personId === chosen).map((r: any) => `<article id="intro-sale-${h(r.id)}" data-intro-sale="${h(r.id)}"><h3>${h(r.offerName)} · ${statusPill(r.expiresAt > new Date().toISOString() ? 'active' : 'expired')}</h3>`
     +(staff ? `<p>${h(person(s,r.personId))}</p>` : '')+`<p>${r.credits} original visits · ${money(r.amountCents)} original charge. Starts ${when(s,r.startsAt)}; expires ${when(s,r.expiresAt)} (exclusive). See Class packs and Credit history for available visits and usage.</p>`
     +(staff && r.exceptionReason ? `<p>Eligibility exception: ${h(r.exceptionReason)}. Retained in staff history under the price right.</p>` : '')
     +'<p>Expiry alone creates no membership or invoice. <a href="#freezes">Review a separately offered recurring invoice agreement</a> to accept or decline; any agreement states its exact price, interval and first due date. No card or bank collection is authorized.</p></article>').join('');

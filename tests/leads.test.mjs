@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 import { leadsClock } from './leads-clock.mjs'
+import { fixedClock } from './fixed-clock.mjs'
 
 test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, external membership outcome and retained stage history through HTTP',{timeout:process.env.STRAP_PROOF_DIR?300000:120000},()=>run(async h=>{
   await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
@@ -139,6 +140,101 @@ test('RPT-005: first-source inquiries reconcile to retained stages and corrected
   assert.equal(JSON.parse(exit.value.tables.st_records.find(r=>r.id===lead.id).data).source,'Community event')
   if(process.env.STRAP_PROOF_DIR) await (await import('./lead-report-browser.mjs')).leadReportBrowser(h,{ana,unknown,ownerId})
 }))
+
+test('RPT-005: first-source intro purchases, confirmed conversion, lapse and allocated receipts agree on screen and HTTP',
+  {timeout:120000},t=>fixedClock(t,import.meta.url,'2032-01-05T12:00:00Z',()=>run(async h=>{
+  await h.confirmSetup(h.owner)
+  const ana=await h.person('ConversionAna'),ben=await h.person('ConversionBen'),coach=await h.person('ConversionCoach','instructor')
+  const ownerId=(await h.state()).actor.id
+  const inquiry=(p,source,requestId)=>h.cmd('lead.create',{personId:p.id,ownerId,source,requestId,
+    nextAction:'Follow up on the intro',dueAt:new Date(Date.now()+3600000).toISOString()})
+  const first=await inquiry(ana,'Website','funnel-website')
+  const other=await inquiry(ben,'Phone','funnel-phone')
+  const duplicate=await inquiry(ana,'Phone','funnel-duplicate')
+  const intro=await h.cmd('intro.offer.save',{name:'One day of Mat',days:1,credits:2,amountCents:5900,eligibility:'new',limit:'person',eligibleServices:['Mat']})
+  await h.cmd('lead.nurture.save',{introOfferId:intro.id,welcome:'Welcome to Mat.',guidance:'Bring water.',
+    offerText:'Keep practicing with these exact membership terms.',planName:'30 days of Mat',days:30,amountCents:12900})
+  const purchaseIntro=async p=>{
+    await h.cmd('intro.identity.verify',{personId:p.id,householdChecked:true,reason:'Verified eligibility with the member'})
+    const preview=await h.cmd('intro.preview',{offerId:intro.id,requestId:'funnel-preview'},p.cookie)
+    return h.cmd('intro.purchase',{id:preview.id,key:preview.key,confirm:true},p.cookie)
+  }
+  const anaSale=await purchaseIntro(ana),benSale=await purchaseIntro(ben)
+  await h.cmd('preferences.save',{revision:0,requestId:'funnel-consent',marketingInApp:true,
+    consentStatement:'Send me intro welcome and membership offers in my account'},ana.cookie)
+  const start=new Date(Date.now()+4000).toISOString(),end=new Date(Date.parse(start)+1000).toISOString()
+  const draft=await h.cmd('classes.prepare',{week:'2032-01-05',classes:[{title:'Mat',service:'Mat',room:'Mat room',start,end,capacity:4,instructorId:coach.id}]})
+  const entry=(await h.cmd('classes.publish',{id:draft.id})).classes[0]
+  const booking=await h.cmd('booking.book',{classId:entry.id},ana.cookie)
+  await h.cmd('attendance.checkin',{id:booking.id},coach.cookie)
+  await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(end)-Date.now()+25)))
+  const offer=(await h.cmd('lead.nurture.review',{})).offers.find(row=>row.personId===ana.id)
+  assert.ok(offer)
+  let owner=h.owner
+  const read=async(query='')=>{
+    const response=await h.send('/api/strap/reports/leads'+query,undefined,owner)
+    assert.equal(response.status,200)
+    return response.value
+  }
+  assert.deepEqual((await read()).rows.map(row=>row.introSales[0].status),['active','active'],'offering a membership does not confirm it')
+  const membership=await h.cmd('lead.nurture.purchase',{id:offer.id,key:offer.key,confirm:true,requestId:'funnel-conversion'},ana.cookie)
+  const charge=(await h.state()).charges.find(charge=>charge.packId===membership.id)
+  const receipt=await h.cmd('payment.record',{personId:ana.id,amountCents:6500,reference:'MAT-ALLOCATED'})
+  const allocation=await h.cmd('contract.prepayment.record',{packId:membership.id,chargeId:charge.id,paymentId:receipt.id,
+    amountCents:6000,reference:'MAT-ALLOCATION'})
+  const unallocated=await h.cmd('payment.record',{personId:ana.id,amountCents:2000,reference:'MAT-UNALLOCATED'})
+  await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:ben.id,credits:3,amountCents:4300,expiresAt:'2032-02-01T00:00:00Z'})).id})
+  assert.equal((await read()).totals.lapsedIntros,0)
+
+  // Advance the test-owned wall clock through expiry without editing retained sales.
+  const {readFile,writeFile,rename}=await import('node:fs/promises'),clock=process.env.STRAP_RECOVERY_CLOCK
+  await writeFile(clock+'.new',String(Number(await readFile(clock,'utf8'))+86460)+'\n')
+  await rename(clock+'.new',clock)
+  owner=await h.signIn(h.auth.OWNER_EMAIL)
+  const {totp}=await import('./mfa-helpers.mjs')
+  await h.cmd('mfa.verify',{code:totp(h.mfaOwner.secret)},owner)
+  const report=await read(),metric=row=>[row.members,row.inquiries,row.introPurchases,row.nativeMembershipConversions,row.lapsedIntros,row.billedCents,row.collectedCents]
+  assert.deepEqual(metric(report.totals),[2,3,2,1,1,24700,6000])
+  assert.deepEqual(metric(report.sources.find(row=>row.source==='Website')),[1,2,1,1,0,18800,6000])
+  assert.deepEqual(metric(report.sources.find(row=>row.source==='Phone')),[1,1,1,0,1,5900,0])
+  const converted=report.rows.find(row=>row.personId===ana.id)
+  const lapsed=report.rows.find(row=>row.personId===ben.id)
+  assert.deepEqual(converted.leadIds,[first.id,duplicate.id])
+  assert.deepEqual(lapsed.leadIds,[other.id])
+  assert.equal(converted.introSales[0].id,anaSale.id)
+  assert.equal(converted.introSales[0].status,'converted')
+  assert.equal(lapsed.introSales[0].id,benSale.id)
+  assert.equal(lapsed.introSales[0].status,'lapsed')
+  const [conversion]=converted.introSales[0].conversions
+  assert.deepEqual([conversion.kind,conversion.id,conversion.packId],['finite-membership',offer.id,membership.id])
+  assert.deepEqual(conversion.ledger.receipts.map(row=>[row.allocationId,row.paymentId,row.amountCents]),[[allocation.id,receipt.id,6000]])
+  assert.equal(JSON.stringify(report).includes(unallocated.id),false)
+
+  for(const [source,record] of [['Website',converted],['Phone',lapsed]]) {
+    const query='?funnelSource='+encodeURIComponent(' '+source+' ')
+    const filtered=await read(query)
+    assert.deepEqual(filtered.rows,[record])
+    const page=await h.send('/app/leads'+query,undefined,owner)
+    assert.equal(page.status,200)
+    const funnel=page.text.split('id="lead-funnel"')[1].split('</section>')[0]
+    assert.ok(funnel.includes(`${filtered.totals.introPurchases} intro purchases · ${filtered.totals.nativeMembershipConversions} converted members`))
+    assert.ok(funnel.includes(`${filtered.totals.lapsedIntros} lapsed intros`))
+    const dollars=cents=>'$'+(cents/100).toFixed(2)
+    assert.ok(funnel.includes(dollars(filtered.totals.billedCents)+' billed'))
+    assert.ok(funnel.includes(dollars(filtered.totals.collectedCents)+' collected'))
+    assert.ok(funnel.includes(source==='Website'?'Converted':'Intro lapsed'))
+    const [sale]=record.introSales
+    const links=[[sale.url,'intro-sale-'+sale.id],[sale.ledger.chargeUrl,'source-record'],
+      ...sale.conversions.flatMap(c=>[[c.url,'nurture-'+c.id],[c.ledger.chargeUrl,'source-record'],...c.ledger.receipts.map(r=>[r.url,'source-record'])])]
+    for(const [url,anchor] of links) {
+      assert.ok(funnel.includes(`href="${url}"`),url)
+      const detail=await h.send(url,undefined,owner)
+      assert.equal(detail.status,200,url)
+      assert.ok(detail.text.includes(`id="${anchor}"`),url)
+      if(anchor==='source-record') assert.ok(detail.text.includes(decodeURIComponent(url.split('=')[1].split('#')[0])))
+    }
+  }
+})))
 
 // One public-door journey shares actual elapsed routine sources across recovery
 // and agent preparation, including the owner-only private review boundary.

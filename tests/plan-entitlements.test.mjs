@@ -550,9 +550,11 @@ test('Intro offers: verified person and household eligibility, exact once-only s
 test('Intro conversion: expiry alone never renews; member accepts or declines exact native recurring invoices',()=>run(async h=>{
   await studio(h);
   const offer=await h.cmd('intro.offer.save',{name:'Two weeks then a choice',days:14,credits:3,amountCents:4900,eligibility:'new',limit:'person'});
+  const ownerId=(await h.state()).actor.id;
   const people=[];
   for(const name of ['IntroAccept','IntroDecline','IntroUnanswered']){
     const p=await h.person(name);people.push(p);
+    await h.cmd('lead.create',{personId:p.id,ownerId,source:'Front desk',requestId:'funnel-'+name,nextAction:'Follow up on recurring terms',dueAt:new Date(Date.now()+86400000).toISOString()});
     await h.cmd('intro.identity.verify',{personId:p.id,householdChecked:true,reason:'Verified before purchase'});
     const q=await h.cmd('intro.preview',{offerId:offer.id,requestId:'synthetic-strap-'+p.id},p.cookie);
     p.sale=await h.cmd('intro.purchase',{id:q.id,key:q.key,confirm:true},p.cookie);
@@ -564,6 +566,15 @@ test('Intro conversion: expiry alone never renews; member accepts or declines ex
   assert.deepEqual(await h.cmd('plan.recurring.accept',{id:a.id,key:a.key},accepted.cookie),a);
   assert.deepEqual([a.amountCents,a.credits,a.intervalMonths,a.firstDueAt,a.acknowledgement.actorId],[4900,3,1,accepted.sale.expiresAt,(await h.state(accepted.cookie)).actor.id]);
   await h.cmd('plan.recurring.stop',{id:declined.proposal.id,requestId:'synthetic-strap-830'},declined.cookie);
+  const funnel=async()=>{
+    const response=await h.send('/api/strap/reports/leads',undefined,h.owner);
+    assert.equal(response.status,200);
+    return response.value;
+  };
+  const pending=(await funnel()).rows.find(row=>row.personId===accepted.id).introSales[0];
+  assert.equal(pending.status,'awaiting-invoice');
+  assert.equal(pending.agreement.id,a.id);
+  assert.equal(pending.conversions.length,0);
   // Move only the stored clock boundary; purchases and decisions still enter via public commands.
   const due=new Date(Date.now()-1000).toISOString();
   for(const p of people){
@@ -573,6 +584,14 @@ test('Intro conversion: expiry alone never renews; member accepts or declines ex
   for(let i=0;i<2;i++)await(await h.mf.getWorker()).scheduled({cron:'* * * * *'});
   const state=await h.state();
   assert.deepEqual(state.recurring.invoices.map(i=>[i.personId,i.amountCents]),[[accepted.id,4900]]);
+  const report=await funnel(),converted=report.rows.find(row=>row.personId===accepted.id).introSales[0];
+  const [invoice]=state.recurring.invoices,[conversion]=converted.conversions;
+  assert.equal(converted.status,'converted');
+  assert.deepEqual([conversion.kind,conversion.id,conversion.ledger.chargeId],['recurring-invoice',invoice.id,invoice.chargeId]);
+  assert.deepEqual([report.totals.nativeMembershipConversions,report.totals.billedCents,report.totals.collectedCents],[1,19600,0]);
+  const drill=await h.send(conversion.url,undefined,h.owner);
+  assert.equal(drill.status,200);
+  assert.ok(drill.text.includes('id="invoice-'+invoice.id+'"'));
   assert.equal(state.packs.filter(p=>p.personId===accepted.id).length,2);
   for(const p of [declined,unanswered]){
     assert.equal(state.packs.filter(pack=>pack.personId===p.id).length,1);
