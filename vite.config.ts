@@ -20,8 +20,14 @@ const server = { fs: { allow: ['src', 'public', 'node_modules', 'deploy-site.jso
 function profileDefinition() {
   const file = process.env.STRAP_PROFILE
   if (!file) return {}
+  let value: unknown
   try {
-    return { __STRAP_PROFILE__: JSON.stringify(validateProfile(JSON.parse(readFileSync(file, 'utf8')))) }
+    value = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    throw new Error('Cannot load STRAP_PROFILE. Use a readable JSON profile file.')
+  }
+  try {
+    return { __STRAP_PROFILE__: JSON.stringify(validateProfile(value)) }
   } catch (error) {
     throw new Error(`Cannot load STRAP_PROFILE: ${error instanceof Error ? error.message : String(error)}`)
   }

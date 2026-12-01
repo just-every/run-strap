@@ -12,12 +12,13 @@ export function categoryLine(entry: { category?: string }) {
 
 export function categorySearch<T extends { category?: string }>(entries: T[], query: URLSearchParams, path: string) {
   const category = profile.classCategory
-  if (!category) return { entries, form: '', active: false }
+  const choices = [...new Set([...(category?.options ?? []), ...entries.flatMap(entry => entry.category ? [entry.category] : [])])]
+  if (!choices.length) return { entries, form: '', active: false }
   const selected = query.get('category') ?? ''
-  const choices = [...new Set([...category.options, ...entries.flatMap(entry => entry.category ? [entry.category] : [])])]
+  const label = category?.label ?? 'Category'
   return {
     entries: selected ? entries.filter(entry => entry.category === selected) : entries,
-    form: `<form class="form" method="get" action="${h(path)}" role="search" aria-label="Schedule">${select('category', category.label, [['', 'All categories'], ...choices.map(option => [option, option] as [string, string])], selected, '')}<button class="btn-quiet" type="submit">Search schedule</button></form>`,
+    form: `<form class="form" method="get" action="${h(path)}#schedule" role="search" aria-label="Schedule">${select('category', label, [['', 'All categories'], ...choices.map(option => [option, option] as [string, string])], selected, '')}<button class="btn-quiet" type="submit">Search schedule</button></form>`,
     active: selected !== '',
   }
 }

@@ -30,7 +30,7 @@ function bookAction(s: any, c: any) {
   const priority = rows(s, 'packs').some(p => p.personId === s.actor.personId && p.priorityBooking && packCanSeat(s, p, c) && packServiceEligible(p, c) && p.expiresAt > c.start && Date.parse(p.expiresAt) > Date.now())
   const open = windowState(c, priority)
   if (open === 'closed') return '<span class="chip quiet">Booking closed</span>'
-  if (open === 'not-open') return `<span class="chip quiet">Opens&nbsp;${when(s, priority && c.bookingWindow.priorityOpensAt ? c.bookingWindow.priorityOpensAt : c.bookingWindow.opensAt)}</span>`
+  if (open === 'not-open') return `<span class="chip quiet">Opens&nbsp;${when(s, priority && c.bookingWindow.priorityOpensAt ? c.bookingWindow.priorityOpensAt : c.bookingWindow.opensAt, c.timeZone)}</span>`
   // A member cannot see who else booked: a full class puts them on its waitlist.
   if (!eligiblePack(s, s.actor.personId, c)) return `<span class="chip quiet">${h(planReason(s, s.actor.personId, c) ?? `No credit for this ${scheduleCopy.item.toLowerCase()}`)}</span>`
   return form('booking.book', '/app', hidden('classId', c.id) + bookingSpot(c), c.occupancy.onlineOpen === 0 ? 'Join waitlist' : 'Book', 'primary', 'small')

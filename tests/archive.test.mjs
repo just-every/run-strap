@@ -16,6 +16,7 @@ import { harness } from './harness.mjs'
 import {seedPrivacyArchive,erasePrivacyArchive,assertPrivacyArchive,assertPrivacyRestored} from './privacy-archive.mjs'
 import { softwarePasskey, totp } from './mfa-helpers.mjs'
 import { reconstructExit } from './exit-receiver.mjs'
+import juniperProfile from '../examples/juniper-legal/profile.json' with { type: 'json' }
 import { acceptance, billingEdge, billingSucceeded } from './billing-sandbox.mjs'
 import { paymentEdge, paymentAuth, signedEvent, billingView } from './payment-fixtures.mjs';
 import { copyPost, evidenceCopyMailEdge } from './evidence-copy-journey.mjs'
@@ -123,7 +124,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
   try {
     for (const path of [source,restored,erased]) await checkout(path)
     await exec(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'),'d1','migrations','apply','foundation','--local'], { cwd:source, env:{...process.env,CI:'true',WRANGLER_SEND_METRICS:'false'}, maxBuffer:2e6 })
-    h=await harness({root:source,auth:billingAuth,outbound})
+    h=await harness({root:source,auth:billingAuth,outbound,profile:juniperProfile})
     assert.equal((await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})).status,303)
     const p=await h.cmd('person.save',{name:'Temporary joiner',email:'temporary@venue.example',role:'member',active:false})
     // APP-003: a staff-entered emergency contact is the third party's personal data and follows the member.
@@ -140,8 +141,9 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const draft = await h.cmd('pack.prepare',{personId:member.id,credits:5,amountCents:10000,expiresAt:'2099-12-01T00:00:00Z'})
     await h.cmd('pack.approve',{id:draft.id})
     await h.cmd('studio.save',{location:'New York studio',timeZone:'America/New_York'})
-    const week='2099-11-02', timetable=await h.cmd('classes.prepare',{week,classes:[{title:'Restored Pilates',start:week+'T10:00:00Z',end:week+'T11:00:00Z',capacity:12,instructorId:coach.id}]})
-    await h.cmd('classes.publish',{id:timetable.id})
+    const category = juniperProfile.classCategory.options[0]
+    const week='2099-11-02', timetable=await h.cmd('classes.prepare',{week,classes:[{title:'Restored Pilates',start:week+'T10:00:00Z',end:week+'T11:00:00Z',capacity:12,instructorId:coach.id,category}]})
+    const [categorizedClass] = (await h.cmd('classes.publish',{id:timetable.id})).classes
     const widgetProof=await publishWidget(h,(await h.state()).classes[0],coach);
     const archivedSelection=await widgetChoice(h);
     const archivedReturnCookie=(await h.send(archivedSelection.location,undefined,member.cookie)).cookie;
@@ -228,7 +230,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual(portable.tables.st_records.filter(r=>r.kind==='widgetClass').map(r=>JSON.parse(r.data)),[widgetProof.publication]);
     assert.ok(!('st_tax_connections' in portable.tables));assert.ok(!download.text.includes(billingAuth.STRIPE_TAX_TEST_KEY),'portable exit excludes the configured tax provider credential');
     assertPortableTax(portable,taxProof);
-    reconstructExit(portable,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse)
+    reconstructExit(portable,[csv,privacyFixture.csv],taxProof,privacyFixture.sharedCourse,categorizedClass)
     assertWaiverDocuments(portable,[signedBefore.value,guardianBefore.value,copyEvidenceBefore.value]);
     for(const table of ['st_evidence_copies','st_evidence_copy_mail'])assert.ok(!(table in portable.tables),'portable exit excludes initialized personal-copy credentials and mail review')
     for(const credential of [copyToken,copyRecord.token_hash,copyReview.connection_id])assert.ok(!download.text.includes(credential),'portable exit omits personal-copy authority')
@@ -309,6 +311,10 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual(restoredDownload.value.files,portable.files,'native restore reproduces the exact JSON and readable document bytes');
     assert.deepEqual(restoredDownload.value.manifest.documents.typedAffirmationFiles,portable.manifest.documents.typedAffirmationFiles,'native restore retains stable document relationships and file integrity');
     const restoredReservations=await h.state(restoredOwner)
+    assert.equal(restoredReservations.classes.find(record => record.id === categorizedClass.id).category, category)
+    const restoredSchedule = await h.send('/app/classes?category='+encodeURIComponent(category),undefined,restoredOwner)
+    assert.match(restoredSchedule.text, /Category: Workplace investigations/)
+    assert.doesNotMatch(restoredSchedule.text, /Juniper Legal/)
     assert.deepEqual(restoredReservations.intros.sales.find(r=>r.id===introSale.id),{...introSale,exceptionReason:null,eligibilityFailure:null,exceptionApprovedBy:null});
     const introAliasCookie=await h.signIn(introAlias.email);
     assert.equal((await h.cmd('intro.preview',{offerId:introOffer.id,requestId:'synthetic-strap-841'},introAliasCookie,409)).error,'intro_already_used','restored aliases retain the lifetime intro fence');

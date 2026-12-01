@@ -354,7 +354,7 @@
       "executable": false
     },
     "docs/ADAPTING.md": {
-      "sha256": "5382162200e494408ee79497ca1925b56aab03417b42ff24f0c1351486b6e1ee",
+      "sha256": "de5ffb2e429f5efd124317b638cbb7484a4b718b51e51e764b96c3fc9537e9ec",
       "executable": false
     },
     "docs/AGENT-COMMANDS.md": {
@@ -386,7 +386,7 @@
       "executable": false
     },
     "docs/EXIT-EXPORT.md": {
-      "sha256": "a27e855194cf62c83c27b9c8997d7da36e258322c122d6763a26c6a9b092070a",
+      "sha256": "852cf1b7388746aa117dfa3a09beb37f88e792db212cfa3c07cdb8a0980a66f8",
       "executable": false
     },
     "docs/getting-started.md": {
@@ -454,7 +454,7 @@
       "executable": false
     },
     "examples/juniper-legal/README.md": {
-      "sha256": "4223e4e2122eeb9c79108364d8194414e0a585aeddbd11ff0e77f312bf23ab2e",
+      "sha256": "664c29f1bf0009b5b63ec285eb520f65366a1ea2ad8af0913f321b3f19f8a1c1",
       "executable": false
     },
     "HOMEPAGE-VARIANTS.md": {
@@ -3294,7 +3294,7 @@
       "executable": false
     },
     "src/strap/domain/classes.ts": {
-      "sha256": "9ee61a3accbb1fc57e5bd6db36b99feb034b485dd4921ed2cedda27730fb65c8",
+      "sha256": "eaf5b0641566e72a904f961127b285937dbda5a3769dea15665ea6f0e35a3ea7",
       "executable": false
     },
     "src/strap/domain/client-appointment-changes.ts": {
@@ -3742,7 +3742,7 @@
       "executable": false
     },
     "src/strap/profile.ts": {
-      "sha256": "0121b8c1d575000f32a0a1bb02a74231ad50b29365dd1a4932c986256147e254",
+      "sha256": "644a849c8c036f089dec67fe558c868e65b1205ba4333e8f6517d7366286bbb3",
       "executable": false
     },
     "src/strap/readable.ts": {
@@ -3898,7 +3898,7 @@
       "executable": false
     },
     "src/strap/ui/booking-rules.ts": {
-      "sha256": "d428fc7b90ca57713f0a2f5f00a720adeb52f3538a6a9b57b044b46f5994dde2",
+      "sha256": "0dbf583f92bc57f73eb5aa01a44a9dbb398b9e8a9a695447d637597b714424d6",
       "executable": false
     },
     "src/strap/ui/booking-widget.ts": {
@@ -3910,7 +3910,7 @@
       "executable": false
     },
     "src/strap/ui/class-category.ts": {
-      "sha256": "a5beac3fc189f48e6428d5b17f62696d79d20a31ea8425e01db6f087519f5b29",
+      "sha256": "e1d200af69b64edee438cb284187d7ce798f5f14a4873ec2c809275997cc1e77",
       "executable": false
     },
     "src/strap/ui/class-reminders.ts": {
@@ -4046,7 +4046,7 @@
       "executable": false
     },
     "src/strap/ui/member.ts": {
-      "sha256": "bacd10fba302695b477ec04589082c9d273d039f2e3aac21212247008ac3dd3f",
+      "sha256": "972bd38556a8e123d1a5bfac9b8d2574fd9198bae250bf17a577625ae4857784",
       "executable": false
     },
     "src/strap/ui/message-settings.ts": {
@@ -4254,7 +4254,7 @@
       "executable": false
     },
     "tests/adaptation.test.mjs": {
-      "sha256": "c6a41cb8d4838ad8f387310678214ceb955ea5fa692bcea78092f3f885c2c4bc",
+      "sha256": "6838405b931bbf6af56035c45aa690c3fccfb17bb04d2451f7c26222d1dd22ad",
       "executable": false
     },
     "tests/appointment-policy-cases.mjs": {
@@ -4262,7 +4262,7 @@
       "executable": false
     },
     "tests/archive.test.mjs": {
-      "sha256": "eb7f6e0906f7383726cb815d245972b019508bf93034d14f554b94381bc19daf",
+      "sha256": "051fff42fce9d621135c8b5bd3d37442b61d172cb33fe6732e228ae9bec40835",
       "executable": false
     },
     "tests/attendance-browser.mjs": {
@@ -4470,7 +4470,7 @@
       "executable": false
     },
     "tests/exit-receiver.mjs": {
-      "sha256": "34ac8cf449ce386fcff48879f2a4bfab1b3e84f63cd05bc8db1527578031bef3",
+      "sha256": "5118ecd46ce0befe1e5d458dc8586a92016a1ee5f031bc628fd8c6d0bc60293a",
       "executable": false
     },
     "tests/fees-browser.mjs": {
@@ -4898,7 +4898,7 @@
       "executable": false
     },
     "tests/worker.ts": {
-      "sha256": "3fec369166bf05747f19b607efce5b00001aa91fec28a759c10be933be01b179",
+      "sha256": "2d298a34d246128c3ac730c078069dea0294440ba2fbcf486859434d159a0dd6",
       "executable": false
     },
     "tsconfig.json": {
@@ -4914,7 +4914,7 @@
       "executable": false
     },
     "vite.config.ts": {
-      "sha256": "542503f69ea1badfbbffc7b66a5670d3c286f6e52dbb1cf521ddc8c939ce378e",
+      "sha256": "02b1272872fc8416d879f8e2e00d6004c37b9e979289c3fb8f5aec2b962c2d56",
       "executable": false
     },
     "wrangler.jsonc": {
