@@ -43,7 +43,10 @@ test('LEAD-001: website and desk inquiries review into one member profile with a
   const staleIds=hiddenValue(reviewPage.text,'captureIds')
   assert.ok(staleIds)
   const deskAction='/app/action?name=lead.capture.desk&returnTo=%2Fapp%2Fpeople'
-  assert.equal((await submitForm(deskAction,{...desk,contactAllowed:'false'},staff.cookie)).status,303)
+  const deskSaved=await submitForm(deskAction,{...desk,contactAllowed:'false'},staff.cookie)
+  assert.equal(deskSaved.status,303)
+  const flash=deskSaved.headers.get('set-cookie').split(';')[0]
+  assert.match((await h.send(deskSaved.headers.get('location'),undefined,`${staff.cookie}; ${flash}`)).text,/Desk inquiry recorded for owner review/)
   assert.deepEqual(await h.cmd('lead.capture.desk',desk,staff.cookie),{received:true})
   const pending=await h.state()
   assert.equal(pending.people.filter(p=>p.email===email).length,0)
@@ -57,8 +60,10 @@ test('LEAD-001: website and desk inquiries review into one member profile with a
     nextAction:'Review interest in a starter class',dueAt:'2099-01-01T13:00:00',requestId:'review-captured-inquiry'}
   await h.cmd('lead.capture.review',review,staff.cookie,403)
   await h.cmd('lead.capture.review',{...review,captureIds:staleIds,dueAt:review.dueAt+'Z'},h.owner,409)
-  assert.equal((await submitForm('/app/action?name=lead.capture.review&returnTo=%2Fapp%2Fleads',review,h.owner)).status,303)
+  const approved=await submitForm('/app/action?name=lead.capture.review&returnTo=%2Fapp%2Fleads',review,h.owner)
+  assert.equal(approved.status,303)
   const lead=await h.cmd('lead.capture.review',{...review,dueAt:review.dueAt+'Z'})
+  assert.equal(approved.headers.get('location'),'/app/leads?lead='+encodeURIComponent(lead.id)+'#lead')
   assert.equal(lead.source,'Website')
   const {personId}=lead
   assert.equal((await h.state()).people.filter(p=>p.email===email).length,1)
@@ -107,6 +112,17 @@ test('LEAD-001: website and desk inquiries review into one member profile with a
   const exit=await h.send('/api/strap/exit.json',undefined,h.owner)
   assert.equal(exit.status,200)
   assert.equal(exit.value.tables.st_records.filter(r=>r.kind==='leadCapture'&&JSON.parse(r.data).leadId===lead.id).length,3)
+  const erasure=await h.cmd('privacy.request',{personId,type:'erasure',channel:'desk',requestId:'erase-reviewed-inquiry'})
+  await h.cmd('privacy.verify',{id:erasure.id,method:'in-person-document',confirm:true})
+  const removal=await h.cmd('privacy.erase.prepare',{id:erasure.id,obligations:'retain',documents:'delete',reason:'Retain the intro balance',
+    retainUntil:'2099-12-31T00:00:00Z',retireAccess:true})
+  await h.cmd('privacy.erase.confirm',{id:removal.id,confirm:true})
+  assert.equal(await (await submitForm('/inquiry',website)).text(),receipt)
+  const afterErasure=await h.state()
+  assert.equal(afterErasure.pipeline.pendingInquiries.length,0)
+  assert.equal(afterErasure.pipeline.captureSources.length,0)
+  assert.equal(afterErasure.pipeline.leads.length,0)
+  assert.equal(afterErasure.charges.find(c=>c.introSaleId===sale.id).amountCents,2500)
 }))
 
 test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, external membership outcome and retained stage history through HTTP',{timeout:process.env.STRAP_PROOF_DIR?300000:120000},()=>run(async h=>{

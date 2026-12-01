@@ -22,6 +22,7 @@ const open = (stage: string) => stage !== 'membership' && stage !== 'lost';
 export const externalOutcomeLabel = 'Owner-recorded external outcome only';
 export const inquiryContactStatement = 'The studio may email me about this inquiry.';
 const captureSource = {website:'Website',desk:'Front desk'} as const;
+const captureOrder = (a: RecordData,b: RecordData) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id);
 
 /** Request identity is shared by all lead commands for this native actor. */
 async function request(tx: Transaction, input: Record<string,unknown>, command: string) {
@@ -138,7 +139,7 @@ export function captureDeskInquiry(tx: Transaction, input: Record<string,unknown
 
 function pendingInquiries(state: State) {
   const groups = new Map<string,RecordData[]>();
-  for (const source of list(state,'leadCapture')) {
+  for (const source of list(state,'leadCapture').sort(captureOrder)) {
     if (source.leadId) continue;
     const sources = groups.get(source.email) ?? [];
     sources.push(source);
@@ -246,7 +247,7 @@ export function leadSnapshot(state: State, who: Actor) {
   const queue = leads.filter(lead => open(lead.stage)).sort((a,b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
   const events = list(state,'leadEvent').sort((a,b) => a.at.localeCompare(b.at) || a.after.version-b.after.version || a.id.localeCompare(b.id));
   const stages = leadStages.map(stage => ({stage,count:leads.filter(lead => lead.stage === stage).length,overdue:leads.filter(lead => lead.stage === stage && lead.overdue).length}));
-  const captureSources = list(state,'leadCapture').filter(source => source.leadId);
+  const captureSources = list(state,'leadCapture').filter(source => source.leadId).sort(captureOrder);
   const introPurchases = list(state,'introSale').flatMap(sale => {
     const lead = captureSources.find(source => source.personId === sale.personId);
     return lead ? [{leadId:lead.leadId,saleId:sale.id,personId:sale.personId,offerName:sale.offerName,at:sale.createdAt}] : [];

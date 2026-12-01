@@ -462,6 +462,8 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         }
         if (['agent.create','integration.create','integration.rotate','kiosk.pair'].includes(name)) return actionResultRedirect(env, who, back, { result })
         if (name === 'person.invite') return actionResultRedirect(env, who, back, { message: (result as { message: string }).message })
+        if (name === 'lead.capture.desk') return actionResultRedirect(env, who, back, { message: 'Desk inquiry recorded for owner review.' })
+        if (name === 'lead.capture.review') return actionResultRedirect(env, who, '/app/leads?lead='+encodeURIComponent((result as { id: string }).id)+'#lead', { message: 'Inquiry reviewed and linked to the member profile.' })
         if (name === 'payment.record') return actionResultRedirect(env, who, back, { message: `Payment ${(result as { reference: string }).reference} recorded.` })
         if (name === 'person.erase') return actionResultRedirect(env, who, back, { message: 'Personal data erased.' })
         if(name==='privacy.export' || name==='privacy.retained')return new Response(JSON.stringify(result,null,2)+'\n',{headers:{...headers,'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="strap-privacy.json"'}})

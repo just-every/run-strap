@@ -10,9 +10,8 @@ import { privacyBillingKinds,retireBilling } from './privacy-billing';
 import { relationshipKinds,redactRelationship } from './privacy-related';
 import { retireD1ImportCustody, type D1Sql } from '../modules/import-kit/src/d1/index';
 
-const disposable=new Set('memberCheckin memberProfile memberNote memberMessage memberPreference memberPreferenceEvent messagePreference messagePreferenceEvent messagePreferenceLaunch memberInvitation notice waiverLaunch waiverTabletLaunch intakeResponse intakeTabletLaunch attendanceAvailability attendancePlan renewalFollowup recognition recognitionLaunch recognitionPreference recognitionPreferenceEvent recoveryTask successProposal successTask reminderTask reminderTaskEvent classReminder marketingMessage marketingSuppression marketingSyncPending smsConsentReceipt smsTestSubmission smsTestInbound smsTestStatus privacyReview absencePreview'.split(' '));
+const disposable=new Set('memberCheckin memberProfile memberNote memberMessage memberPreference memberPreferenceEvent messagePreference messagePreferenceEvent messagePreferenceLaunch memberInvitation notice waiverLaunch waiverTabletLaunch intakeResponse intakeTabletLaunch attendanceAvailability attendancePlan renewalFollowup recognition recognitionLaunch recognitionPreference recognitionPreferenceEvent recoveryTask successProposal successTask reminderTask reminderTaskEvent classReminder marketingMessage marketingSuppression marketingSyncPending smsConsentReceipt smsTestSubmission smsTestInbound smsTestStatus privacyReview absencePreview leadCapture'.split(' '));
 const automationKinds=new Set(['automationTask','automationOutcome','automationEvent','automationDeliveryPreview','automationDelivery','nurtureEnrollment','nurtureTask','nurtureOffer','introPreview']);
-const inquiryKinds=new Set(['lead','leadEvent','leadCapture']);
 const financial=new Set('pack packCreditEvent packLocationChange charge payment booking approval introSale introIdentity introIdentityLink introIdentityEvent absence makeupCredit courseEnrollment courseEnrollmentPreview courseWithdrawalPreview'.split(' '));
 const auditKinds=new Set(['profileChange','staffAction','bookingAction','staffAccessEvent','payoutAccessEvent']);
 const scopeKinds=new Set('staffAccess memberRecordGrant waiverSigningGrant appointmentBookingGrant attendanceBookingGrant intakeSensitiveGrant retailStaffGrant'.split(' '));
@@ -41,7 +40,9 @@ function sharedSubjectRecord(state: State, kind: string, data: RecordData, membe
 }
 function supportedRecords(state: State, member: Person) {
   const records=subjectRecords(state,member);
-  const unsupported=records.filter(({kind,data})=>!disposable.has(kind)&&!inquiryKinds.has(kind)&&!automationKinds.has(kind)&&!financial.has(kind)&&!auditKinds.has(kind)&&!scopeKinds.has(kind)&&!relationshipKinds.has(kind)&&!privacyBillingKinds.has(kind)&&kind!=='acknowledgement'&&!(kind==='draft'&&['pack','reminder'].includes(data.type)));
+  const capturedLeadIds = new Set(records.filter(({kind,data})=>kind==='leadCapture' && data.personId===member.id && data.leadId).map(({data})=>data.leadId));
+  const unsupported=records.filter(({kind,data})=>!disposable.has(kind)&&!automationKinds.has(kind)&&!financial.has(kind)&&!auditKinds.has(kind)&&!scopeKinds.has(kind)&&!relationshipKinds.has(kind)&&!privacyBillingKinds.has(kind)&&kind!=='acknowledgement'&&!(kind==='draft'&&['pack','reminder'].includes(data.type))
+    && !(kind === 'lead' && capturedLeadIds.has(data.id)) && !(kind === 'leadEvent' && capturedLeadIds.has(data.leadId)));
   insist(!unsupported.length,'privacy_related_work_requires_review:'+ [...new Set(unsupported.map(r=>r.kind))].sort().join(','),409);
   const shared=records.some(({data,kind})=>!auditKinds.has(kind) && !scopeKinds.has(kind) && !relationshipKinds.has(kind) && data.personId && data.personId!==member.id && !sharedSubjectRecord(state,kind,data,member.id) && !(kind==='charge'&&data.forPersonId===member.id));
   insist(!shared,'privacy_shared_member_work_requires_review',409);
