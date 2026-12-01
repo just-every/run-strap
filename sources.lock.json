@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8d1e13c3120fcbc96f0a98a41332d7e1688c9fa1aa90f857011a43614092ef39",
+      "sha256": "d538dd358cf08f2c0cc087c6e540b3272144789719a268427868cafe847a8ada",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "fef08dff89c3881c8314236b0bace5f087d11cce76854072745527119a7ac78a",
+      "sha256": "6cc1800b3c3f4d14d87c0db1a893ec6831e1c03319179717f62cab3162cba225",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "f99ef1e01d1b3185a179c56126faced0a7124c06664871d73311f166af4fe02a",
+      "sha256": "7d78896f3c746be08449783cd62573d28c93b7ead580a94c491d8000c7989bae",
       "executable": false
     },
     "docs/classes.md": {
@@ -3306,7 +3306,7 @@
       "executable": false
     },
     "src/strap/domain/contract-billing.ts": {
-      "sha256": "e58b853407fe5e98c1c7b2173c0db424e71f50f467a2c625a889c9900caea292",
+      "sha256": "e717700a65a260656dd70cf637cf66d0a279840098b091ffffb3b78d441ca17c",
       "executable": false
     },
     "src/strap/domain/contract-cancellations.ts": {
@@ -3730,7 +3730,7 @@
       "executable": false
     },
     "src/strap/renewal-forecast.ts": {
-      "sha256": "586568c9fbfd00e0367d10f97bd7e6138c6e3b9f7ddf36ce69881bebad4fc207",
+      "sha256": "9a6c6601bfd75263efcc77088d6ecf97b60912785d9f73d4fb3c65289002fb7b",
       "executable": false
     },
     "src/strap/report-exports.ts": {
@@ -4242,7 +4242,7 @@
       "executable": false
     },
     "tests/archive.test.mjs": {
-      "sha256": "eb7f6e0906f7383726cb815d245972b019508bf93034d14f554b94381bc19daf",
+      "sha256": "58d728eab0c8f5d04d21496bf24b7b8e33e1240a1ba3d17266bcfbb4a978df0b",
       "executable": false
     },
     "tests/attendance-browser.mjs": {
@@ -4606,7 +4606,7 @@
       "executable": false
     },
     "tests/plan-changes.test.mjs": {
-      "sha256": "084fc3c02c971ba0d59a28a6032bcd6154318e925624c247f68c3289bcb81b31",
+      "sha256": "15f16c7fb67eb4c6d856d381a64a935e9d681e60b677e8a697305218ffb17b42",
       "executable": false
     },
     "tests/plan-entitlements-browser.mjs": {
@@ -4710,7 +4710,7 @@
       "executable": false
     },
     "tests/reports.test.mjs": {
-      "sha256": "95288b8510926027040e258f95995e4d7e0bedcf261d38b2264c0488a16200ab",
+      "sha256": "29956023fe179cbae56482022d60d990d4297b0053bfedf7c8b0da491e4985c7",
       "executable": false
     },
     "tests/reservations-browser.mjs": {

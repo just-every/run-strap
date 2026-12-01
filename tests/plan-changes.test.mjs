@@ -295,6 +295,10 @@ test('PLAN-006 / BILL-005: calendar freezes retain paid allowances, caps and exa
   const at=new Date(),due=new Date(at.getTime()+20*86400000).toISOString(),accepted=new Date(at);accepted.setUTCFullYear(accepted.getUTCFullYear()-1);accepted.setUTCDate(accepted.getUTCDate()+20);
   await saveRecord('recurringTerms',{...annual,acceptedAt:accepted.toISOString(),nextRenewalAt:due});await saveRecord('pack',{...invoicePack,expiresAt:due});
   const overdue=new Date(at);overdue.setUTCMonth(overdue.getUTCMonth()-3);await saveRecord('recurringTerms',{...old,nextRenewalAt:overdue.toISOString()});await saveRecord('pack',{...oldPack,expiresAt:overdue.toISOString()});
+  const forecast = await h.send('/api/strap/reports/renewal-forecast',undefined,h.owner);
+  assert.equal(forecast.status,200,forecast.text);
+  assert.equal(forecast.value.rows.find(row=>row.agreementId===old.id).status,'needs_review');
+  assert.deepEqual(forecast.value.totals,{invoiceCount:1,expectedCents:annual.amountCents});
   await h.mf.getWorker().then(w=>w.scheduled());await h.mf.getWorker().then(w=>w.scheduled());
   let billing=(await h.state()).recurring;
   const reminders=billing.reminders.filter(r=>r.recurringTermsId===annual.id);assert.ok(reminders.some(r=>r.kinds.includes('annual')));assert.ok(reminders.some(r=>r.kinds.includes('renewal')));
@@ -405,6 +409,11 @@ test('PLAN-008: scheduled annual and price disclosures retain accepted terms, de
     const pricedPack=await buy(),priceProposal=await h.cmd('plan.recurring.prepare',{packId:pricedPack.id,intervalMonths:12,requestId:'synthetic-strap-price-agreement'});
     const priceTerms=await h.cmd('plan.recurring.accept',{id:priceProposal.id,key:priceProposal.key},member.cookie);
     const priceNotice=await h.cmd('plan.disclosure.schedule',{termsId:priceTerms.id,leadDays:30,proposedAmountCents:12000,requestId:'synthetic-strap-price-notice'});
+    const forecastRow = async terms => {
+      const report = await h.send('/api/strap/reports/renewal-forecast',undefined,h.owner)
+      assert.equal(report.status,200,report.text)
+      return report.value.rows.find(row => row.agreementId === terms.id)
+    }
     await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.sendAt',?) WHERE id=?").bind(at(-1),priceNotice.id).run();await(await h.mf.getWorker()).scheduled();
     await h.cmd('plan.disclosure.accept',{id:priceNotice.id,key:priceNotice.key},h.owner,403);
     await h.cmd('plan.disclosure.accept',{id:priceNotice.id,key:priceNotice.key},other.cookie,404);
@@ -413,11 +422,14 @@ test('PLAN-008: scheduled annual and price disclosures retain accepted terms, de
     await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.deliveredAt',?) WHERE id=?").bind(new Date(Date.parse(shown.dueAt)-29*day).toISOString(),shown.id).run();
     await h.cmd('plan.disclosure.accept',{id:shown.id,key:shown.key},member.cookie,409);
     await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.deliveredAt',?) WHERE id=?").bind(shown.deliveredAt,shown.id).run();
+    assert.equal((await forecastRow(priceTerms)).amountCents,10000,'the proposed price requires personal acceptance')
     if(process.env.STRAP_PROOF_DIR)await(await import('./renewal-disclosures-browser.mjs')).priceAcceptanceBrowser(h,{member,terms:priceTerms,disclosure:priceNotice});
     const price=await h.cmd('plan.disclosure.accept',{id:priceNotice.id,key:priceNotice.key},member.cookie);
     assert.deepEqual(await h.cmd('plan.disclosure.accept',{id:priceNotice.id,key:priceNotice.key},member.cookie),price);
     assert.equal((await h.state()).recurring.terms.find(t=>t.id===priceTerms.id).amountCents,10000,'accepted future price is not charged early');
     assert.equal(price.acceptanceText,price.consent);assert.equal(price.acceptanceKey,price.key);
+    const priced = await forecastRow(priceTerms)
+    assert.deepEqual([priced.dueAt,priced.amountCents,priced.status],[priceNotice.dueAt,12000,'scheduled'])
     // The retained accepted fixtures cross their next due instant together, as with the existing freeze calendar journey.
     const due=new Date(Date.now()+1500).toISOString(),consent=price.consent.replaceAll(price.dueAt,due);
     const key=JSON.stringify([price.id,priceTerms.id,priceTerms.key,pricedPack.id,due,10000,12000,consent]);
@@ -441,6 +453,8 @@ test('PLAN-008: scheduled annual and price disclosures retain accepted terms, de
     await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(changedDue)-Date.now()+30)));await(await h.mf.getWorker()).scheduled();
     assert.equal((await h.state()).recurring.terms.find(t=>t.id===staleTerms.id).failure,'accepted_price_source_changed');
     assert.equal((await h.state()).recurring.invoices.filter(i=>i.recurringTermsId===staleTerms.id).length,0,'a changed due date cannot reuse an accepted price silently');
+    const stale = await forecastRow(staleTerms)
+    assert.deepEqual([stale.dueAt,stale.amountCents,stale.status],[changedDue,null,'needs_review'])
     const finite=await buy(),expiryNotice=await h.cmd('plan.disclosure.schedule',{packId:finite.id,leadDays:7,requestId:'synthetic-strap-expiry'});
     assert.equal(expiryNotice.purchaseBasis.draftId,(await h.state()).packs.find(p=>p.id===finite.id).draftId);
     await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.sendAt',?) WHERE id=?").bind(at(-1),expiryNotice.id).run();await(await h.mf.getWorker()).scheduled();await(await h.mf.getWorker()).scheduled();

@@ -143,6 +143,9 @@ export function recurringInvoicePrice(state: State, terms: RecordData, packId: s
   return {amendment,amountCents:amendment?.proposedAmountCents ?? terms.amountCents};
 }
 
+export const recurringInvoiceTermEnd = (terms: RecordData) =>
+  nextInvoiceAt(terms.nextRenewalAt,terms.intervalMonths,terms.billingDay,terms.timeZone);
+
 /** One sweep issues only the current due period; elapsed periods require review. */
 export async function applyDueRecurringInvoices(tx: Transaction) {
   const at = now(), connection = await readBillingConnection(tx.db);
@@ -155,7 +158,7 @@ export async function applyDueRecurringInvoices(tx: Transaction) {
     remindRecurringTerms(tx,terms,at);
     if (terms.status !== 'active' || terms.nextRenewalAt > at) continue;
     if (recurringFreezeAtDue(tx.state,terms)) continue;
-    const due = terms.nextRenewalAt, expiresAt = nextInvoiceAt(due,terms.intervalMonths,terms.billingDay,terms.timeZone);
+    const due = terms.nextRenewalAt, expiresAt = recurringInvoiceTermEnd(terms);
     insist(expiresAt > due,'invalid_billing_cycle',409);
     if (expiresAt <= at) {
       tx.put('recurringTerms',{...terms,status:'needs_review',failure:'billing_period_already_ended',failedAt:at,reviewDueAt:due,reviewTermEndAt:expiresAt}); continue;

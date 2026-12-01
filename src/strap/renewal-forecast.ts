@@ -1,4 +1,4 @@
-import { recurringConnectionCurrent, recurringFreezeAtDue, recurringInvoicePrice, recurringInvoiceSourceIssue, type BillingConnection } from './domain/contract-billing'
+import { recurringConnectionCurrent, recurringFreezeAtDue, recurringInvoicePrice, recurringInvoiceSourceIssue, recurringInvoiceTermEnd, type BillingConnection } from './domain/contract-billing'
 import { locationOf, locations } from './domain/locations'
 import { hasStaffRight } from './domain/staff-rights'
 import { insist, list, now, type Actor, type State } from './domain/types'
@@ -26,33 +26,35 @@ export function renewalForecast(state: State, who: Actor, connection: BillingCon
   const candidates = list(state,'recurringTerms').flatMap(terms => {
     const dueAt: string = terms.nextRenewalAt
     const person = people.get(terms.personId)
-    if (!terms.acceptedAt || !terms.acceptedBy || terms.erased || !person || person.erasedAt || !dueAt || dueAt < generatedAt) return []
+    if (!terms.acceptedAt || !terms.acceptedBy || terms.erased || !person || person.erasedAt || !dueAt) return []
 
     const cancellation = state.records.get(terms.cancellationId)?.data
     const canceled = cancellation?.termsId === terms.id && ['scheduled','applied'].includes(cancellation.status)
+    const timeZone: string = terms.timeZone
+    const date = localDate(dueAt,timeZone)
+    if (canceled && date < localDate(generatedAt,timeZone)) return []
     if (!canceled && !['active','needs_review','needs_reconnection'].includes(terms.status)) return []
     if (state.records.has(`invoice:${terms.id}:${dueAt}`)) return []
 
     const currentPack = state.records.get(terms.currentPackId)
-    if (currentPack?.kind !== 'pack') return []
-    const pack = currentPack.data
-    const soldPack = state.records.get(terms.packId)?.data ?? pack
-    const locationId: string = terms.locationId ?? locationOf(soldPack)
+    const pack = currentPack?.kind === 'pack' ? currentPack.data : null
+    const soldPack = state.records.get(terms.packId)
+    const locationId: string = terms.locationId ?? (soldPack?.kind === 'pack' ? locationOf(soldPack.data) : 'unattributed')
     if (who.staffAccess && !hasStaffRight(state,who,'exports',person.id,locationId)) return []
 
-    const price = recurringInvoicePrice(state,terms,pack.id)
+    const price = recurringInvoicePrice(state,terms,terms.currentPackId)
     let status = 'scheduled'
     if (canceled) status = 'canceled'
     else if (terms.status === 'needs_reconnection' || !recurringConnectionCurrent(terms,connection,origin)) status = 'needs_reconnection'
     else if (terms.status === 'needs_review') status = 'needs_review'
     else if (recurringFreezeAtDue(state,terms)) status = 'suspended'
-    else if (!price || recurringInvoiceSourceIssue(state,terms,pack)) status = 'needs_review'
+    else if (!pack || !price || recurringInvoiceSourceIssue(state,terms,pack) ||
+      (dueAt <= generatedAt && recurringInvoiceTermEnd(terms) <= generatedAt)) status = 'needs_review'
 
-    const timeZone: string = terms.timeZone
     return [{
       agreementId: terms.id as string, personId: person.id, member: person.name,
-      locationId, location: placeNames.get(locationId) ?? (locationId === 'studio' ? 'Original studio' : 'Former location'),
-      plan: reportPlan(terms), date: localDate(dueAt,timeZone), dueAt, timeZone,
+      locationId, location: placeNames.get(locationId) ?? (locationId === 'unattributed' ? 'Unattributed' : locationId === 'studio' ? 'Original studio' : 'Former location'),
+      plan: reportPlan(terms), date, dueAt, timeZone,
       status, amountCents: (price?.amountCents ?? null) as number | null,
       terminationDate: canceled ? localDate(cancellation.effectiveAt,timeZone) : null,
     }]

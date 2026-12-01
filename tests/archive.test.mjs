@@ -509,6 +509,11 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(before.recurring.invoices.length,0)
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_contract_connections').first()).count,1)
     assert.equal((await h.db.prepare('SELECT COUNT(*) AS count FROM st_disclosure_connections').first()).count,1);
+    const forecastPath = '/api/strap/reports/renewal-forecast'
+    const liveForecast = await h.send(forecastPath,undefined,h.owner)
+    assert.equal(liveForecast.status,200,liveForecast.text)
+    const liveRow = liveForecast.value.rows.find(row => row.agreementId === agreed.id)
+    assert.equal(liveRow.status,'scheduled')
     await h.close();h=null
     const archive=join(temporary,'billing.rer')
     await command(source,['export','--output',archive,'--no-queue'])
@@ -527,6 +532,10 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(h.auth.STRIPE_BILLING_TEST_KEY,billingAuth.STRIPE_BILLING_TEST_KEY,'provider key is unchanged while local payment execution authority is excluded');
     assert.equal((await h.db.prepare('SELECT count(*) AS count FROM st_payment_connections').first()).count,0);
     const state=()=>h.state(restoredOwner)
+    const restoredForecast = await h.send(forecastPath,undefined,restoredOwner)
+    assert.equal(restoredForecast.status,200,restoredForecast.text)
+    assert.deepEqual(restoredForecast.value.rows.find(row => row.agreementId === agreed.id),{...liveRow,status:'needs_reconnection'})
+    assert.deepEqual(restoredForecast.value.totals,{invoiceCount:0,expectedCents:0})
     await(await import('./catalog-cases.mjs')).assertCatalogRestored(h,catalogData,restoredOwner);
     const restoredCatalogMember=await h.signIn(catalogMember.email);
     const catalogReceipt=await h.send('/app/packs',undefined,restoredCatalogMember);
