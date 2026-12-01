@@ -3266,7 +3266,7 @@
       "executable": false
     },
     "src/strap/domain/bookings.ts": {
-      "sha256": "b73d1b904a5cef1f883b2bb810b71ac1a101b081436e77900923da078c415a83",
+      "sha256": "5263a9a2c03379040038bddd8fe8a35d48caa0067b24ec70fcf5e728e0dac54c",
       "executable": false
     },
     "src/strap/domain/cancellation-calendar.ts": {
@@ -3794,7 +3794,7 @@
       "executable": false
     },
     "src/strap/signing-tablet.ts": {
-      "sha256": "13fa70e5ed469e0db2ae094a495ffa726ce5a1bc6f84de873957324cecb30f78",
+      "sha256": "26cfcc988a15c17f41ca96c4d3e6978f1b2a428101b94e922b864e139a5fc151",
       "executable": false
     },
     "src/strap/spreadsheet.ts": {
