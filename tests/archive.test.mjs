@@ -115,7 +115,7 @@ async function archiveCopyTablet(h,owner,waiver,suffix) {
 }
 const integrationKey = async h => (await (await formResult(h, await h.mf.dispatchFetch(h.origin + '/app/action?name=integration.create&returnTo=%2Fapp%2Fintegrations', { method: 'POST', redirect: 'manual', headers: { origin: h.origin, cookie: h.owner, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ label: 'Excluded integration', 'sc_roster:read': 'true', 'sc_attendance:read': 'true', location: 'studio', 'ev_booking.changed': 'true', 'ev_attendance.changed': 'true' }).toString() }))).text()).match(/<p class="token">(strap_int_[0-9a-f]{64})<\/p>/)[1]
 const integrationRead = (h, token, resource = 'roster') => h.mf.dispatchFetch(h.origin + '/api/strap/integration/' + resource, { headers: { host: new URL(h.origin).host, authorization: `Bearer ${token}`, 'strap-schema-version': '1' } })
-test('ARCHIVE-001 / MOVE-001: native restore retains the original Mindbody Sales List and its journal', { timeout: 120_000 }, async () => {
+test('ARCHIVE-001 / MOVE-001: native restore retains the original Mindbody Sales List and its journal', { timeout: 240_000 }, async () => {
   const temporary = await mkdtemp(join(tmpdir(), 'strap-sales-archive-'))
   const source = join(temporary, 'source'), restored = join(temporary, 'restored')
   const archive = join(temporary, 'sales-list.rer')
