@@ -720,8 +720,11 @@ test('RPT-003: reviewed eighteen-month historical terms join native cutover rene
   const terms=await h.cmd('plan.recurring.prepare',{packId:pack.id,intervalMonths:1,requestId:'synthetic-strap-history-native'})
   await h.cmd('plan.recurring.accept',{id:terms.id,key:terms.key},member.cookie)
   const editClock=async(kind,row)=>h.db.prepare('UPDATE st_records SET data=? WHERE kind=? AND id=?').bind(JSON.stringify(row),kind,row.id).run()
-  await editClock('recurringTerms',{...(await h.state()).recurring.terms.find(t=>t.id===terms.id),nextRenewalAt:at(-1)})
-  await editClock('pack',{...(await h.state()).packs.find(p=>p.id===pack.id),expiresAt:at(-1)})
+  const dueAt=at(-1), accepted=(await h.state()).recurring.terms.find(t=>t.id===terms.id)
+  // Keep the billing day tied to the backdated due instant, including across a month boundary.
+  const billingDay=Number(new Intl.DateTimeFormat('en-US',{timeZone:accepted.timeZone,day:'numeric'}).format(new Date(dueAt)))
+  await editClock('recurringTerms',{...accepted,nextRenewalAt:dueAt,billingDay})
+  await editClock('pack',{...(await h.state()).packs.find(p=>p.id===pack.id),expiresAt:dueAt})
   await(await h.mf.getWorker()).scheduled()
   const state=await h.state(),invoice=state.recurring.invoices.find(i=>i.recurringTermsId===terms.id)
   assert.ok(invoice)
