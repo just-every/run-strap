@@ -534,10 +534,12 @@ test('PLAN-001: an intro offer discloses the prorated charge and renews once onl
   for(const label of [firstCharge,'$189.00','Prorated first charge on acceptance','Next invoice','Thu, Apr 1','Stop immediately in one step','Join monthly membership'])
     assert.ok(page.text.includes(label),label)
   assert.ok(page.text.includes('name="confirm" value="true" required'))
+  assert.ok((await h.send('/app/packs',undefined,member.cookie)).text.includes('Check Studio offers for your next membership'))
   assert.ok(!(await h.send('/app/offers',undefined,unaccepted.cookie)).text.includes(offer.id))
   const ownerPage=await h.send('/app/leads',undefined,h.owner)
   assert.ok(ownerPage.text.includes('The member can accept these exact terms'))
   assert.ok(!ownerPage.text.includes('Join monthly membership'))
+  if(process.env.STRAP_PROOF_DIR)await(await import('./leads-browser.mjs')).introMonthlyBrowser(h,{member,offer,firstCharge})
 
   const sweep=async()=>{for(let i=0;i<2;i++)await (await h.mf.getWorker()).scheduled({cron:'* * * * *'})}
   await h.cmd('lead.nurture.review',{})
@@ -546,6 +548,9 @@ test('PLAN-001: an intro offer discloses the prorated charge and renews once onl
   assert.deepEqual(before.charges.map(c=>c.amountCents),[2000,2000])
   assert.deepEqual(before.recurring.terms,[])
   assert.equal(before.staffActions.filter(a=>a.command==='lead.nurture.review'&&a.right==='membership-sale'&&a.after.id===offer.id).length,1)
+  const auditPage=await h.send('/app/people?person='+member.id,undefined,h.owner)
+  assert.equal(auditPage.status,200)
+  assert.ok(auditPage.text.includes('Offer monthly studio invoices'))
   const purchase={id:offer.id,key:offer.key,confirm:true,requestId:'accept-monthly'}
   await h.cmd('lead.nurture.purchase',purchase,h.owner,403)
   await h.cmd('lead.nurture.purchase',purchase,coach.cookie,403)
@@ -553,17 +558,23 @@ test('PLAN-001: an intro offer discloses the prorated charge and renews once onl
   await h.cmd('lead.nurture.purchase',{...purchase,key:'changed'},member.cookie,409)
   await h.cmd('lead.nurture.purchase',{...purchase,confirm:false},member.cookie,409)
   assert.deepEqual((await h.state()).charges,before.charges)
+  const separate=await h.cmd('plan.recurring.prepare',{packId:sales[0].packId,intervalMonths:1,requestId:'separate-intro-renewal'})
   const form=await h.mf.dispatchFetch(h.origin+'/app/action?name=lead.nurture.purchase&returnTo=%2Fapp%2Foffers',{
     method:'POST',headers:{host:new URL(h.origin).host,origin:h.origin,cookie:member.cookie,'content-type':'application/x-www-form-urlencoded'},
     body:new URLSearchParams({...purchase,confirm:'true'}).toString(),redirect:'manual'
   })
   assert.equal(form.status,303)
   assert.equal(form.headers.get('location'),'/app/offers')
+  await h.cmd('plan.recurring.accept',{id:separate.id,key:separate.key},member.cookie,409)
   const pack=await h.cmd('lead.nurture.purchase',purchase,member.cookie)
   assert.equal((await h.cmd('lead.nurture.purchase',{...purchase,requestId:'new-retry'},member.cookie)).id,pack.id)
   assert.equal(pack.termStartAt,terms.startsAt)
   assert.equal(pack.expiresAt,firstDueAt)
-  const agreement=(await h.state(member.cookie)).recurring.terms[0]
+  const {classes:[next]}=await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:'2032-03-15',classes:[
+    {title:'Mat Yoga',room:'Mat room',start:'2032-03-17T22:00:00Z',end:'2032-03-17T23:00:00Z',capacity:2,instructorId:coach.id}
+  ]})).id})
+  assert.equal((await h.cmd('booking.book',{classId:next.id},member.cookie)).packId,pack.id)
+  const agreement=(await h.state(member.cookie)).recurring.terms.find(t=>t.id===pack.recurringTermsId)
   assert.equal(agreement.acknowledgement.text,terms.consent)
   assert.equal(agreement.acknowledgement.firstChargeCents,expected)
   assert.equal(agreement.acknowledgement.firstDueAt,firstDueAt)
@@ -587,7 +598,7 @@ test('PLAN-001: an intro offer discloses the prorated charge and renews once onl
   assert.equal(renewed.invoices.length,1)
   assert.equal(renewed.invoices[0].dueAt,firstDueAt)
   assert.equal(renewed.invoices[0].amountCents,18900)
-  assert.equal(renewed.terms[0].nextRenewalAt,'2032-05-01T04:00:00.000Z')
+  assert.equal(renewed.terms.find(t=>t.id===agreement.id).nextRenewalAt,'2032-05-01T04:00:00.000Z')
   assert.deepEqual(await charges(member.cookie),[expected,18900])
   const declined=await h.state(unaccepted.cookie)
   assert.deepEqual(declined.charges.map(c=>c.amountCents),[2000])
@@ -598,7 +609,7 @@ test('PLAN-001: an intro offer discloses the prorated charge and renews once onl
   await h.cmd('plan.recurring.stop',{id:agreement.id,requestId:'stop-monthly'},member.cookie)
   await jump('2032-05-01T04:00:00.000Z')
   renewed=(await h.state(member.cookie)).recurring
-  assert.equal(renewed.terms[0].status,'stopped')
+  assert.equal(renewed.terms.find(t=>t.id===agreement.id).status,'stopped')
   assert.equal(renewed.invoices.length,1)
   assert.deepEqual(await charges(member.cookie),[expected,18900])
 }),{date:'2032-03-13T05:00:00Z',pattern:'PLAN-001: an intro offer'}))

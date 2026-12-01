@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "b173b15bda7cfca2e45838f54c06bf6b46461baecf946c23e00f3f7abab7916b",
+      "sha256": "e872ff6d6711f59d97f20a15e3bace768530937f702f57077b6c2ef42916e073",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "a9e2c8f670799bef635796d8f18aaca160b7d214aa4f09e681a1c68ac2100bfa",
+      "sha256": "631a828d2feb3d48d31c7ddfbe92e3f66d72950ea2a35a7874b7ae32157cd103",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "222bd6079b7f039b9db22487a435bdcac69d3bfb6cb9fdafde1fa6cd6fe81ef5",
+      "sha256": "554851690129529fb4e46e2db1dba5db0d0912680e39c96ca0a9a6033db97c14",
       "executable": false
     },
     "docs/classes.md": {
@@ -3306,7 +3306,7 @@
       "executable": false
     },
     "src/strap/domain/contract-billing.ts": {
-      "sha256": "b3e5c0b05e4e0b10b0da685d4a88545f680075dce3d13af14ea8bdaa0af826d4",
+      "sha256": "e1de533b8cfc79982e45c23b9cf584d7c3c9de41340eee7ab03271c9c6ee3a9d",
       "executable": false
     },
     "src/strap/domain/contract-cancellations.ts": {
@@ -3990,7 +3990,7 @@
       "executable": false
     },
     "src/strap/ui/intro-offers.ts": {
-      "sha256": "006bafc4a639faf5f9b6b11ed11aeb224a82f0e56a244e70926f83c90975e634",
+      "sha256": "0a944ad1c49e12366dec1119fe0d9b977181399623b5a7845016a7e57a30df89",
       "executable": false
     },
     "src/strap/ui/kiosk.ts": {
@@ -4142,7 +4142,7 @@
       "executable": false
     },
     "src/strap/ui/staff-actions.ts": {
-      "sha256": "13d61ace05d6a169a40f6b89f33647be5fcf9b38567fddd1e549c8a985205ae5",
+      "sha256": "1cc6b187af4602a58ac3291d003a27664c52b260915e21af6ccef3490e862813",
       "executable": false
     },
     "src/strap/ui/staff-desk.ts": {
@@ -4522,7 +4522,7 @@
       "executable": false
     },
     "tests/leads-browser.mjs": {
-      "sha256": "86b34092ee140638782edbbcae2452a1686fc6069d757cb393db1030b1ff6612",
+      "sha256": "1ed23c83f9206c52358c57104d333b8e407e235863904dd521e968509a84380a",
       "executable": false
     },
     "tests/leads-clock.mjs": {
@@ -4530,7 +4530,7 @@
       "executable": false
     },
     "tests/leads.test.mjs": {
-      "sha256": "831fb969e945860fc2b9aba9280a75ef2181f6b392505016079ee8c36552616f",
+      "sha256": "d3d593482bdc2318368aa4a7db6e505a509041e7749b9ac5af7a5987ec5c8e71",
       "executable": false
     },
     "tests/locations-browser.mjs": {
