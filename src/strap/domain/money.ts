@@ -6,6 +6,8 @@ import { parseGuestTerms } from './guest-allowances';
 import { humanOwner, preparer, id, instant, integer, insist, list, now, person, record, text, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 import { approveDraft } from './drafts';
+import { recordContractPrepayment } from './cancellation-value';
+import { localDate } from '../zone';
 import { promoteAll } from './bookings';
 import { settleUnpaid } from './desk';
 import { appendPackEvent, packEvents } from './pack-credits';
@@ -105,8 +107,68 @@ export function recordPayment(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   const member = person(tx.state,input.personId,false), reference = text(input.reference,'reference',160);
   insist(!list(tx.state,'payment').some(p => p.reference === reference),'payment_reference_used',409);
-  const payment = {id:id(),personId:member.id,locationId:placeId(tx.state,input.locationId),amountCents:integer(input.amountCents,'amountCents',1,100_000_000),reference,createdAt:now(),recordedBy:tx.who.id};
-  tx.put('payment',payment); return payment;
+  const amountCents = integer(input.amountCents,'amountCents',1,100_000_000);
+  const invoice = input.recurringInvoiceId === undefined ? null : record(tx.state,input.recurringInvoiceId,'recurringInvoice');
+  if (invoice) {
+    insist(invoice.personId === member.id,'recurringInvoice_not_found',404);
+    const {outstandingCents} = renewalSettlement(tx.state,invoice);
+    insist(invoice.status !== 'void' && outstandingCents > 0,'invoice_nothing_owed',409);
+    insist(amountCents <= outstandingCents,'payment_exceeds_invoice_balance',409);
+  }
+  const payment = {id:id(),personId:member.id,locationId:placeId(tx.state,input.locationId),amountCents,reference,createdAt:now(),recordedBy:tx.who.id,
+    ...(invoice ? {recurringInvoiceId:invoice.id,chargeId:invoice.chargeId} : {})};
+  tx.put('payment',payment);
+  if (invoice) recordContractPrepayment(tx,{packId:invoice.packId,paymentId:payment.id,chargeId:invoice.chargeId,amountCents,reference:payment.id});
+  return payment;
+}
+
+/** Only allocated receipts settle an invoice. Unallocated member payments stay on the general balance. */
+export function renewalSettlement(state: State, invoice: RecordData, allocations = list(state,'contractPrepayment')) {
+  const receipts = allocations.filter(a => a.chargeId === invoice.chargeId).flatMap(a => {
+    const payment = state.records.get(a.paymentId);
+    return payment?.kind === 'payment' && payment.data.personId === invoice.personId
+      ? [{id:payment.data.id,reference:payment.data.reference,amountCents:a.amountCents,createdAt:payment.data.createdAt}] : [];
+  }).sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const paidCents = receipts.reduce((sum,r) => sum+r.amountCents,0);
+  const voidedCents = invoice.status === 'void' ? list(state,'charge')
+    .filter(c => c.reversesChargeId === invoice.chargeId && c.reason === 'cooling_off_unpaid_void')
+    .reduce((sum,c) => sum-c.amountCents,0) : 0;
+  const outstandingCents = Math.max(0,invoice.amountCents-paidCents-voidedCents);
+  const collectionStatus: 'void' | 'paid' | 'part-paid' | 'unpaid' =
+    invoice.status === 'void' ? 'void' : outstandingCents === 0 ? 'paid' : paidCents > 0 ? 'part-paid' : 'unpaid';
+  return {receipts,paidCents,voidedCents,outstandingCents,collectionStatus};
+}
+
+function invoiceReminderFacts(state: State, invoice: RecordData) {
+  const member = state.people.find(p => p.id === invoice.personId && p.role === 'member' && p.active && !p.erasedAt);
+  const {outstandingCents,receipts,collectionStatus} = renewalSettlement(state,invoice);
+  if (!member?.email || !outstandingCents || collectionStatus === 'void') return null;
+  const studio = studioSettings(state), studioName = studio?.legalName || studio?.location || branding.name;
+  const terms = state.records.get(invoice.recurringTermsId)?.data;
+  const dueDay = localDate(invoice.dueAt,terms?.timeZone ?? studio?.timeZone ?? 'UTC');
+  const amount = (outstandingCents/100).toFixed(2);
+  return {balanceCents:outstandingCents,recipient:member.email,
+    basis:JSON.stringify({personVersion:member.version,email:member.email,name:member.name,studioName,dueDay,outstandingCents,receipts}),
+    subject:`${studioName} renewal invoice reminder: $${amount}`,
+    body:`Hello ${member.name},\n\nYour renewal invoice due ${dueDay} has a remaining balance of $${amount}. If you have already paid, please reply with your payment reference so we can match it.\n\nInvoice reference: ${invoice.id}\n\nThank you,\n${studioName}`};
+}
+
+/** The initial draft commits with the invoice. An owner can review a fresh draft when the facts change. */
+export function prepareRenewalReminder(tx: Transaction, invoice: RecordData) {
+  const facts = invoiceReminderFacts(tx.state,invoice);
+  if (!facts) return null;
+  const existing = list(tx.state,'draft').find(d => d.type === 'reminder' && d.recurringInvoiceId === invoice.id
+    && d.basis === facts.basis && d.status !== 'discarded');
+  if (existing) return existing;
+  const draft = {id:id(),type:'reminder',status:'draft',personId:invoice.personId,recurringInvoiceId:invoice.id,
+    ...facts,createdAt:now(),createdBy:tx.who.id,createdByRole:tx.who.role};
+  tx.put('draft',draft);
+  return draft;
+}
+
+export function renewalReminderStale(state: State, draft: RecordData) {
+  const invoice = state.records.get(draft.recurringInvoiceId);
+  return invoice?.kind !== 'recurringInvoice' || invoiceReminderFacts(state,invoice.data)?.basis !== draft.basis;
 }
 // Adapted Nectar src/nectar/collections.ts reminderBasis/basisKey and
 // approveReminder, 7f38865a4d41e13e24c1cb16a07ae489c9184cea. The exact facts
@@ -118,6 +180,13 @@ function reminderBasis(state: State, personId: string) {
     payments:list(state,'payment').filter(r => r.personId === personId).map(r => [r.id,r.amountCents,r.reference])});
 }
 export function prepareReminder(tx: Transaction, input: Record<string,unknown>) {
+  if (input.recurringInvoiceId !== undefined) {
+    humanOwner(tx.who);
+    const invoice = record(tx.state,input.recurringInvoiceId,'recurringInvoice');
+    const draft = prepareRenewalReminder(tx,invoice);
+    insist(draft,'invoice_reminder_unavailable',409);
+    return draft;
+  }
   preparer(tx.who);
   const member = person(tx.state,input.personId,false), balanceCents = balance(tx.state,member.id);
   insist(balanceCents > 0,'nothing_owed',409);
@@ -129,7 +198,7 @@ export function approveReminder(tx: Transaction, input: Record<string,unknown>) 
   humanOwner(tx.who);
   const draft = record(tx.state,input.id,'draft');
   insist(draft.type === 'reminder','wrong_draft_type');
-  insist(draft.basis === reminderBasis(tx.state,draft.personId),'balances_changed',409);
+  insist(draft.recurringInvoiceId ? !renewalReminderStale(tx.state,draft) : draft.basis === reminderBasis(tx.state,draft.personId),'balances_changed',409);
   approveDraft(tx,draft);
   return {id:draft.id,status:'approved',text:`To: ${draft.recipient}\nSubject: ${draft.subject}\n\n${draft.body}\n`};
 }

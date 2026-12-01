@@ -816,7 +816,8 @@ test('RPT-001 and RPT-003: period churn and native recurring lifecycle reconcile
 test('RPT-003: reviewed eighteen-month historical terms join native cutover renewals and terminations with labeled source and payment evidence', t => fixedClock(t,import.meta.url,'2026-10-15T16:00:00Z',() => run(async h => {
   await h.confirmSetup(h.owner)
   for(const [code,label] of [['moved-away','Moved away'],['price','Price']])await h.cmd('plan.cancellation.reason.save',{code,label,active:true,revision:0})
-  await h.cmd('studio.save',{location:'Brooklyn studio',timeZone:'America/New_York'})
+  const timeZone = 'America/New_York'
+  await h.cmd('studio.save',{location:'Brooklyn studio',timeZone})
   const member=await h.person('HistoryMember'),other=await h.person('HistoryOther'),coach=await h.person('HistoryCoach','instructor')
   const day=86400000,base=Date.now(),at=d=>new Date(base+d*day).toISOString()
   const pack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:5,amountCents:12000,expiresAt:at(90),planName:'Native cutover'})).id})
@@ -860,6 +861,8 @@ test('RPT-003: reviewed eighteen-month historical terms join native cutover rene
   assert.ok(invoice)
   const payment=await h.cmd('payment.record',{personId:member.id,amountCents:12000,reference:'synthetic-strap-history-native-payment'})
   await h.cmd('contract.prepayment.record',{packId:invoice.packId,paymentId:payment.id,chargeId:invoice.chargeId,amountCents:12000,reference:'synthetic-strap-history-allocation'})
+  const collectedInvoice=(await h.state(member.cookie)).recurring.invoices.find(i=>i.id===invoice.id)
+  assert.deepEqual([collectedInvoice.collectionStatus,collectedInvoice.paidCents,collectedInvoice.receipts.map(r=>r.id)],['paid',12000,[payment.id]])
   const end=await h.cmd('plan.cancellation.prepare',{packId:invoice.packId,effectiveAt:at(5),reasonCode:'moved-away',reason:'Requested stop',requestId:'synthetic-strap-history-stop'})
   const cancellation=await h.cmd('plan.cancellation.confirm',{id:end.id,key:end.key,requestId:'synthetic-strap-history-stop-confirm'})
   await editClock('contractCancellation',{...cancellation,effectiveAt:at(-0.5)})

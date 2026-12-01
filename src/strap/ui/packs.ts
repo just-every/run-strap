@@ -50,7 +50,8 @@ export function packsPage(s: any, query: URLSearchParams) {
     + panel('Prepare a balance reminder', body(`<p>The draft freezes the member’s balance and the exact message. Once approved you download it to send yourself; Strap sends no email for it.</p>${form('reminder.prepare', '/app/packs', personSelect(s, chosen), 'Prepare reminder')}`), { icon: 'chat', className: 'desk-form' })
   const drafts = draftRecords(s, '/app/packs', ['pack', 'reminder'])
   // Below 1280px the columns stack; pages.css puts the desk's forms after the prepared drafts.
-  return `<div class="page desk"><div class="page-main"><div class="page-title"><h1>Packs and payments</h1><p>${quantity(packs.filter(live).length, 'active pack')} · ${quantity(owed.length, 'member')} ${owed.length === 1 ? 'owes' : 'owe'}</p></div>`
+  const renewalLink = !chosen && s.recurring?.collectionDays?.length ? ` · <a href="#renewal-collections">Renewal collections</a>` : ''
+  return `<div class="page desk"><div class="page-main"><div class="page-title"><h1>Packs and payments</h1><p>${quantity(packs.filter(live).length, 'active pack')} · ${quantity(owed.length, 'member')} ${owed.length === 1 ? 'owes' : 'owe'}${renewalLink}</p></div>`
     + panel('Prepared packs and reminders', drafts.html, { count: drafts.waiting, icon: 'clock', id: 'drafts' })
     + billingPanel(s) + introOffersPanel(s, chosen) + planChangesPanel(s, chosen) + freezesPanel(s,chosen) + cancellationsPanel(s,chosen) + guestsPanel(s) + feesPanel(s) + panel('Class packs', packTable, { icon: 'card', className: 'history' }) + creditHistory + packPlacesPanel(s, packs) + receiptsPanel(s, packs, true) + panel('Payment history', paymentTable, { icon: 'report', className: 'history' }) + panel('Approval history', approvalHistory(s, ['pack', 'reminder']), { icon: 'check', className: 'history' })
     + `</div><aside class="rail">${panel('Member balances', balances, { icon: 'users', className: 'balances' })}${forms}</aside></div>`
