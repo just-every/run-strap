@@ -102,3 +102,7 @@ test('MEM-002: a household with two children and a payer, guardian-booked classe
 test('PLAN-009: household tuition, exact payer consent, installment receipts, attendance and previewed phone withdrawal reconcile with scoped rights',async()=>{
   await (await import('./courses-clock.mjs')).coursesClock()
 })
+
+test('PLAN-009: course absence and makeup keep one original-linked credit and one replacement seat', async()=>{
+  await (await import('./course-makeups.mjs')).courseMakeups()
+})

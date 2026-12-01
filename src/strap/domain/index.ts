@@ -2,7 +2,7 @@ import { saveWidgetSettings, publishWidgetClass, publishWidgetInstructor, valida
 import { previewAutomationDelivery, confirmAutomationDelivery, prepareAutomation, enableAutomation, setAutomation, previewAutomationResume, resumeAutomation, evaluateAutomation, completeAutomationTask, sweepAutomation, suppressAutomation, automationSnapshot } from './automation';
 import { deliverClientAppointment, acceptClientAppointment, authorizeClientAppointment, recordAppointmentDeposit, clientAppointmentSnapshot } from './client-appointments';
 import { prepareClientAppointmentChange, confirmClientAppointmentChange } from './client-appointment-changes';
-import { publishCourse, prepareEnrollment, launchCourseAcceptance, acceptCourse, confirmEnrollment, recordCoursePayment, prepareWithdrawal, confirmWithdrawal, courseAttendance, coursesSnapshot, coursePublicResult } from './courses';
+import { publishCourse, prepareEnrollment, launchCourseAcceptance, acceptCourse, confirmEnrollment, recordCoursePayment, prepareWithdrawal, confirmWithdrawal, courseAttendance, coursesSnapshot, coursePublicResult, previewCourseAbsence, reportCourseAbsence } from './courses';
 import { saveAppointmentPrice } from './appointment-funding';
 import { staffDeskSnapshot } from './staff-snapshot';
 import { privacySnapshot } from '../privacy';
@@ -42,7 +42,7 @@ import { acceptFreeze, acceptFreezeEnd, launchFreezeAcceptance, launchFreezeEndA
 import { requestFreeze, prepareFreeze, confirmFreeze, prepareEndFreeze, confirmEndFreeze, saveFreezeType, applyDueFreezes, freezesSnapshot, authorizeFreezeCommand, freezePublicResult } from './freezes';
 import { prepareRecurringTerms, acceptRecurringTerms, stopRecurringTerms, reconnectRecurringBilling, applyDueRecurringInvoices, recurringSnapshot, recurringForPack } from './contract-billing';
 import { saveMakeupGuardian, acceptMakeupGuardian, revokeMakeupGuardian, launchMakeupGuardian } from './makeup-authority';
-import { saveAbsencePolicy, previewAbsence, reportAbsence, bookMakeup, makeupSnapshot } from './makeups';
+import { saveAbsencePolicy, previewAbsence, reportAbsence, bookMakeup, makeupSnapshot, bookCourseMakeup } from './makeups';
 import { previewGuestBooking, bookGuest, guestSnapshot } from './guest-bookings';
 import { saveGuestConsent, revokeGuestConsent, launchGuestConsent } from './guest-consent';
 import { createRenewalFollowup } from './renewals';
@@ -114,6 +114,9 @@ export const handlers = {
   'course.withdraw.prepare':defineCommand(prepareWithdrawal,['owner','front-desk'],{staffRight:'contract-change'}),
   'course.withdraw.confirm':defineCommand(confirmWithdrawal,['owner','front-desk'],{staffRight:'contract-change'}),
   'course.attendance':defineCommand(courseAttendance,['owner']),
+  'course.absence.preview':defineCommand(previewCourseAbsence,['owner','member','front-desk'],{member:{staff:'course.absence.preview',right:'booking'},staffRight:'booking'}),
+  'course.absence.report':defineCommand(reportCourseAbsence,['owner','member','front-desk'],{member:{staff:'course.absence.report',right:'booking'},staffRight:'booking'}),
+  'course.makeup.book':defineCommand(bookCourseMakeup,['owner','member','front-desk'],{member:{staff:'course.makeup.book',right:'booking'},staffRight:'booking'}),
   'staff.access.grant':defineCommand(grantStaffAccess,['owner']),
   'retention.history.preview':defineCommand(previewRetentionHistory,['owner']),
   'retention.history.import':defineCommand(importRetentionHistory,['owner']),
@@ -418,7 +421,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }
   if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : replay;
   const before = staff ? staffBefore(tx,name,input) : null, priorIds = new Set([...list(tx.state,'bookingAction'),...list(tx.state,'profileChange')].map(a => a.id));
-  const privatePreparation = name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
+  const privatePreparation = name.startsWith('course.absence.') || name==='course.makeup.book' || name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
   // Private preparations and reviews must not execute unrelated due billing, notices or entitlements.
   if (!privatePreparation && !name.startsWith('appointment.')) {
     applyDueCancellations(tx); applyDueFreezes(tx); await deliverRenewalDisclosures(tx); if(!['plan.recurring.stop','plan.cancellation.stop','plan.cancellation.statutory'].includes(name)) await applyDueRecurringInvoices(tx); applyDuePlanChanges(tx);

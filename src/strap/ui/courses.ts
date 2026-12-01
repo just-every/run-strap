@@ -1,9 +1,35 @@
 import { body, cell, field, form, h, hidden, panel, select, table, textarea } from './shared';
-import { money, when } from './format';
+import { money, when, whenLabel } from './format';
 import { actionChannel } from './booking-rules';
 const back='/app/courses';
 const identity=()=>hidden('requestId',crypto.randomUUID())+actionChannel();
 const exact=(p: any)=>hidden('id',p.id)+hidden('key',p.key)+hidden('confirm','true')+identity();
+const request=()=>hidden('requestId',crypto.randomUUID());
+
+function courseAbsences(s: any, rows: any[]) {
+  if (!rows.length) return '';
+  const staff=s.actor.role!=='member';
+  return panel('Course absences and makeups',body(rows.map(row=>{
+    const {preview,absence,makeup}=row, source=hidden('id',row.enrollmentId)+hidden('sessionId',row.sessionId);
+    const heading=`<h3>${h(row.participantName)} · ${h(row.courseName)}</h3><p>${h(whenLabel(s,row.start,row.timeZone))}</p>`;
+    let controls='';
+    if (preview) {
+      controls=`<p>${h(preview.reason)}</p><p>Tuition stays as agreed. The session will be recorded as absent and one makeup credit will expire ${when(s,preview.creditExpiresAt)}.</p>`
+        + form('course.absence.report',back,source+hidden('previewId',preview.id)+hidden('key',preview.key)+request()+(staff?hidden('channel',preview.channel):''),'Confirm course absence');
+    } else if (row.canReport) {
+      controls=form('course.absence.preview',back,source+request()+field('reason','Absence reason','','text','required maxlength="500"')+(staff?actionChannel():''),'Review course absence','quiet');
+    } else if (absence) {
+      const {booking,choices}=makeup, expired=makeup.expiresAt<=new Date().toISOString();
+      const status=booking ? `${booking.entry.title} · ${whenLabel(s,booking.entry.start,booking.entry.timeZone)}${booking.attendance ? ' · '+booking.attendance : booking.status==='cancelled' ? ' · Cancelled' : ' · Booked'}`
+        : makeup.used ? 'Makeup credit used.' : expired ? 'Makeup credit expired.' : 'One makeup credit available.';
+      controls=`<p>Absence recorded. Credit expires ${when(s,makeup.expiresAt)}.</p><p>${h(status)}</p>`;
+      if (!makeup.used && !expired) controls+=choices.length
+        ? form('course.makeup.book',back,hidden('creditId',makeup.creditId)+request()+select('classId','Replacement class',choices.map((c: any)=>[c.id,`${c.title} · ${whenLabel(s,c.start,c.timeZone)}`]))+(staff?actionChannel():''),'Book course makeup')
+        : '<p>No open replacement classes within this credit’s booking window.</p>';
+    }
+    return `<section data-course-absence="${h(row.enrollmentId)}:${h(row.sessionId)}">${heading}${controls}</section>`;
+  }).join('')),{id:'course-absences'});
+}
 export function coursesPage(s: any) {
   const data=s.courseTuition ?? {courses:[],enrollments:[],previews:[],withdrawals:[],people:[]},owner=s.actor.role==='owner',manage=data.canManage;
   const names=[...(s.people ?? []),...data.people],name=(id: string)=>names.find((p: any)=>p.id===id)?.name ?? 'Participant';
@@ -22,6 +48,6 @@ export function coursesPage(s: any) {
       + table(['Session','Attendance'],(c?.sessions ?? []).map((r: any)=>`<tr>${cell('Session',when(s,r.start))}${cell('Attendance',h(e.attendanceRestricted ? 'Private attendance' : e.attendance.find((a: any)=>a.sessionId===r.id)?.outcome ?? (e.status==='withdrawn' && r.start>e.withdrawnAt?'Seat released':'Not recorded'))+(owner && e.status==='enrolled' && r.start<=new Date().toISOString() && !e.attendance.some((a: any)=>a.sessionId===r.id)?form('course.attendance',back,hidden('id',e.id)+hidden('sessionId',r.id)+select('outcome','Outcome',[['attended','Attended'],['absent','Absent']]),'Record attendance','quiet'):''))}</tr>`).join(''))
       +(manage && e.status==='enrolled'?`<details><summary>Withdraw from course</summary>${form('course.withdraw.prepare',back,hidden('id',e.id)+identity()+textarea('reason','Withdrawal reason','','required maxlength="500"'),'Preview withdrawal','quiet')}</details>`:'')),{id:'enrollment-'+e.id});
   }).join('');
-  const publish=owner?panel('Publish a course',body('<p>Publish exact sessions, capacity and tuition terms. Published terms are retained with every accepted enrollment.</p>'+form('course.publish',back,field('name','Course name','','text','required maxlength="120"')+select('locationId','Location',(s.locations ?? []).map((l: any)=>[l.id,l.name]))+field('capacity','Enrollment cap',12,'number','required min="1" max="500"')+field('deposit','Deposit in USD','','number','required min="0" step="0.01"')+textarea('sessions','Sessions: ISO start | ISO end','','required placeholder="2027-01-04T10:00:00Z | 2027-01-04T11:00:00Z"')+textarea('installments','Installments: ISO due time | USD amount','','required placeholder="2027-01-11T00:00:00Z | 100.00"')+`<p>${h(data.courses[0]?.policy ?? 'Received tuition and deposits are retained. Only unpaid future installments are credited on withdrawal; overdue debt remains. A missed installment flags review without automatic action.')}</p><label><input type="checkbox" name="confirmPolicy" value="true" required> Confirm this withdrawal and missed-payment policy</label>`,'Publish course'))):'';
-  return `<div class="page"><div class="page-main"><div class="page-title"><h1>Courses</h1><p>Enrollment, tuition installments and session attendance.</p></div>${withdrawals}${previews}${courses}${roster}${!courses?panel('No published courses',body('<p>No courses are available yet.</p>')):''}</div><aside class="rail">${publish}</aside></div>`;
+  const publish=owner?panel('Publish a course',body('<p>Publish exact sessions, capacity and tuition terms. Published terms are retained with every accepted enrollment.</p>'+form('course.publish',back,field('name','Course name','','text','required maxlength="120"')+field('service','Makeup class service (optional)','','text','maxlength="100"')+'<p>Defaults to the course name. Configure the matching service in <a href="/app/makeups">Absences and makeups</a>.</p>'+select('locationId','Location',(s.locations ?? []).map((l: any)=>[l.id,l.name]))+field('capacity','Enrollment cap',12,'number','required min="1" max="500"')+field('deposit','Deposit in USD','','number','required min="0" step="0.01"')+textarea('sessions','Sessions: ISO start | ISO end','','required placeholder="2027-01-04T10:00:00Z | 2027-01-04T11:00:00Z"')+textarea('installments','Installments: ISO due time | USD amount','','required placeholder="2027-01-11T00:00:00Z | 100.00"')+`<p>${h(data.courses[0]?.policy ?? 'Received tuition and deposits are retained. Only unpaid future installments are credited on withdrawal; overdue debt remains. A missed installment flags review without automatic action.')}</p><label><input type="checkbox" name="confirmPolicy" value="true" required> Confirm this withdrawal and missed-payment policy</label>`,'Publish course'))):'';
+  return `<div class="page"><div class="page-main"><div class="page-title"><h1>Courses</h1><p>Enrollment, tuition installments and session attendance.</p></div>${courseAbsences(s,data.absences ?? [])}${withdrawals}${previews}${courses}${roster}${!courses && !data.absences?.length?panel('No published courses',body('<p>No courses are available yet.</p>')):''}</div><aside class="rail">${publish}</aside></div>`;
 }

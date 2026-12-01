@@ -1,13 +1,15 @@
 import { humanOwner, id, insist, integer, list, now, person, record, text, type Actor, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 import { acknowledged } from './bookings';
-import { cancelTerms, cancellationEffect, classService, insistBookingOpen } from './booking-policy';
+import { bookingWindow, cancelTerms, cancellationEffect, classService, insistBookingOpen } from './booking-policy';
 import { bookingCredit, serviceKey } from './pack-credits';
 import { chooseSpot, seatCapacity } from './spots';
 import { promote } from './waitlist';
 import { canManageMakeup, authorizeMakeup, makeupNotice } from './makeup-authority';
 import { appendPackEvent } from './pack-credits';
 import { requestBasis, staffChannel } from './staff-actions';
+import { authorizeCourseMakeup } from './courses';
+import { classRightVisible, requireClassRight } from './staff-command-access';
 
 export function saveAbsencePolicy(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
@@ -20,23 +22,35 @@ export function saveAbsencePolicy(tx: Transaction, input: Record<string,unknown>
   const policy = {id:key,service,maxCredits,capDays,noticeHours:integer(input.noticeHours,'noticeHours',0,8760),expiryDays:integer(input.expiryDays,'expiryDays',1,365),active:input.active !== false,revision:(previous?.revision ?? 0)+1,updatedAt:now(),updatedBy:tx.who.id};
   tx.put('absencePolicy',policy); return policy;
 }
+export function absencePolicy(state: State, service: string) {
+  const row = state.records.get(`absence-policy:${serviceKey(service)}`);
+  return row?.kind === 'absencePolicy' && row.data.active ? row.data : null;
+}
+export function absenceTiming(state: State, personId: string, start: string, policy: RecordData) {
+  const cutoff = new Date(Date.parse(start)-policy.noticeHours*3600000).toISOString();
+  const expiresAt = new Date(Date.parse(start)+policy.expiryDays*86400000).toISOString();
+  const capped = !!policy.maxCredits && list(state,'makeupCredit').filter(c => c.personId === personId && !c.voidedAt
+    && Date.parse(c.issuedAt) > Date.now()-policy.capDays*86400000 && serviceKey(c.service) === serviceKey(policy.service)).length >= policy.maxCredits;
+  return {cutoff,expiresAt,capped};
+}
+export function issueMakeupCredit(tx: Transaction, absence: RecordData, expiresAt: string) {
+  const {personId,originalBookingId,courseId,courseEnrollmentId,sessionId,creditId,policy,at} = absence;
+  tx.put('makeupCredit',{id:creditId,personId,absenceId:absence.id,originalBookingId,courseId,courseEnrollmentId,sessionId,
+    service:policy.service,issuedAt:at,expiresAt,bookingId:null});
+}
 function absenceFacts(tx: Transaction, input: Record<string,unknown>) {
   const original = record(tx.state,input.id,'booking'); authorizeMakeup(tx,original.personId);
   const reason = text(input.reason,'reason',500), requestId = text(input.requestId,'requestId',100);
   const entry = record(tx.state,original.classId,'class');
-  const policy = tx.state.records.get(`absence-policy:${serviceKey(classService(entry))}`)?.data;
+  const policy = absencePolicy(tx.state,classService(entry));
   const pack = original.packId ? record(tx.state,original.packId,'pack') : null;
   insist(policy?.active,'absence_not_eligible',409);
   insist(original.status === 'booked' && pack && pack.amountCents > 0 && !original.guestPackId && !original.unpaid && !original.makeupCreditId && !original.checkedInAt && !original.attendance,'absence_not_eligible',409);
   insist(entry.status === 'published','absence_not_eligible',409);
-  const cutoff = new Date(Date.parse(entry.start)-policy.noticeHours*3600000).toISOString();
+  const {cutoff,expiresAt,capped} = absenceTiming(tx.state,original.personId,entry.start,policy);
   insist(cutoff > now(),'absence_notice_closed',409); tx.future(cutoff);
-  if (policy.maxCredits) {
-    const since = new Date(Date.now()-policy.capDays*86400000).toISOString();
-    const issued = list(tx.state,'makeupCredit').filter(c => c.personId === original.personId && !c.voidedAt && c.issuedAt > since && serviceKey(c.service) === serviceKey(policy.service));
-    insist(issued.length < policy.maxCredits,'absence_credit_cap_reached',409);
-  }
-  return {original,entry,policy,reason,requestId};
+  insist(!capped,'absence_credit_cap_reached',409);
+  return {original,entry,policy,reason,requestId,expiresAt};
 }
 const absenceBasis = (f: ReturnType<typeof absenceFacts>) => JSON.stringify({original:f.original,entry:f.entry,policy:f.policy,reason:f.reason});
 export function previewAbsence(tx: Transaction, input: Record<string,unknown>) {
@@ -49,7 +63,7 @@ export function reportAbsence(tx: Transaction, input: Record<string,unknown>) {
   const reason = text(input.reason,'reason',500), requestId = text(input.requestId,'requestId',100);
   const prior = list(tx.state,'absence').find(a => a.originalBookingId === original.id);
   if (prior) { insist(prior.reason === reason && !prior.restoredAt,'absence_request_changed',409); return prior; }
-  const f = absenceFacts(tx,input), {entry,policy} = f;
+  const f = absenceFacts(tx,input), {entry,policy,expiresAt} = f;
   let preview: RecordData | null = null;
   if (input.previewId) {
     preview = record(tx.state,input.previewId,'absencePreview');
@@ -59,11 +73,11 @@ export function reportAbsence(tx: Transaction, input: Record<string,unknown>) {
   }
   const at = now(), creditId = id(), absence = {id:id(),personId:original.personId,originalBookingId:original.id,classId:entry.id,reason,requestId,policy:{...policy},creditId,at,actorId:tx.who.id,actorRole:tx.who.role,channel:tx.who.role === 'owner' ? staffChannel(input) : 'member',originalOutcome:{status:original.status,attendance:original.attendance ?? null,packId:original.packId}};
   tx.put('absence',absence);
-  tx.put('makeupCredit',{id:creditId,personId:original.personId,absenceId:absence.id,originalBookingId:original.id,service:policy.service,issuedAt:at,expiresAt:new Date(Date.parse(entry.start)+policy.expiryDays*86400000).toISOString(),bookingId:null});
+  issueMakeupCredit(tx,absence,expiresAt);
   bookingCredit(tx,original,{type:'consume',credits:0,bookingId:original.id,classId:entry.id,reason:'absence'});
   tx.put('booking',{...original,status:'cancelled',cancellation:'absence',attendance:'absence',absenceId:absence.id,cancelledAt:at,cancelledBy:tx.who.id,cancelledByRole:tx.who.role,refunded:false});
   if (preview) tx.put('absencePreview',{...preview,status:'reported',absenceId:absence.id});
-  makeupNotice(tx,original.personId,{id:`absence:${absence.id}`,bookingIds:[original.id],subject:'Absence recorded',body:`Your absence is recorded. One makeup credit expires ${new Date(Date.parse(entry.start)+policy.expiryDays*86400000).toISOString()}. Your original visit stays used.`});
+  makeupNotice(tx,original.personId,{id:`absence:${absence.id}`,bookingIds:[original.id],subject:'Absence recorded',body:`Your absence is recorded. One makeup credit expires ${expiresAt}. Your original visit stays used.`});
   promote(tx,entry); return absence;
 }
 /** Restoring the original allocation voids only an unused makeup grant. */
@@ -87,7 +101,7 @@ export function restoreAbsence(tx: Transaction, booking: RecordData, entry: Reco
 export function assertMakeupTarget(tx: Transaction, booking: RecordData, entry: RecordData, needsAvailable = false) {
   const credit = record(tx.state,booking.makeupCreditId,'makeupCredit');
   insist(!credit.voidedAt,'makeup_credit_voided',409);
-  insist(entry.id !== record(tx.state,credit.originalBookingId,'booking').classId,'different_class_required',409);
+  if (credit.originalBookingId) insist(entry.id !== record(tx.state,credit.originalBookingId,'booking').classId,'different_class_required',409);
   insist(credit.personId === booking.personId && serviceKey(credit.service) === serviceKey(classService(entry)),'makeup_not_eligible',409);
   insist(credit.expiresAt > now() && credit.expiresAt > entry.start,'makeup_expired',409); tx.future(credit.expiresAt);
   insist((!credit.bookingId || credit.bookingId === booking.id) && (!needsAvailable || !credit.bookingId || credit.bookingId === booking.id),'makeup_credit_used',409);
@@ -107,12 +121,33 @@ export function releaseMakeupCredit(tx: Transaction, booking: RecordData) {
   const released = {...credit,bookingId:null,releasedAt:now()}; tx.put('makeupCredit',released); return released;
 }
 export function bookMakeup(tx: Transaction, input: Record<string,unknown>) {
-  const credit = record(tx.state,input.creditId,'makeupCredit'); authorizeMakeup(tx,credit.personId);
+  const credit = record(tx.state,input.creditId,'makeupCredit');
+  insist(!credit.courseEnrollmentId,'makeup_not_found',404);
+  authorizeMakeup(tx,credit.personId);
+  return bookReplacement(tx,input,credit,record(tx.state,input.classId,'class'));
+}
+export function authorizeCourseMakeupBooking(tx: Transaction,input: Record<string,unknown>) {
+  const credit=record(tx.state,input.creditId,'makeupCredit');
+  insist(credit.courseEnrollmentId,'makeup_not_found',404);
+  const e=authorizeCourseMakeup(tx,credit.courseEnrollmentId);
+  insist(e.personId===credit.personId,'makeup_not_found',404);
+  const entry=record(tx.state,input.classId,'class');
+  if (tx.who.role!=='member') requireClassRight(tx,'booking',credit.personId,entry);
+  insist(!entry.privatePersonId,'private_appointment_desk_review_required',403);
+  return {credit,entry};
+}
+export function bookCourseMakeup(tx: Transaction,input: Record<string,unknown>) {
+  const {credit,entry}=authorizeCourseMakeupBooking(tx,input);
+  return bookReplacement(tx,input,credit,entry);
+}
+function bookReplacement(tx: Transaction,input: Record<string,unknown>,credit: RecordData,entry: RecordData) {
   const requestId = text(input.requestId,'requestId',100), basis = requestBasis(input);
   const replay = list(tx.state,'booking').find(b => b.makeupCreditId === credit.id && b.makeupRequestId === requestId && b.madeBy === tx.who.id);
   if (replay) { insist(replay.makeupRequestBasis === basis,'makeup_request_changed',409); return replay; }
-  const entry = record(tx.state,input.classId,'class');
-  const booking = {id:id(),personId:credit.personId,classId:entry.id,makeupCreditId:credit.id,originalBookingId:credit.originalBookingId,status:'booked',capacityPool:'online',bookingChannel:tx.who.role === 'owner' ? staffChannel(input) : 'online',madeBy:tx.who.id,madeByRole:tx.who.role,makeupRequestId:requestId,makeupRequestBasis:basis,cancelTerms:cancelTerms(tx.state,entry),createdAt:now(),bookedAt:now(),sequence:tx.state.version+1};
+  const booking = {id:id(),personId:credit.personId,classId:entry.id,makeupCreditId:credit.id,originalBookingId:credit.originalBookingId,
+    ...(credit.courseEnrollmentId ? {courseEnrollmentId:credit.courseEnrollmentId,courseSessionId:credit.sessionId} : {}),
+    status:'booked',capacityPool:'online',bookingChannel:tx.who.role === 'member' ? 'online' : staffChannel(input),madeBy:tx.who.id,madeByRole:tx.who.role,makeupRequestId:requestId,makeupRequestBasis:basis,cancelTerms:cancelTerms(tx.state,entry),createdAt:now(),bookedAt:now(),sequence:tx.state.version+1};
+  insist(!entry.privatePersonId,'private_appointment_desk_review_required',403);
   insist(entry.status === 'published' && entry.start > now(),'class_already_started',409); tx.future(entry.start);
   assertMakeupTarget(tx,booking,entry,true);
   insist(acknowledged(tx.state,credit.personId,entry),'waiver_acknowledgement_required',409);
@@ -123,8 +158,25 @@ export function bookMakeup(tx: Transaction, input: Record<string,unknown>) {
   reserveMakeupCredit(tx,seated); tx.put('booking',seated);
   makeupNotice(tx,credit.personId,{id:`makeup-booked:${seated.id}`,bookingIds:[seated.id],subject:'Makeup booking confirmed',body:'Your replacement class is booked using the linked makeup credit. Your original absence remains recorded.'}); return seated;
 }
+export function courseMakeupView(state: State,who: Actor,absence: RecordData) {
+  const credit=record(state,absence.creditId,'makeupCredit'), at=now();
+  const maySee=(entry: RecordData)=>!entry.privatePersonId && (who.role==='member' || classRightVisible(state,who,'booking',credit.personId,entry));
+  const label=(entry: RecordData)=>({id:entry.id,title:entry.title,start:entry.start,timeZone:entry.timeZone});
+  const taken=list(state,'booking').filter(b=>b.personId===credit.personId && b.status!=='cancelled');
+  const choices=credit.voidedAt || credit.expiresAt<=at ? [] : list(state,'class').filter(entry=>{
+    if (!maySee(entry) || entry.status!=='published' || entry.start<=at || entry.start>=credit.expiresAt || serviceKey(classService(entry))!==serviceKey(credit.service)
+      || taken.some(b=>b.classId===entry.id) || !acknowledged(state,credit.personId,entry)) return false;
+    const window=bookingWindow(state,entry);
+    return (!window.opensAt || window.opensAt<=at) && window.closesAt>at && seatCapacity(state,entry).onlineOpen>0;
+  }).map(label);
+  const booking=credit.bookingId && state.records.get(credit.bookingId)?.data;
+  const entry=booking && state.records.get(booking.classId)?.data;
+  return {creditId:credit.id,expiresAt:credit.expiresAt,voided:!!credit.voidedAt,used:!!credit.bookingId,
+    choices,booking:entry && maySee(entry) ? {id:booking.id,status:booking.status,entry:label(entry),attendance:booking.attendance ?? null,
+      cancelEffect:booking.status==='booked' && entry.start>at ? cancellationEffect(booking,entry,at) : null} : null};
+}
 export function makeupSnapshot(state: State, who: Actor) {
-  const visible = (r: RecordData) => canManageMakeup(state,who,r.personId);
+  const visible = (r: RecordData) => !r.courseEnrollmentId && canManageMakeup(state,who,r.personId);
   const reportable = (b: RecordData) => {
     if (b.status !== 'booked' || !b.packId || b.attendance || b.checkedInAt || b.guestPackId || b.unpaid || list(state,'absence').some(a => a.originalBookingId === b.id)) return false;
     const pack = state.records.get(b.packId)?.data, entry = state.records.get(b.classId)?.data;
@@ -135,5 +187,5 @@ export function makeupSnapshot(state: State, who: Actor) {
   return {previews:list(state,'absencePreview').filter(p => p.actorId === who.id && visible(p)),participants:state.people.filter(p=>canManageMakeup(state,who,p.id)).map(p=>({id:p.id,name:p.name})),policies:who.role === 'owner' || who.role === 'member' ? list(state,'absencePolicy') : [],
     guardians:list(state,'makeupGuardian').filter(r => (who.role === 'owner' && who.isOwner) || (who.role === 'member' && [r.personId,r.guardianId].includes(who.personId))).map(r => who.role === 'owner' ? r : {id:r.id,personId:r.personId,guardianId:r.guardianId,relationship:r.relationship,adultOn:r.adultOn,adultAt:r.adultAt,participantAcceptedAt:r.participantAcceptedAt,guardianAcceptedAt:r.guardianAcceptedAt,revokedAt:r.revokedAt}),
     credits:list(state,'makeupCredit').filter(visible),absences:list(state,'absence').filter(visible),
-    bookings:list(state,'booking').filter(b => visible(b) && (b.makeupCreditId || b.absenceId || reportable(b))).map(b=>b.status==='booked' && record(state,b.classId,'class').start>now() ? {...b,cancelEffect:cancellationEffect(b,record(state,b.classId,'class'))}:b)};
+    bookings:list(state,'booking').filter(b => visible(b) && !state.records.get(b.makeupCreditId)?.data.courseEnrollmentId && (b.makeupCreditId || b.absenceId || reportable(b))).map(b=>b.status==='booked' && record(state,b.classId,'class').start>now() ? {...b,cancelEffect:cancellationEffect(b,record(state,b.classId,'class'))}:b)};
 }

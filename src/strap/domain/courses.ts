@@ -6,6 +6,9 @@ import { debtorOf } from './households';
 import { hasStaffRight, requireStaffRight } from './staff-rights';
 import { locationById } from './locations';
 import { putNotice } from './notices';
+import { authorizeMakeup, canManageMakeup, makeupNotice } from './makeup-authority';
+import { absencePolicy, absenceTiming, courseMakeupView, issueMakeupCredit } from './makeups';
+import { staffChannel } from './staff-actions';
 
 const policy = 'Deposit and received tuition are retained. Withdrawal releases remaining seats and credits only unpaid installments whose due time has not passed. Overdue debt remains owed. A missed installment flags the roster for owner review; it never charges, withdraws or sends a message automatically.';
 const enrollments = (s: State, courseId: string) => list(s,'courseEnrollment').filter(e=>e.courseId===courseId);
@@ -38,7 +41,8 @@ export function publishCourse(tx: Transaction,input: Record<string,unknown>) {
   insist(installments.every(r=>r.dueAt>now() && r.dueAt<=sessions.at(-1)!.end),'invalid_installment_due_time');
   const amountCents=depositCents+installments.reduce((sum,r)=>sum+r.amountCents,0);integer(amountCents,'tuition',1,100_000_000);
   insist(input.confirmPolicy===true,'course_policy_confirmation_required');
-  const c={id:id(),name:text(input.name,'course_name',120),locationId:location.id,timeZone:location.timeZone,capacity:integer(input.capacity,'capacity',1,500),sessions,depositCents,installments,amountCents,policy,createdAt:now(),createdBy:tx.who.id};
+  const name=text(input.name,'course_name',120), service=input.service ? text(input.service,'service',160) : name;
+  const c={id:id(),name,service,locationId:location.id,timeZone:location.timeZone,capacity:integer(input.capacity,'capacity',1,500),sessions,depositCents,installments,amountCents,policy,createdAt:now(),createdBy:tx.who.id};
   tx.put('course',c);return c;
 }
 function payerBasis(s: State, participantId: string) {
@@ -137,6 +141,103 @@ export function courseAttendance(tx: Transaction,input: Record<string,unknown>) 
   if(previous){insist(previous.outcome===input.outcome,'attendance_correction_required',409);return e;}
   const updated={...e,attendance:[...e.attendance,{sessionId:session.id,outcome:input.outcome,at:now(),actorId:tx.who.id}]};tx.put('courseEnrollment',updated);return updated;
 }
+
+function courseAbsenceAllowed(s: State, who: Actor, e: RecordData) {
+  if (e.erased || !s.people.some(p=>p.id===e.personId && p.active && !p.erasedAt && p.role==='member')) return false;
+  return who.role==='member' ? canManageMakeup(s,who,e.personId)
+    : ['owner','front-desk','manager'].includes(who.role) && hasStaffRight(s,who,'booking',e.personId,e.locationId);
+}
+
+export function authorizeCourseMakeup(tx: Transaction, enrollmentId: unknown) {
+  const e=record(tx.state,enrollmentId,'courseEnrollment');
+  if (tx.who.role==='member') authorizeMakeup(tx,e.personId);
+  else {
+    insist(['owner','front-desk','manager'].includes(tx.who.role),'staff_right_required',403);
+    requireStaffRight(tx.state,tx.who,'booking',e.personId,e.locationId);
+    person(tx.state,e.personId);
+  }
+  insist(!e.erased,'makeup_not_found',404);
+  return e;
+}
+
+function courseAbsenceSource(tx: Transaction,input: Record<string,unknown>) {
+  const e=authorizeCourseMakeup(tx,input.id), c=record(tx.state,e.courseId,'course');
+  const session=c.sessions.find((s: RecordData)=>s.id===input.sessionId);
+  insist(session,'course_session_unavailable',409);
+  return {e,c,session};
+}
+
+function courseAbsenceEligibility(s: State,e: RecordData,c: RecordData,session: RecordData) {
+  const policy=absencePolicy(s,c.service ?? c.name), at=now();
+  const paid=e.installments.some((r: RecordData)=>r.paidCents>0)
+    && e.installments.every((r: RecordData)=>r.dueAt>at || r.paidCents>=r.amountCents);
+  if (e.status!=='enrolled' || !paid || !policy || e.attendance.some((a: RecordData)=>a.sessionId===session.id)) return null;
+  return {policy,...absenceTiming(s,e.personId,session.start,policy)};
+}
+
+function courseAbsenceTerms(tx: Transaction,source: ReturnType<typeof courseAbsenceSource>) {
+  const {e,c,session}=source, terms=courseAbsenceEligibility(tx.state,e,c,session);
+  insist(terms,'absence_not_eligible',409);
+  insist(terms.cutoff>now(),'absence_notice_closed',409);
+  insist(!terms.capped,'absence_credit_cap_reached',409);
+  tx.future(terms.cutoff);
+  // Crossing an unpaid installment's due time may make this seat ineligible.
+  for (const row of e.installments) if (row.paidCents<row.amountCents) tx.future(row.dueAt);
+  return terms;
+}
+
+export function previewCourseAbsence(tx: Transaction,input: Record<string,unknown>) {
+  const source=courseAbsenceSource(tx,input), {e,c,session}=source;
+  const {policy,cutoff,expiresAt}=courseAbsenceTerms(tx,source);
+  const preview={id:id(),key:id(),actorId:tx.who.id,personId:e.personId,courseId:c.id,courseEnrollmentId:e.id,sessionId:session.id,
+    reason:text(input.reason,'reason',500),requestId:text(input.requestId,'requestId',100),channel:tx.who.role==='member'?'member':staffChannel(input),
+    policyRevision:policy.revision,creditExpiresAt:expiresAt,expiresAt:new Date(Math.min(Date.now()+900000,Date.parse(cutoff))).toISOString(),status:'preview',createdAt:now()};
+  tx.put('absencePreview',preview);
+  return preview;
+}
+
+export function reportCourseAbsence(tx: Transaction,input: Record<string,unknown>) {
+  const source=courseAbsenceSource(tx,input), {e,c,session}=source;
+  const preview=record(tx.state,input.previewId,'absencePreview');
+  insist(preview.actorId===tx.who.id && preview.courseEnrollmentId===e.id && preview.sessionId===session.id,'makeup_not_found',404);
+  const requestId=text(input.requestId,'requestId',100), channel=tx.who.role==='member'?'member':staffChannel(input);
+  insist(preview.key===input.key && preview.channel===channel,'absence_preview_changed',409);
+  if (preview.absenceId) {
+    const prior=record(tx.state,preview.absenceId,'absence');
+    insist(prior.requestId===requestId && !prior.restoredAt,'absence_request_changed',409);
+    return prior;
+  }
+  const {policy,expiresAt}=courseAbsenceTerms(tx,source);
+  insist(preview.status==='preview' && preview.expiresAt>now() && preview.policyRevision===policy.revision,'absence_preview_changed',409);
+  insist(!list(tx.state,'absence').some(a=>a.courseEnrollmentId===e.id && a.sessionId===session.id),'absence_request_changed',409);
+  tx.future(preview.expiresAt);
+  const at=now(), absence={id:id(),creditId:id(),personId:e.personId,courseId:c.id,courseEnrollmentId:e.id,sessionId:session.id,
+    reason:preview.reason,requestId,channel,policy,expiresAt,actorId:tx.who.id,actorRole:tx.who.role,at};
+  tx.put('absence',absence);
+  issueMakeupCredit(tx,absence,expiresAt);
+  tx.put('courseEnrollment',{...e,attendance:[...e.attendance,{sessionId:session.id,outcome:'absent',absenceId:absence.id,actorId:tx.who.id,at}]});
+  tx.put('absencePreview',{...preview,status:'reported',absenceId:absence.id});
+  makeupNotice(tx,e.personId,{id:`absence:${absence.id}`,subject:'Course absence recorded',body:`Your absence for ${c.name} on ${session.start} is recorded. Tuition stays as agreed. One makeup credit expires ${expiresAt}.`});
+  return absence;
+}
+
+function courseAbsenceSnapshot(s: State,who: Actor) {
+  const sources=list(s,'courseEnrollment').filter(e=>courseAbsenceAllowed(s,who,e));
+  return sources.flatMap(e=>{
+    const c=record(s,e.courseId,'course'), participant=s.people.find(p=>p.id===e.personId)!;
+    const absences=list(s,'absence').filter(a=>a.courseEnrollmentId===e.id);
+    const previews=list(s,'absencePreview').filter(p=>p.courseEnrollmentId===e.id && p.actorId===who.id && p.status==='preview' && p.expiresAt>now());
+    return c.sessions.flatMap((session: RecordData)=>{
+      const absence=absences.find(a=>a.sessionId===session.id);
+      const terms=courseAbsenceEligibility(s,e,c,session);
+      const canReport=!absence && !!terms && !terms.capped && terms.cutoff>now();
+      const preview=canReport ? previews.find(p=>p.sessionId===session.id && p.policyRevision===terms.policy.revision) : null;
+      if (!absence && !canReport) return [];
+      return [{enrollmentId:e.id,sessionId:session.id,courseName:c.name,timeZone:c.timeZone,start:session.start,participantName:participant.name,
+        canReport,preview,absence:absence && {id:absence.id,restoredAt:absence.restoredAt},makeup:absence && courseMakeupView(s,who,absence)}];
+    });
+  });
+}
 /** Financial and contract authority never implies attendance access; replay responses use the same projection. */
 export function coursePublicResult(who: Actor,value: RecordData): RecordData {
   const {basis,payerBasis,...visible}=value;
@@ -150,5 +251,5 @@ export function coursesSnapshot(s: State,who: Actor) {
   const visible=list(s,'courseEnrollment').filter(e=>allowed(e.personId,e.locationId) || member && e.payerId===who.personId).map(e=>({...e,attendance:owner || e.personId===who.personId ? e.attendance : [],attendanceRestricted:!owner && e.personId!==who.personId,overdueCents:e.installments.filter((r: any)=>r.dueAt<=now()).reduce((n: number,r: any)=>n+r.amountCents-r.paidCents-r.creditedCents,0)}));
   const people=staff ? s.people.filter(p=>courses.some(c=>allowed(p.id,c.locationId))).map(p=>({id:p.id,name:p.name})) : [];
   const enrollPreviews=list(s,'courseEnrollmentPreview').filter(p=>owner || member && p.payerId===who.personId || staff && allowed(p.personId,s.records.get(p.courseId)!.data.locationId)).map(({payerBasis,...p})=>p);
-  return {courses,people,enrollments:visible,previews:enrollPreviews,withdrawals:list(s,'courseWithdrawalPreview').filter(p=>owner || staff && hasStaffRight(s,who,'contract-change',p.personId,s.records.get(p.courseId)!.data.locationId)).map(p=>coursePublicResult(who,p)),canManage:owner || staff,canPublish:owner};
+  return {courses,people,enrollments:visible,previews:enrollPreviews,withdrawals:list(s,'courseWithdrawalPreview').filter(p=>owner || staff && hasStaffRight(s,who,'contract-change',p.personId,s.records.get(p.courseId)!.data.locationId)).map(p=>coursePublicResult(who,p)),absences:courseAbsenceSnapshot(s,who),canManage:owner || staff,canPublish:owner};
 }
