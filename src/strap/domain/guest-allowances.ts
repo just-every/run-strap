@@ -1,3 +1,4 @@
+import { sha256 } from '../../modules/import-kit/src/d1/index';
 import { integer, insist, list, now, record, text, type RecordData, type State } from './types';
 import { allowanceAt, nextPeriod, periodOf, periods, planStart, type Plan } from './entitlements';
 import { studioZone, packServiceEligible } from './pack-credits';
@@ -36,11 +37,18 @@ export function guestPassRefusal(state: State, pack: RecordData, entry: RecordDa
   insist(packServiceEligible({id:pack.id,eligibleServices:terms.services},entry),'guest_service_ineligible',409);
   const p = plan(terms), zone = studioZone(state), starts = [...passStarts(state,pack,except),entry.start].map(at => allowanceAt(pack,at));
   if (periods(p,starts,zone,planStart(pack)).some(row => row.used > row.allowance)) return 'guest_allowance_used';
-  const times = list(state,'booking').filter(b => b.id !== except && b.personId === guestId && b.guestFunding === 'pass' && guestHolds(b)).map(b => Date.parse(record(state,b.classId,'class').start));
+  const aliases = new Map(list(state,'guestIdentity').map(identity => [identity.personId,identity.id]));
+  const keyOf = (personId: string) => {
+    const email = state.people.find(p => p.id === personId)?.email;
+    return email ? 'guest-identity:'+sha256(email.toLowerCase()) : aliases.get(personId) ?? personId;
+  };
+  const guestKey = keyOf(guestId);
+  const guestPasses = list(state,'booking').filter(b => b.id !== except && b.guestFunding === 'pass' && guestHolds(b) && keyOf(b.personId) === guestKey);
+  const times = guestPasses.map(b => Date.parse(record(state,b.classId,'class').start));
   times.push(Date.parse(entry.start)); times.sort((a,b) => a-b);
   // Check every rolling window, including future bookings already held. Booking
   // an earlier class cannot invalidate a later complimentary reservation.
-  const limits = [terms,...list(state,'booking').filter(b => b.id !== except && b.personId === guestId && b.guestFunding === 'pass' && guestHolds(b)).map(b => record(state,b.guestPackId,'pack').guestTerms as GuestTerms)];
+  const limits = [terms,...guestPasses.map(b => record(state,b.guestPackId,'pack').guestTerms as GuestTerms)];
   if (limits.some(limit => times.some((end,i) => times.slice(0,i+1).filter(start => end-start < limit.windowDays*86400_000).length > limit.perGuest))) return 'guest_complimentary_limit';
   return null;
 }

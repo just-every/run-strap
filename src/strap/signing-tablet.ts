@@ -1,7 +1,7 @@
 import type { Transaction } from './domain/store';
-import { latestWaiver, currentWaiver, currentWaiverReceipt } from './domain/bookings';
+import { currentWaiver, currentWaiverReceipt } from './domain/bookings';
 import { requireSigningLaunch } from './domain/signing-access';
-import { id, insist, list, now, person, text, type RecordData } from './domain/types';
+import { id, insist, list, now, person, text, type Person, type RecordData } from './domain/types';
 import { locationById } from './domain/locations';
 
 export async function launchSigningTablet(tx: Transaction,input: Record<string,unknown>) {
@@ -30,9 +30,13 @@ export function completeTabletSignature(tx: Transaction,launch: RecordData,input
   insist(waiver && waiver.id===launch.waiverId && waiver.documentHash===launch.documentHash,'document_changed',409);
   insist(!currentWaiverReceipt(tx.state,member.id,waiver),'already_acknowledged',409);
   insist(input.confirm==='yes' && text(input.signerName,'signerName',160)===member.name,'member_confirmation_required');
+  return saveHandoffSignature(tx,launch,member,waiver,input);
+}
+
+export function saveHandoffSignature(tx: Transaction,launch: RecordData,member: Person,waiver: RecordData,input: Record<string,unknown>,guestBookingId?: string) {
   const createdAt=now();
-  const receipt={id:id(),personId:member.id,waiverId:waiver.id,createdAt,validUntil:waiver.validDays ? new Date(Date.parse(createdAt)+waiver.validDays*86400000).toISOString() : null,actorId:'tablet:'+launch.id,
-    signature:{method:'typed-affirmation',documentHash:waiver.documentHash,documentText:waiver.text,documentVersion:waiver.version,signerPersonId:member.id,signerName:member.name,participantName:member.name,confirmed:true,channel:'desk-tablet',authority:{kind:'self',...(input.adultConfirmed==='yes'?{adultConfirmed:true}:{})},...(input.emailCopy==='yes'?{copyRequest:{confirmed:true,requestedAt:now(),recipientSource:'current participant email',consentText:'Email a private copy link to my personal email already held by this studio. The link expires in 15 minutes and downloads once. I confirm that email belongs to me.'}}:{}),deviceId:launch.id,deviceContext:{kind:'self-affirmed-tablet',launchId:launch.id},affirmationText:`I am ${member.name} and personally affirm this exact document.`,launchedBy:launch.actorId,
-      meaning:'Personal affirmation of this exact document on a staff-launched tablet; identity and legal enforceability are not independently verified. No payment authorization.'}};
+  const receipt={id:id(),personId:member.id,waiverId:waiver.id,createdAt,validUntil:waiver.validDays ? new Date(Date.parse(createdAt)+waiver.validDays*86400000).toISOString() : null,actorId:guestBookingId ? 'guest:'+launch.id : 'tablet:'+launch.id,
+    signature:{method:'typed-affirmation',documentHash:waiver.documentHash,documentText:waiver.text,documentVersion:waiver.version,signerPersonId:member.id,signerName:member.name,participantName:member.name,confirmed:true,channel:guestBookingId ? 'guest-link' : 'desk-tablet',authority:{kind:'self',...(input.adultConfirmed==='yes'?{adultConfirmed:true}:{})},...(!guestBookingId && input.emailCopy==='yes'?{copyRequest:{confirmed:true,requestedAt:now(),recipientSource:'current participant email',consentText:'Email a private copy link to my personal email already held by this studio. The link expires in 15 minutes and downloads once. I confirm that email belongs to me.'}}:{}),deviceId:launch.id,deviceContext:guestBookingId ? {kind:'guest-link',launchId:launch.id,bookingId:guestBookingId} : {kind:'self-affirmed-tablet',launchId:launch.id},affirmationText:`I am ${member.name} and personally affirm this exact document.`,launchedBy:launch.actorId,
+      meaning:guestBookingId ? 'Personal affirmation through a guest booking link.' : 'Personal affirmation of this exact document on a staff-launched tablet; identity and legal enforceability are not independently verified. No payment authorization.'}};
   tx.put('acknowledgement',receipt);return receipt;
 }

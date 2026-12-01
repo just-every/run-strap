@@ -206,10 +206,10 @@ export async function reviewInquiry(tx: Transaction, input: Record<string,unknow
 
 /** A committed guest reservation records its source privately, without a reward,
  * marketing permission, external message or change to an existing inquiry. */
-export async function captureGuestLead(tx: Transaction, booking: RecordData) {
+export async function captureGuestLead(tx: Transaction, booking: RecordData, priorPersonId?: string) {
   const sourceId = `guest-lead-source:${booking.id}`;
   if (tx.state.records.has(sourceId)) return;
-  let lead = list(tx.state,'lead').find(l => l.personId === booking.personId);
+  let lead = list(tx.state,'lead').find(l => l.personId === booking.personId || l.personId === priorPersonId);
   const at = now();
   if (!lead) {
     const owner = await tx.db.prepare("SELECT id,version FROM oa_operators WHERE role='owner' AND status='active' ORDER BY id LIMIT 1").first<{id:string;version:number}>();

@@ -18,7 +18,7 @@ import { deskForm, deskNote } from './desk'
 // Instructors see who is in their class and their check-in alerts (waiver and
 // pack), never members' balances.
 function state(s: any, c: any, b: any, started: boolean) {
-  const signed = (yes: string, no: string) => owner(s) ? (waiverSigned(s, b.personId) ? yes : no) : ''
+  const signed = (yes: string, no: string) => b.guestName ? (b.guestWaiverSigned ? yes : no) : owner(s) ? (waiverSigned(s, b.personId) ? yes : no) : ''
   const line = (tone: string, glyph: string, title: string, sub: string) => `<div class="state ${tone}"><span class="mark">${icon(glyph)}</span><div><strong>${h(title)}</strong><span>${sub}</span></div></div>`
   if (b.cancellation === 'class_cancelled' || b.cancellation === 'waitlist_closed') return line('', 'cross', 'Class cancelled', b.refunded ? 'Credit returned' : 'Waitlist closed')
   if (['move_replaced','move_completed'].includes(b.cancellation)) return line('', 'dot', 'Move request closed', b.cancellation === 'move_completed' ? 'Moved to this class' : 'Moved elsewhere')
@@ -38,6 +38,7 @@ function state(s: any, c: any, b: any, started: boolean) {
 
 function packChip(s: any, c: any, b: any) {
   if (!owner(s)) return ''
+  if (b.guestName) return '<span class="chip">Guest pass</span>';
   const pack = rows(s, 'packs').find(p => p.id === b.packId) ?? (b.status !== 'booked' ? eligiblePack(s, b.personId, c) : null)
   if (!pack) return `<span class="chip quiet">${b.unpaid ? 'Unpaid visit' : 'No credit'}</span>`
   return `<span class="chip">${h(packName(pack))} · ${h(shortLeft(pack))}</span>`
@@ -59,11 +60,11 @@ export function roster(s: any, c: any, back: string) {
   const canRecord = owner(s) || s.actor.personId === c.instructorId
   const line = (b: any, n: string) => {
     const needsAttendance = canRecord && b.status === 'booked' && !b.checkedInAt && !b.attendance
-    const canQueue = needsAttendance && c.status === 'published' && b.canCheckIn !== false
+    const canQueue = needsAttendance && c.status === 'published' && b.canCheckIn !== false && (!b.guestName || b.guestWaiverSigned)
     const checkin = canQueue ? queuedCheckin(s.actor.id, c.id, b.id, b.checkinVersion, back, 'Check in', '', 'small') : ''
     const noShow = needsAttendance && Date.parse(c.start) + (b.cancelTerms?.noShowGraceMinutes ?? 0)*60_000 <= Date.now()
       ? `<div data-checkin-alternative>${form('attendance.noshow', back, hidden('id', b.id), 'No-show', 'quiet', 'small')}</div>` : ''
-    return `<tr id="booking-${h(b.id)}" data-checkin-row><td class="n">${n}</td><td class="who-cell"><div class="who">${avatar(person(s, b.personId))}${owner(s) ? `<a href="/app/people?person=${encodeURIComponent(b.personId)}#person">${h(person(s, b.personId))}</a>` : `<span>${h(person(s, b.personId))}</span>`}</div></td>`
+    return `<tr id="booking-${h(b.id)}" data-checkin-row><td class="n">${n}</td><td class="who-cell"><div class="who">${avatar(b.guestName ?? person(s, b.personId))}${b.guestName ? `<span>${h(b.guestName)} · Guest</span>` : owner(s) ? `<a href="/app/people?person=${encodeURIComponent(b.personId)}#person">${h(person(s, b.personId))}</a>` : `<span>${h(person(s, b.personId))}</span>`}</div></td>`
       + `<td data-label="Status"><div data-checkin-current>${state(s, c, b, started)}</div>${canQueue ? checkinMessage : ''}${b.spot && b.status === 'booked' ? `<small>Spot: ${h(b.spot)}</small>` : ''}${owner(s) ? correctionNote(b) : ''}${owner(s) && b.status === 'booked' ? `<small>${b.capacityPool === 'held' ? 'Desk-held' : 'Online'} spot · ${h(b.bookingChannel ?? 'online')}${deskNote(b)}</small>` : ''}</td><td data-label="Pack">${packChip(s, c, b)}</td><td data-label="Notes">${note(s, b)}</td>`
       + `<td class="act">${owner(s) && b.status === 'offered' && !started ? acceptForMember(s, b, back) : ''}${checkin}${noShow}</td></tr>${owner(s) && !started && b.status !== 'cancelled' ? staffCancel(s, person(s, b.personId), b, back) : ''}${bookingActionRow(s, c, b, back)}${owner(s) ? staffSpotRow(s, c, b, back) : ''}${correctionRow(s, person(s, b.personId), b, back)}`
   }

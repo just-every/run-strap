@@ -44,7 +44,8 @@ import { requestFreeze, prepareFreeze, confirmFreeze, prepareEndFreeze, confirmE
 import { prepareRecurringTerms, acceptRecurringTerms, stopRecurringTerms, reconnectRecurringBilling, applyDueRecurringInvoices, recurringSnapshot, recurringForPack } from './contract-billing';
 import { saveMakeupGuardian, acceptMakeupGuardian, revokeMakeupGuardian, launchMakeupGuardian } from './makeup-authority';
 import { saveAbsencePolicy, previewAbsence, reportAbsence, bookMakeup, makeupSnapshot } from './makeups';
-import { previewGuestBooking, bookGuest, guestSnapshot } from './guest-bookings';
+import { previewGuestBooking, bookGuest, guestPublicResult, guestSnapshot, guestWaiversSigned } from './guest-bookings';
+import { launchGuestSigning } from '../guest-signing';
 import { saveGuestConsent, revokeGuestConsent, launchGuestConsent } from './guest-consent';
 import { createRenewalFollowup } from './renewals';
 import { prepareReservations, confirmReservations, prepareReservationCancellation, confirmReservationCancellation, reservationSnapshot } from './reservations';
@@ -231,8 +232,9 @@ export const handlers = {
   'guest.consent.save':defineCommand(saveGuestConsent,['member'],{member:{staff:'guest.consent.launch',right:'booking',ownStep:true}}),
   'guest.consent.revoke':defineCommand(revokeGuestConsent,['member'],{member:{staff:'guest.consent.launch',right:'booking',ownStep:true}}),
   'guest.consent.launch':defineCommand(launchGuestConsent,['owner'],{staffRight:'booking'}),
-  'guest.preview':defineCommand(previewGuestBooking,['owner','member'],{member:{staff:'guest.preview',right:'booking'},staffRight:'booking'}),
-  'guest.book':defineCommand(bookGuest,['owner','member'],{member:{staff:'guest.book',right:'booking'},staffRight:'booking'}),
+  'guest.preview':defineCommand(previewGuestBooking,['owner','member','front-desk','manager'],{member:{staff:'guest.preview',right:'booking'},staffRight:'booking'}),
+  'guest.waiver.link':defineCommand(launchGuestSigning,['owner','member','front-desk','manager'],{member:{staff:'guest.waiver.link',right:'booking'},staffRight:'booking'}),
+  'guest.book':defineCommand(bookGuest,['owner','member','front-desk','manager'],{member:{staff:'guest.book',right:'booking'},staffRight:'booking'}),
   'renewal.followup.create':defineCommand(createRenewalFollowup,['owner']),
   'reservation.prepare':defineCommand(prepareReservations,['owner','member'],{member:{staff:'reservation.prepare',right:'booking'},staffRight:'booking'}),
   'reservation.confirm':defineCommand(confirmReservations,['owner','member'],{member:{staff:'reservation.confirm',right:'booking'},staffRight:'booking'}),
@@ -441,10 +443,10 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   if (name === 'attendance.checkin') authorizeCheckin(tx,input);
   const replay = staff ? priorStaffRequest(tx,name,input) : null;
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }
-  if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : replay;
+  if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : guestPublicResult(tx.who,replay);
   const before = staff ? staffBefore(tx,name,input) : null, priorIds = new Set([...list(tx.state,'bookingAction'),...list(tx.state,'profileChange')].map(a => a.id));
   const memberMessage = name === 'member.message.send';
-  const privatePreparation = memberMessage || name.startsWith('member.reply.') || name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || name.startsWith('lead.capture.') || name==='lead.empty.decline' || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview','substitution.invite','substitution.respond'].includes(name);
+  const privatePreparation = name === 'guest.waiver.link' || memberMessage || name.startsWith('member.reply.') || name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || name.startsWith('lead.capture.') || name==='lead.empty.decline' || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview','substitution.invite','substitution.respond'].includes(name);
   // Private preparations and reviews must not execute unrelated due billing, notices or entitlements.
   if (!privatePreparation && !name.startsWith('appointment.')) {
     applyDueCancellations(tx); applyDueFreezes(tx); await deliverRenewalDisclosures(tx); if(!['plan.recurring.stop','plan.cancellation.stop','plan.cancellation.statutory'].includes(name)) await applyDueRecurringInvoices(tx); applyDuePlanChanges(tx);
@@ -461,7 +463,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   if (staff && !clientReplay) retainStaffAction(tx,name,introException ? 'price' : spec.staffRight!,input,result,before,priorIds);
   if (!privatePreparation && !name.startsWith('appointment.')) { processRecognition(tx); suppressNurture(tx); suppressWinback(tx); suppressAutomation(tx); }
   else if (memberMessage) { suppressNurture(tx); suppressAutomation(tx); }
-  await tx.commit(); return name.startsWith('course.') ? coursePublicResult(tx.who,result) : name.startsWith('freeze.') ? freezePublicResult(tx.who,result) : result;
+  await tx.commit(); return name.startsWith('course.') ? coursePublicResult(tx.who,result) : name.startsWith('freeze.') ? freezePublicResult(tx.who,result) : guestPublicResult(tx.who,result);
 }
 /** Runs every minute (Cron Trigger): expires unclaimed MSG-004 offers and
  * moves each freed seat on. Returns the emails it reserved, to send after commit. */
@@ -549,8 +551,8 @@ async function snapshotFor(state: State, who: Actor, connection?: {connection_id
   const bookings = list(state,'booking').filter(b=>who.role !== 'agent' || !classOf.get(b.classId)?.privatePersonId).filter(b => owner || b.personId === who.personId || wards.has(b.personId) || (who.role === 'instructor' && assigned.has(b.classId)))
     .map(b => b.status !== 'cancelled' && (owner || b.personId === who.personId || wards.has(b.personId)) && classOf.get(b.classId)?.start > at ? {...b,cancelEffect:cancellationEffect(b,classOf.get(b.classId)!,at)} : b)
     .map(b => b.moveFromBookingId && b.status === 'offered' ? {...b,moveEffect:state.records.get(b.moveFromBookingId)?.data.status === 'booked' ? cancellationEffect(state.records.get(b.moveFromBookingId)!.data,classOf.get(state.records.get(b.moveFromBookingId)!.data.classId)!,at) : null} : b)
-    .map(b => b.status !== 'booked' ? b : {...b,checkinOpen:inWindow(state,classOf.get(b.classId)!),...(who.role === 'owner' || who.role === 'instructor' ? {alerts:checkinAlerts(state,b,who),checkinVersion:checkinBookingVersion(b)} : {}),
-      ...(instructorAccess ? {canCheckIn:classRightVisible(state,who,'check-in',b.personId,classOf.get(b.classId)!)} : {})});
+    .map(b => b.status !== 'booked' ? b : {...b,...(b.guestName ? {guestWaiverSigned:guestWaiversSigned(state,b,classOf.get(b.classId)!)} : {}),checkinOpen:inWindow(state,classOf.get(b.classId)!),...(who.role === 'owner' || who.role === 'instructor' ? {alerts:checkinAlerts(state,b,who),checkinVersion:checkinBookingVersion(b)} : {}),
+      ...(instructorAccess ? {canCheckIn:classRightVisible(state,who,'check-in',b.guestName ? b.sponsorId : b.personId,classOf.get(b.classId)!)} : {})});
   const visibleIds = new Set([who.personId,...wards,...(who.role === 'instructor' ? bookings.map(b => b.personId) : [])]);
   const people = state.people.filter(p => !p.erasedAt && (owner || visibleIds.has(p.id))).map(p =>
     owner || p.id === who.personId ? {...p,phone:memberCheckin(state,p.id)?.phone ?? null,emergencyContact:memberProfile(state,p.id)?.emergencyContact ?? null,profileRevision:memberProfile(state,p.id)?.revision ?? 0} : {id:p.id,name:p.name,role:p.role,active:p.active});

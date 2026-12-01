@@ -1,3 +1,4 @@
+import { staffNamedGuests } from './guests';
 import { staffTerminationsPanel } from './contract-cancellations';
 import { reservationsPanel } from './reservations';
 import { when } from './format';
@@ -19,5 +20,5 @@ export function staffDeskPanel(s: any, personId: string, back: string) {
     const checkin = canQueue ? queuedCheckin(s.actor.id,c.id,b.id,b.checkinVersion,back,'Check in member',hidden('personId',personId)+actionChannel()) : '';
     return '<article data-checkin-row data-staff-booking="'+h(b.id)+'"><details class="more"><summary>'+label+'</summary><div class="panel-body">'+cancel+restore+checkin+'</div></details></article>';
   }).join('');
-  return staffTerminationsPanel(s,personId,back)+(book || bookings ? panel('Bookings at the desk',body(book+bookings),{id:'staff-bookings',icon:'calendar'}) : '')+(rights.has('booking') ? reservationsPanel(s,personId,back) : '')+(rights.has('check-in') && bookings ? checkinQueueScript : '');
+  return staffTerminationsPanel(s,personId,back)+staffNamedGuests(s,personId,back+'#staff-guest-bookings')+(book || bookings ? panel('Bookings at the desk',body(book+bookings),{id:'staff-bookings',icon:'calendar'}) : '')+(rights.has('booking') ? reservationsPanel(s,personId,back) : '')+(rights.has('check-in') && bookings ? checkinQueueScript : '');
 }
