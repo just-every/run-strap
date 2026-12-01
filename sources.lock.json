@@ -4238,7 +4238,7 @@
       "executable": false
     },
     "tests/archive.test.mjs": {
-      "sha256": "57bbe6666636cb155f41b7efa3ffece9743b2b9aba2cab82999d3e4bbcbecea2",
+      "sha256": "645407deea312f77d4ec884b33dfecbe0c8d211d313bf179e563be0f640f046e",
       "executable": false
     },
     "tests/attendance-browser.mjs": {
