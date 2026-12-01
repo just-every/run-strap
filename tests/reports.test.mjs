@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 import { fixedClock } from './fixed-clock.mjs'
-import { parseCsv, assertReportDownloads, assertCancellationDownload, assertNativeDownloads } from './report-downloads.mjs'
+import { parseCsv, readDownload, assertReportDownloads, assertCancellationDownload, assertNativeDownloads } from './report-downloads.mjs'
 
 const hour = 3_600_000
 const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10) }
@@ -144,7 +144,8 @@ test('RPT-001 / RPT-006: current sales, collections, refunds, fee reversals and 
   assert.equal(t.newPlans,3); assert.equal(t.bookingCancellations,2); assert.equal(t.activeMembers,3)
   assert.equal(t.outstandingCents,16500)
   assert.equal(t.memberCreditCents,1000-preview.chargeCents)
-  for (const key of ['overdueCents','returnedAchCents','processorFeesCents']) assert.equal(t[key],null)
+  assert.equal(t.overdueCents,0)
+  for (const key of ['returnedAchCents','processorFeesCents']) assert.equal(t[key],null)
   assert.deepEqual(new Set(report.sources.filter(r=>['sale','fee'].includes(r.kind)).map(r=>r.id)),new Set(state.charges.map(r=>r.id)))
   assert.deepEqual(new Set(report.sources.filter(r=>['receipt','refund'].includes(r.kind)).map(r=>r.id)),new Set(state.payments.map(r=>r.id)))
   for (const row of report.sources) {
@@ -504,6 +505,123 @@ test('RPT-003: native termination reasons, started freezes, resumptions and allo
   if(process.env.STRAP_PROOF_DIR)await(await import('./reports-browser.mjs')).retentionLifecycleBrowser(h,report)
 })))
 
+
+test('RPT-001: overdue renewal invoices reconcile aging buckets, allocated receipts and permissioned downloads', t =>
+  fixedClock(t,import.meta.url,'2026-11-04T04:30:00Z',() => run(async h => {
+    await h.confirmSetup(h.owner)
+    await h.cmd('studio.save',{location:'Aging East',timeZone:'America/New_York'})
+    const west = await h.cmd('location.save',{name:'Aging West',timeZone:'America/Los_Angeles'})
+    const member = await h.person('AgingMember'), other = await h.person('AgingOther'), finance = await h.person('AgingFinance')
+    const date = days => new Date(Date.parse('2026-11-04T04:30:00Z') - days * 86_400_000).toISOString()
+    const save = (kind,row) => h.db.prepare('UPDATE st_records SET data=? WHERE kind=? AND id=?').bind(JSON.stringify(row),kind,row.id).run()
+    const sales = []
+    const sale = async (person,planName,locationId,dueAt) => {
+      const approved = await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{
+        personId:person.id,kind:'unlimited',planName,amountCents:10000,locationId,expiresAt:'2027-03-10T04:00:00Z'
+      })).id})
+      const pack = (await h.state()).packs.find(p => p.id === approved.id)
+      const preview = await h.cmd('plan.recurring.prepare',{packId:pack.id,intervalMonths:12,requestId:pack.id})
+      const terms = await h.cmd('plan.recurring.accept',{id:preview.id,key:preview.key},person.cookie)
+      sales.push({terms,pack,dueAt})
+      return terms.id
+    }
+    const partialId = await sale(member,'Annual mat',west.id,date(31))
+    const paidId = await sale(member,'Annual mat',west.id,date(32))
+    const eastId = await sale(member,'Annual mat','studio',date(32))
+    const middleId = await sale(other,'Annual reformer',west.id,date(62))
+    const oldestId = await sale(other,'Annual reformer',west.id,date(92))
+    const voidId = await sale(other,'Annual reformer','studio',date(1))
+    const todayId = await sale(other,'Annual reformer','studio','2026-11-04T04:00:00.000Z')
+    // Age the agreement clock. The scheduled door issues the actual invoices and charges.
+    for (const {terms,pack,dueAt} of sales) {
+      await save('recurringTerms',{...terms,acceptedAt:'2026-07-01T12:00:00.000Z',nextRenewalAt:dueAt})
+      await save('pack',{...pack,expiresAt:dueAt})
+    }
+    await (await h.mf.getWorker()).scheduled()
+    const state = await h.state()
+    const invoice = termsId => state.recurring.invoices.find(i => i.recurringTermsId === termsId)
+    const partial = invoice(partialId), paid = invoice(paidId), voided = invoice(voidId)
+    const receipt = (person,amountCents,reference,locationId) => h.cmd('payment.record',{personId:person.id,amountCents,reference,locationId})
+    const allocate = (invoice,payment,amountCents,reference) => h.cmd('contract.prepayment.record',{
+      packId:invoice.packId,paymentId:payment.id,chargeId:invoice.chargeId,amountCents,reference
+    })
+    await h.cmd('plan.cancellation.statutory',{packId:voided.packId,reasonCode:'cooling-off',documentedAt:date(1),
+      evidenceReference:'synthetic-aging-void',requestId:'synthetic-aging-void'},other.cookie)
+    assert.equal((await h.state()).recurring.invoices.find(i => i.id === voided.id).status,'void')
+    await allocate(paid,await receipt(member,10000,'synthetic-aging-full',west.id),10000,'synthetic-aging-full-allocation')
+    const path = '/api/strap/reports/revenue', page = '/app/revenue'
+    const read = async (query='',cookie=h.owner) => {
+      const response = await h.send(path+'?'+query,undefined,cookie)
+      assert.equal(response.status,200,response.text)
+      return response.value
+    }
+    const aging = report => report.sources.filter(row => row.kind === 'overdue-invoice')
+    const buckets = report => report.agingBuckets.map(b => [b.label,b.invoiceCount,b.overdueCents])
+    const before = await read()
+    const firstReceipt = await receipt(member,4000,'synthetic-aging-branch-receipt',west.id)
+    const first = await allocate(partial,firstReceipt,3000,'synthetic-aging-branch-allocation')
+    const second = await allocate(partial,await receipt(member,1500,'synthetic-aging-other-location','studio'),1500,'synthetic-aging-other-allocation')
+    const after = await read()
+    assert.deepEqual(buckets(before),[['1–30 days',1,10000],['31–60 days',1,10000],['61–90 days',1,10000],['91+ days',1,10000]])
+    assert.deepEqual(buckets(after),[['1–30 days',1,5500],...buckets(before).slice(1)])
+    assert.equal(after.totals.overdueCents,35500)
+    assert.deepEqual(new Set(aging(after).map(row => row.id)),new Set([partial.id,invoice(eastId).id,invoice(middleId).id,invoice(oldestId).id]))
+    assert.ok(!aging(after).some(row => [paid.id,voided.id,invoice(todayId).id].includes(row.id)))
+    assert.equal(after.locationTotals.find(row => row.locationId === west.id).overdueCents,25500)
+    const query = new URLSearchParams({location:west.name,plan:'unlimited: Annual mat',from:'2026-10-04',to:'2026-10-04'})
+    const filtered = await read(query)
+    assert.deepEqual(aging(filtered).map(row => [row.id,row.date,row.daysPastDue,row.invoicedCents,row.allocatedCents,row.amountCents]),
+      [[partial.id,'2026-10-04',30,10000,4500,5500]])
+    assert.equal((await read(new URLSearchParams({location:west.name}))).totals.overdueCents,25500)
+    assert.equal((await read(new URLSearchParams({plan:'unlimited: Annual mat'}))).totals.overdueCents,15500)
+    assert.equal((await read(new URLSearchParams({...Object.fromEntries(query),to:'2026-10-05',from:'2026-10-05'}))).totals.overdueCents,0)
+    const screen = await h.send(page+'?'+query,undefined,h.owner)
+    assert.equal(screen.status,200)
+    assert.match(screen.text,/<strong data-overdue-total>\$55\.00<\/strong>/)
+    assert.match(screen.text,/data-aging-bucket="1–30 days"[^]*?<td data-label="Unpaid">\$55\.00<\/td>/)
+    assert.equal((screen.text.match(/data-aging-invoice=/g) ?? []).length,1)
+    const invoiceSource = aging(filtered)[0], receiptSource = filtered.sources.find(row => row.id === first.id)
+    for (const row of [invoiceSource,receiptSource]) {
+      assert.ok(screen.text.includes(row.sourceUrl.replaceAll('&','&amp;')))
+      const detail = await h.send(row.sourceUrl,undefined,h.owner)
+      assert.equal(detail.status,200)
+      assert.ok(detail.text.includes(row.kind === 'overdue-invoice' ? '$55.00 unpaid' : firstReceipt.reference))
+      assert.deepEqual((await read(new URL(row.sourceUrl,h.origin).searchParams)).selectedSource.record,row.record)
+    }
+    assert.equal(receiptSource.record.payment.id,firstReceipt.id)
+    assert.equal(receiptSource.record.payment.amountCents,4000)
+    assert.equal(receiptSource.allocatedCents,3000)
+    await assertReportDownloads(h,'revenue',[query.toString()],[member.cookie])
+    const [columns,...rows] = parseCsv((await h.send(path+'.csv?'+query,undefined,h.owner)).text)
+    const csvInvoices = rows.filter(row => row[columns.indexOf('kind')] === 'overdue-invoice')
+    assert.equal(csvInvoices.reduce((sum,row) => sum+row[columns.indexOf('amountCents')],0),filtered.totals.overdueCents)
+    assert.equal(csvInvoices[0][columns.indexOf('agingBucket')],'1–30 days')
+    const workbook = await readDownload(h,path+'.xlsx?'+query)
+    assert.deepEqual(workbook.find(sheet => sheet.sheet === 'Invoice aging').data.slice(1),buckets(filtered))
+
+    await h.cmd('staff.access.grant',{personId:finance.id,role:'finance',enabled:true,
+      rights:{exports:{enabled:true,scopes:[{memberIds:[member.id],locationIds:[west.id],doors:['all']}]}}})
+    await h.enroll(finance.cookie)
+    const scoped = await read('',finance.cookie)
+    assert.deepEqual(aging(scoped).map(row => row.id),[partial.id])
+    assert.equal(scoped.totals.overdueCents,5500)
+    assert.equal(scoped.sources.find(row => row.id === first.id).record.payment.id,firstReceipt.id)
+    assert.equal(scoped.sources.find(row => row.id === second.id).record.payment,null)
+    assert.equal((await read('sourceId='+encodeURIComponent(invoice(eastId).id),finance.cookie)).selectedSource,null)
+    const scopedPage = await h.send(page+'?'+query,undefined,finance.cookie)
+    assert.equal(scopedPage.status,200)
+    assert.ok(scopedPage.text.includes('$55.00'))
+    const scopedCsv = await h.send(path+'.csv?'+query,undefined,finance.cookie)
+    assert.equal(scopedCsv.status,200)
+    assert.ok(scopedCsv.text.includes(firstReceipt.id))
+    assert.ok(!scopedCsv.text.includes('synthetic-aging-other'))
+    await h.cmd('staff.access.grant',{personId:finance.id,role:'finance',enabled:false,rights:{}})
+    const version = (await h.state()).version
+    for (const route of [page,path,path+'.csv',path+'.xlsx']) {
+      assert.equal((await h.send(route+'?'+query,undefined,finance.cookie)).status,403)
+    }
+    assert.equal((await h.state()).version,version)
+  })))
 
 // The clock fixture ages native records; every agreement, stop, withdrawal and application uses its public command.
 async function recurringRevenueJourney(h) {

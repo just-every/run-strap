@@ -14,9 +14,12 @@ const table = (columns: string[], rows: Row[]): Cell[][] => [columns,...rows.map
 /** RPT-006 downloads use the same report projection and filters as the screen. */
 export function reportDownload(s: any, name: string, format: string, query: URLSearchParams): Response {
   let rows: Cell[][], totals: Row | undefined, definitions: string[] = [], timeZone = s.studio?.timeZone ?? 'UTC'
+  let aging: Sheet[] = [], generatedAt: string | undefined
   if (name === 'revenue') {
     const report = revenueReport(s,query)
-    rows = table(['id','kind','metric','eventCount','at','date','locationId','timeZone','personId','packId','agreementId','cancellationId','sourceId','plan','amountCents','externalReference','sourceUrl'],report.sources.map(row=>({...row,externalReference:row.record.reference ?? null})))
+    rows = table(['id','kind','metric','eventCount','at','date','locationId','timeZone','personId','packId','agreementId','cancellationId','sourceId','plan','amountCents','externalReference','sourceUrl','invoiceId','chargeId','daysPastDue','agingBucket','invoicedCents','allocatedCents','creditedCents'],report.sources.map(row=>({...row,externalReference:row.record.reference ?? null})))
+    aging = [{name:'Invoice aging',rows:table(['label','invoiceCount','overdueCents'],report.agingBuckets)}]
+    generatedAt = report.generatedAt
     totals = report.totals; definitions = report.definitions; timeZone = report.timeZone
   } else if (name === 'attendance') {
     const report = attendanceReport(s,query)
@@ -27,7 +30,8 @@ export function reportDownload(s: any, name: string, format: string, query: URLS
     definitions = ['Cancellation filters and retained action identities match the cancellation list and CSV. Cents are USD; creditReturned is a boolean.']
   }
   const context: Cell[][] = [['Field','Value'],['timeZone',timeZone],['filters',query.toString()],['currency','USD'],['unavailable','Blank XLSX cells / JSON null in CSV mean unavailable, never zero.'],['csv','Data cells contain JSON values, as in the portable exit; text remains literal, not a spreadsheet formula.'],...definitions.map(value=>['definition',value])]
-  const sheets: Sheet[] = [{name:'Sources',rows},...(totals ? [{name:'Totals',rows:[['Metric','Value'],...Object.entries(totals)] as Cell[][]}] : []),{name:'Context',rows:context}]
+  if (generatedAt) context.push(['generatedAt',generatedAt])
+  const sheets: Sheet[] = [{name:'Sources',rows},...(totals ? [{name:'Totals',rows:[['Metric','Value'],...Object.entries(totals)] as Cell[][]}] : []),...aging,{name:'Context',rows:context}]
   return downloadResponse(name,format,sheets)
 }
 

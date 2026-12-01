@@ -36,7 +36,7 @@ import { teachingPay } from './domain/teaching-pay'
 import { load, loadSystem, Transaction } from './domain/store'
 import { operatorAuth, runtimeBindings, type Bindings } from '../auth.server'
 import { reportDownload, nativeReportDownload } from './report-exports'
-import { revenueReport, recurringRevenueSources } from './revenue-report'
+import { revenueReport, recurringRevenueSources, renewalInvoiceSources } from './revenue-report'
 import { financeReport, financeDownload } from './finance-report'
 import { attendanceReport } from './attendance-report'
 import { cancellationsCsv } from './cancellations'
@@ -99,7 +99,7 @@ async function state(env: Bindings, who: Actor, report = false): Promise<Record<
 
 async function revenueState(env: Bindings, who: Actor) {
   const current = await state(env,who,true), loaded = await load(env.DB,who)
-  return {...current,locations:current.locations ?? locations(loaded.state).filter(l => !loaded.who.staffAccess || hasStaffRight(loaded.state,loaded.who,'exports',undefined,l.id)),recurringRevenueSources:recurringRevenueSources(loaded.state,loaded.who)}
+  return {...current,locations:current.locations ?? locations(loaded.state).filter(l => !loaded.who.staffAccess || hasStaffRight(loaded.state,loaded.who,'exports',undefined,l.id)),recurringRevenueSources:recurringRevenueSources(loaded.state,loaded.who),renewalInvoiceSources:renewalInvoiceSources(loaded.state,loaded.who)}
 }
 
 async function appState(env: Bindings, who: Actor, target: string) {
