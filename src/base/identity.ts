@@ -10,6 +10,8 @@ export interface EditionIdentity {
   deployment: string
   /** One line about this installation; `{deployment}` is replaced by its name. */
   purpose: string
+  /** Show the installation's purpose on the public Lobby. */
+  showLobbyPurpose?: boolean
   /** One line about the seed itself, for the run site's homepage. */
   tagline: string
   /** The seed's sign-in route on an installed instance. */

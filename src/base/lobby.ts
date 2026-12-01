@@ -6,7 +6,7 @@ import { rejectedResponse } from './rejected-response'
 // offers Sign in otherwise; before the owner's claim it is Finish setup. It
 // reveals no account details and works without JavaScript. Visual authority: the 12ui Lobby.
 // This file is copied unchanged to src/base by both maintained exporters.
-import { checkIdentity, type EditionIdentity } from './identity'
+import { checkIdentity, deploymentLine, type EditionIdentity } from './identity'
 import { admitted, baseOwnerClaim, setupState, type ClaimRead, type SetupState } from './setup-state'
 import { ink } from './theme-frame'
 
@@ -56,10 +56,11 @@ export function lobbyHtml(identity: EditionIdentity, state: SetupState, loginHin
     : identity.manualSetupTokenClaim ? '<p class="credit">You’ll need the setup token from your install.</p>' : ''
   const title = claimed ? `${escape(identity.deployment)} · ${product}` : `Finish setup · ${product}`
   const art = identity.band ? `<div class="door-art" aria-hidden="true"><img src="${escape(identity.band)}" alt=""></div>` : ''
+  const purpose = identity.showLobbyPurpose ? `<p class="line">${escape(deploymentLine(identity))}</p>` : ''
   return `<!doctype html><html lang="en" data-state="${state}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title>`
     + `${iconHead}${identity.fonts ? `<link rel="stylesheet" href="${escape(identity.fonts)}">` : ''}<link rel="stylesheet" href="${escape(identity.theme)}"><style>${accentStyle(identity)}${STYLE}</style></head>`
     + `<body><main class="door">${art}<section class="door-card"><h1><a class="lockup" href="/"><img class="mark" src="${escape(identity.mark)}" alt=""><span class="word" data-rer-name>${product}</span></a></h1>`
-    + `<p class="line">${line}</p>${action}${ownerHelp}${credit}</section></main></body></html>`
+    + `${purpose}<p class="line">${line}</p>${action}${ownerHelp}${credit}</section></main></body></html>`
 }
 
 const loopbackHost = /^(?:localhost|127\.0\.0\.1|\[::1\]|(?:[a-z0-9-]+\.)+localhost)$/

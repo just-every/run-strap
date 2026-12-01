@@ -76,6 +76,19 @@ for the last successful step. Keep installer logs and private owner links out of
 issue reports and commits. A busy Mac can time out during process inspection.
 Retry the same command to resume.
 
+On Linux, an installer log can reach `Your application is running locally`
+while the outer command exits with `Your application is running locally failed
+(Error)`. If the container's PID 1 does not reap orphaned processes, the
+launcher cannot confirm cleanup of the temporary setup server. Use an init
+that reaps children or run with Tini installed:
+
+```sh
+tini -s -- rer dev --foreground
+```
+
+This resumes the saved owner and local data. In another shell use the private
+launch link once `RER_READY` appears. Ctrl-C or `rer dev --stop` ends the server.
+
 Commands that run project work select the exact Node version declared by the
 project. They use an exact matching installed runtime or a checksum-verified
 copy cached at `~/.rer/node/node-vVERSION-PLATFORM-ARCH/`; when needed on
