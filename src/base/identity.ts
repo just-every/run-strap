@@ -2,7 +2,7 @@
 // Each seed keeps one value of this shape in its own config (default-seed:
 // src/core/app/identity.ts; a foundation edition: src/identity.ts reading
 // src/branding.json). Nothing in Base's renderers is written per seed.
-// This file is copied unchanged to src/base by both maintained exporters.
+// Strap extends the Base identity with optional Lobby presentation.
 export interface EditionIdentity {
   /** The seed's name, as its wordmark: "Cradle". */
   product: string
@@ -10,6 +10,8 @@ export interface EditionIdentity {
   deployment: string
   /** One line about this installation; `{deployment}` is replaced by its name. */
   purpose: string
+  /** Installation wordmark for the Lobby. Product still names the seed. */
+  lobbyName?: string
   /** Show the installation's purpose on the public Lobby. */
   showLobbyPurpose?: boolean
   /** One line about the seed itself, for the run site's homepage. */
@@ -52,4 +54,4 @@ export function checkIdentity(identity: EditionIdentity): EditionIdentity {
   return identity
 }
 
-export const deploymentLine = (identity: EditionIdentity) => identity.purpose.replaceAll('{deployment}', identity.deployment)
+export const deploymentLine = (identity: EditionIdentity) => identity.purpose.replaceAll('{deployment}', () => identity.deployment)

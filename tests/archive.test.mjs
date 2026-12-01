@@ -312,7 +312,9 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual(restoredDownload.value.manifest.documents.typedAffirmationFiles,portable.manifest.documents.typedAffirmationFiles,'native restore retains stable document relationships and file integrity');
     const restoredReservations=await h.state(restoredOwner)
     assert.equal(restoredReservations.classes.find(record => record.id === categorizedClass.id).category, category)
+    assert.equal((await h.confirmSetup(restoredOwner)).status,303)
     const restoredSchedule = await h.send('/app/classes?category='+encodeURIComponent(category),undefined,restoredOwner)
+    assert.equal(restoredSchedule.status,200)
     assert.match(restoredSchedule.text, /Category: Workplace investigations/)
     assert.doesNotMatch(restoredSchedule.text, /Juniper Legal/)
     assert.deepEqual(restoredReservations.intros.sales.find(r=>r.id===introSale.id),{...introSale,exceptionReason:null,eligibilityFailure:null,exceptionApprovedBy:null});

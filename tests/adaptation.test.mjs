@@ -26,6 +26,8 @@ test('Juniper Legal profile creates, finds and exports training topics and uses 
   await h.confirmSetup(h.owner)
   const lobby = await h.send('/')
   assert.match(lobby.text, /Juniper Legal runs practical workplace training/)
+  assert.match(lobby.text, /<title>Juniper Legal · Strap<\/title>/)
+  assert.match(lobby.text, /Powered by <a href="https:\/\/run-strap\.com">Strap<\/a>/)
   assert.match((await h.send('/signin')).text, /Juniper Legal/)
   const theme = await h.send('/brand/installation.css')
   assert.match(theme.headers.get('content-type'), /^text\/css/)
@@ -79,7 +81,7 @@ test('Juniper Legal profile creates, finds and exports training topics and uses 
   assert.equal((await h.state()).classes.find(record => record.id === seriesClass.id).category, seriesCategory)
 
   const start = new Date(Date.now() + 6 * hour).toISOString()
-  const otherWeek = torontoWeek(start)
+  const otherWeek = mondayOf(start.slice(0, 10))
   const other = {
     title: 'Respect at work', start, end: new Date(Date.parse(start) + hour).toISOString(),
     capacity: 12, instructorId: instructor.id, category: otherCategory,

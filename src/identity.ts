@@ -28,8 +28,8 @@ export const identity: EditionIdentity = {
 
 export const installedIdentity: EditionIdentity = profile.brand ? {
   ...identity,
-  product: profile.brand.name,
   deployment: profile.brand.name,
+  lobbyName: profile.brand.name,
   purpose: profile.brand.purpose,
   showLobbyPurpose: true,
   accentColor: profile.brand.primaryColor,

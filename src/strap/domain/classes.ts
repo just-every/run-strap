@@ -6,7 +6,6 @@ import { refuseLocationClosures } from './closures';
 import { locationById, ORIGINAL_LOCATION } from './locations';
 import { studioSettings } from './studio';
 import { profile } from '../profile';
-import { localDate } from '../zone';
 import type { State } from './types';
 
 // Adapted from Dial availability/windows.ts -> weekdayForDate in timezone.ts.
@@ -64,8 +63,7 @@ export function prepareClasses(tx: Transaction, input: Record<string, unknown>) 
   const classes = input.classes.map((raw: unknown): RecordData => {
     insist(raw && typeof raw === 'object','invalid_class');
     const entry = raw as Record<string,unknown>;
-    const fields = classFields(tx,entry);
-    return {...fields,localDate:localDate(fields.start,fields.timeZone ?? 'UTC'),...classCategory(entry.category)};
+    return {...classFields(tx,entry),...classCategory(entry.category)};
   });
   checkClasses(tx,classes,week);
   const draft = {id:id(),type:'classes',status:'draft',week,classes,createdAt:now(),createdBy:tx.who.id,createdByRole:tx.who.role};
