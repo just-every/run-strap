@@ -8,6 +8,28 @@ type Report = ReturnType<typeof retentionReport>
 const rate = (value: number | null) => value === null ? 'Unavailable' : h(value)+'%'
 const frequency = (value: number | null) => value === null ? 'Unavailable' : h(value)+' per 30 days'
 
+function recoveryPanel(s: any, report: Report['recovery']) {
+  const campaigns = report.campaigns.map(campaign => {
+    const cohorts = campaign.cohorts.map(cohort => {
+      const status = cohort.status === 'inconclusive' ? 'Inconclusive' : 'Observed'
+      const reasons = [cohort.small ? 'small cohort' : '',cohort.incomplete ? 'follow-up incomplete' : ''].filter(Boolean)
+      const rows = cohort.rows.map(row => `<tr data-recovery-offer="${h(row.offerId)}">`
+        + cell('Offer',`<a href="${h(row.offerUrl)}">${h(row.member)}’s offer</a><small>${when(s,row.respondedAt)}</small>`)
+        + cell('Later visits',row.laterVisits.map(visit => `<div><a href="${h(visit.url)}">${h(visit.title)}</a> · ${when(s,visit.start)}</div>`).join('') || 'No visits recorded')
+        + cell('Collected renewals',money(row.collectedRenewalCents)+row.renewals.map(renewal => `<div><a href="${h(renewal.url)}">Renewal charge</a> · ${money(renewal.collectedCents)} collected${renewal.receipts.map(receipt => ` · <a href="${h(receipt.url)}">Receipt for ${money(receipt.amountCents)}</a>`).join('')}</div>`).join(''))
+        + '</tr>').join('')
+      const response = cohort.response === 'accepted' ? 'Accepted' : 'Declined'
+      return `<details><summary>${response} · ${cohort.memberCount} member${cohort.memberCount === 1 ? '' : 's'} · ${status}${reasons.length ? ' ('+reasons.join(', ')+')' : ''}</summary>`
+        + `<p>${cohort.attendedVisits} later visit${cohort.attendedVisits === 1 ? '' : 's'} · ${money(cohort.collectedRenewalCents)} collected on renewals</p>`
+        + (rows ? `<div class="table-wrap">${table(['Offer','Later visits','Collected renewals'],rows)}</div>` : '<p>No responses recorded.</p>')
+        + '</details>'
+    }).join('')
+    return `<article data-recovery-campaign="${h(campaign.campaignId)}"><h3>${h(campaign.title)}</h3><p>Approved ${when(s,campaign.approvedAt)} · ${campaign.unansweredOffers} unanswered</p>${cohorts}</article>`
+  }).join('')
+  return panel('Recovery outcomes',body(`<p>Follow-up covers ${report.followupDays} days after each response. Collections use receipts allocated to renewal charges. Members can leave this report by opting out of in-app offers.</p><p>Fewer than ${report.minimumMembersPerResponse} members or unfinished follow-up makes a cohort inconclusive. These observations cannot establish the effect of an offer.</p>`
+    + (campaigns || '<p>No approved class offer campaigns.</p>')),{id:'recovery-outcomes'})
+}
+
 /** Reads the same authoritative report and filters as the JSON and CSV doors. */
 export function retentionPage(s: any) {
   const report: Report = s.retentionReport
@@ -33,6 +55,7 @@ export function retentionPage(s: any) {
     + cell('Evidence',`<a href="${h(row.packUrl)}">Pack</a>${row.churnEvidence.agreementUrls.map((url,i) => ` · <a href="${h(url)}">Opening agreement ${i+1}</a>`).join('')}${row.renewalUrl ? ` · <a href="${h(row.renewalUrl)}">Renewal</a>` : ''}${row.chargeUrls.map((url,i) => ` · <a href="${h(url)}">Charge ${i+1}</a>`).join('')}`)
     + '</tr>').join('')
   return `<div class="page single"><div class="page-main"><div class="page-title"><h1>Retention cohorts</h1><p>Native credit, visit and unlimited plans, as of ${when(s,report.asOf)}.</p></div>`
+    + recoveryPanel(s,report.recovery)
     + panel('Cohort filters',body(`<form class="form" method="get" action="${path}"><div class="row2">`
       + field('month','Acquisition month (YYYY-MM)',report.filters.month ?? '','text','pattern="\\d{4}-(0[1-9]|1[0-2])" placeholder="2026-10"')
       + field('offer','Initial offer',report.filters.offer ?? '','text','maxlength="80"')

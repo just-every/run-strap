@@ -59,7 +59,16 @@ function recoveryPanel(s: any) {
 
 function emptyPlacesPanel(s: any) {
   const owner=s.actor.role === 'owner',rows=s.emptyPlaces;
-  const offers=rows.offers.map((offer:any)=>{const entry=s.classes.find((c:any)=>c.id === offer.classId);return `<article data-empty-offer="${h(offer.id)}"><h3>${h(entry?.title ?? 'Class')} · ${h(offer.status)}</h3><p>${h(offer.text)}</p><p>${when(s,offer.expiresAt)} · Incentive $${(offer.incentiveCents/100).toFixed(2)} after attendance and owner review. An eligible plan credit is required; the offer reserves no seat.</p>${owner ? `<p>${h(person(s,offer.personId))}</p>` : ''}${offer.available ? form('lead.empty.accept',owner ? path : '/app/offers',hidden('id',offer.id)+request()+(owner ? select('channel','Member request channel',[['desk','At the desk'],['phone','By phone'],['inbox','In the inbox']]) : ''),'Accept class offer') : `<p>${h(offer.unavailableReason ?? (offer.rewardedAt ? 'Incentive recorded on studio balance' : offer.status))}</p>`}${owner && offer.status === 'accepted' && !offer.rewardedAt ? form('lead.empty.settle',path,hidden('id',offer.id)+request(),'Review attended incentive','quiet') : ''}</article>`;}).join('');
+  const offers=rows.offers.map((offer:any)=>{
+    const entry=s.classes.find((c:any)=>c.id === offer.classId);
+    const back=owner ? path : '/app/offers', identity=hidden('id',offer.id);
+    const channel=owner ? select('channel','Member request channel',[['desk','At the desk'],['phone','By phone'],['inbox','In the inbox']]) : '';
+    return `<article id="empty-offer-${h(offer.id)}" data-empty-offer="${h(offer.id)}"><h3>${h(entry?.title ?? 'Class')} · ${h(offer.status)}</h3><p>${h(offer.text)}</p><p>${when(s,offer.expiresAt)} · Incentive $${(offer.incentiveCents/100).toFixed(2)} after attendance and owner review. An eligible plan credit is required; the offer reserves no seat.</p>${owner ? `<p>${h(person(s,offer.personId))}</p>` : ''}`
+      + (offer.available ? form('lead.empty.accept',back,identity+request()+channel,'Accept class offer') : `<p>${h(offer.unavailableReason ?? (offer.rewardedAt ? 'Incentive recorded on studio balance' : offer.status))}</p>`)
+      + (offer.canDecline ? form('lead.empty.decline',back,identity+request()+channel,owner ? 'Record member decline' : 'Decline class offer','quiet') : '')
+      + (owner && offer.status === 'accepted' && !offer.rewardedAt ? form('lead.empty.settle',path,identity+request(),'Review attended incentive','quiet') : '')
+      + '</article>';
+  }).join('');
   let controls='';
   if(owner) {
     const audience=s.people.filter((p:any)=>p.role === 'member' && p.active).map((p:any)=>select('aud_'+p.id,'Audience: '+p.name,[['false','Exclude'],['true','Include']],'false')).join('');
@@ -68,7 +77,8 @@ function emptyPlacesPanel(s: any) {
       +field('incentive','Attended-visit incentive in dollars','0.00','text','inputmode="decimal"')+field('budget','Total incentive budget in dollars','0.00','text','inputmode="decimal"')+textarea('text','Offer wording','','required maxlength="1000"')+audience,'Preview class offers','quiet');
     controls+=rows.campaigns.map((campaign:any)=>`<details data-empty-campaign="${h(campaign.id)}"><summary>${h(campaign.status)} · ${h(campaign.text)}</summary><p>Budget $${(campaign.budgetCents/100).toFixed(2)}. Per attended visit $${(campaign.incentiveCents/100).toFixed(2)}. Lead time ${h(campaign.leadMinutes)} minutes. Cap ${h(campaign.maxPer30Days)} per 30 days. Class preference is the member’s comma-separated service list; blank permits any service.</p><ul>${campaign.audience.map((row:any)=>`<li>${h(person(s,row.personId))}: ${h(row.reason ?? 'Eligible')}</li>`).join('')}</ul>${campaign.status === 'preview' ? form('lead.empty.approve',path,hidden('id',campaign.id)+hidden('key',campaign.key),'Approve in-app offers') : ''}</details>`).join('');
   }
-  return panel('Empty-place offers',body('<p>Owner-approved in-app invitations. The waitlist comes first; accepting rechecks eligibility, seats and the shared incentive budget. No email or text campaign is sent.</p>'+controls+(offers || '<p>No class offers.</p>')));
+  return panel('Empty-place offers',body('<p>Owner-approved in-app invitations. The waitlist comes first; accepting rechecks eligibility, seats and the shared incentive budget. No email or text campaign is sent.</p>'
+    +(owner ? '<p><a href="/app/retention#recovery-outcomes">View recovery outcomes</a></p>' : '')+controls+(offers || '<p>No class offers.</p>')));
 }
 
 function nurturePanel(s:any) {

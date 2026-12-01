@@ -2,11 +2,87 @@ import { historyProjection } from './domain/retention-history'
 import { retentionChurn } from './retention-churn'
 import { humanOwner, insist, list, now, type Actor, type RecordData, type State } from './domain/types'
 import { studioSettings } from './domain/studio'
+import { preferencesOf } from './domain/preferences'
 import { localDate } from './zone'
 
 const day = 86_400_000
 const twoDecimals = (value: number) => Math.round(value*100)/100
 const offerOf = (pack: RecordData) => pack.entitlement?.name ?? 'Unnamed credit pack'
+const recoveryDays = 30
+const recoveryMinimum = 5
+const recoveryResponses = ['accepted','declined'] as const
+const revenueSourceUrl = (id: string) => '/app/revenue?sourceId='+encodeURIComponent(id)+'#source-record'
+
+/** Observe each owner-approved campaign independently, using retained native evidence. */
+function recoveryOutcomes(state: State, asOf: string, timeZone: string) {
+  const campaigns = list(state,'emptyPlaceCampaign').filter(campaign => campaign.status === 'approved')
+    .sort((a,b) => b.approvedAt.localeCompare(a.approvedAt) || a.id.localeCompare(b.id))
+  const method = {followupDays:recoveryDays,minimumMembersPerResponse:recoveryMinimum}
+  if (!campaigns.length) return {...method,campaigns:[]}
+
+  const members = new Map(state.people.filter(p => p.role === 'member' && !p.erasedAt
+    && preferencesOf(state,p.id).marketing.inApp === 'confirmed').map(p => [p.id,p]))
+  const offers = list(state,'emptyPlaceOffer').filter(offer => members.has(offer.personId))
+  const visits = list(state,'booking').filter(b => members.has(b.personId) && b.status === 'booked' && b.attendance === 'attended')
+    .flatMap(booking => {
+      const entry = state.records.get(booking.classId)
+      if (entry?.kind !== 'class' || entry.data.start > asOf) return []
+      const {id:classId,title,start} = entry.data
+      const date = localDate(start,entry.data.timeZone ?? timeZone)
+      return [{personId:booking.personId,bookingId:booking.id,classId,title,start,
+        url:`/app?day=${date}&class=${encodeURIComponent(classId)}#booking-${encodeURIComponent(booking.id)}`}]
+    })
+  const renewalCharges = list(state,'charge').filter(charge => {
+    if (!members.has(charge.personId) || charge.amountCents <= 0 || charge.createdAt > asOf) return false
+    const successor = state.records.get(charge.packId)
+    const previousPackId = successor?.data.renewedFromPackId
+    if (successor?.kind !== 'pack' || successor.data.personId !== charge.personId || !previousPackId) return false
+    const change = state.records.get(charge.planChangeId), invoice = state.records.get(charge.invoiceId)
+    return (change?.kind === 'planChange' && change.data.status === 'applied' && change.data.mode === 'renewal'
+      && change.data.packId === previousPackId && change.data.appliedPackId === charge.packId)
+      || (invoice?.kind === 'recurringInvoice' && invoice.data.status !== 'void'
+        && invoice.data.previousPackId === previousPackId && invoice.data.packId === charge.packId)
+  })
+  const allocations = list(state,'contractPrepayment').flatMap(allocation => {
+    const payment = state.records.get(allocation.paymentId)
+    if (payment?.kind !== 'payment' || payment.data.amountCents <= 0 || allocation.createdAt > asOf) return []
+    return [{allocation,payment:payment.data}]
+  })
+  return {...method,campaigns:campaigns.map(campaign => {
+    const campaignOffers = offers.filter(offer => offer.campaignId === campaign.id)
+    const unanswered = campaignOffers.filter(offer => offer.status === 'offered')
+    const cohorts = recoveryResponses.map(response => {
+      const rows = campaignOffers.filter(offer => offer.status === response).flatMap(offer => {
+        const respondedAt = response === 'accepted' ? offer.acceptedAt : offer.declinedAt
+        if (!respondedAt || respondedAt > asOf) return []
+        const through = new Date(Date.parse(respondedAt)+recoveryDays*day).toISOString()
+        const inWindow = (at: string) => at > respondedAt && at <= through && at <= asOf
+        const laterVisits = visits.filter(visit => visit.personId === offer.personId && inWindow(visit.start))
+        const renewals = renewalCharges.filter(charge => charge.personId === offer.personId && inWindow(charge.createdAt)).map(charge => {
+          const receipts = allocations.filter(({allocation,payment}) => allocation.chargeId === charge.id
+            && allocation.packId === charge.packId && inWindow(payment.createdAt)).map(({allocation,payment}) => ({
+              allocationId:allocation.id,paymentId:payment.id,amountCents:allocation.amountCents,url:revenueSourceUrl(payment.id)
+            }))
+          return {chargeId:charge.id,url:revenueSourceUrl(charge.id),receipts,
+            collectedCents:receipts.reduce((total,receipt) => total+receipt.amountCents,0)}
+        })
+        return [{offerId:offer.id,offerUrl:'/app/leads#empty-offer-'+encodeURIComponent(offer.id),
+          personId:offer.personId,member:members.get(offer.personId)!.name,respondedAt,through,laterVisits,renewals,
+          collectedRenewalCents:renewals.reduce((total,renewal) => total+renewal.collectedCents,0)}]
+      }).sort((a,b) => a.respondedAt.localeCompare(b.respondedAt) || a.offerId.localeCompare(b.offerId))
+      const memberCount = new Set(rows.map(row => row.personId)).size
+      const small = memberCount < recoveryMinimum
+      const incomplete = rows.length !== campaignOffers.filter(offer => offer.status === response).length
+        || rows.some(row => row.through > asOf) || unanswered.some(offer => offer.expiresAt > asOf)
+      return {response,memberCount,status:small || incomplete ? 'inconclusive' : 'observed',small,incomplete,
+        attendedVisits:rows.reduce((total,row) => total+row.laterVisits.length,0),
+        collectedRenewalCents:rows.reduce((total,row) => total+row.collectedRenewalCents,0),rows}
+    })
+    return {campaignId:campaign.id,title:state.records.get(campaign.classId)?.data.title ?? 'Class offer',
+      approvedAt:campaign.approvedAt,unansweredOffers:unanswered.length,cohorts}
+  })}
+}
+
 export const retentionDefinitions = [
   'Coverage is retained native credit, visit and unlimited plans. Acquisition is the member’s first retained term, ordered by creation instant then ID, grouped by its studio-local creation month and original offer name. Owner-reviewed historical terms precede the explicitly mapped native cutover pack. Imported rows retain source contract and payment references, reported visits, definition differences and the immutable import evidence; they grant no access or balance. Imported renewal links are source assertions, distinct from native acceptance. Historical visits come from the source totals; native visits use corrected booking evidence from the reviewed cutover onward, avoiding overlapping source totals.',
   'Completed terms have expiry at or before the report instant. A renewed native term has a distinct successor pack linked by renewedFromPackId and an applied PLAN-005 renewal or retained native recurring invoice linking the same two packs. Imported terms use the reviewed source renewal flag and the explicit historical or cutover successor. Accepted future renewals are scheduled, never applied or collected. Previews and failed changes are not renewals. Expiry without a linked applied renewal is not a membership cancellation.',
@@ -71,10 +147,10 @@ export function retentionReport(state: State, who: Actor, query: URLSearchParams
         lifecycleUrl:historyUrl ?? '/app/packs?person='+encodeURIComponent(member.id)+'#cancellations',freezeUrl:'/app/packs?person='+encodeURIComponent(member.id)+'#freezes',
         chargeIds:pack.sourceTerm ? [pack.id+':contract'] : evidence.map(charge => charge.id),assessedCents:pack.sourceTerm ? pack.sourceTerm.amountCents : evidence.reduce((total,charge) => total+charge.amountCents,0),
         collectedRenewalCents:importedPayment ? importedPayment.paidCents : allocations.length ? allocations.reduce((n,a) => n+a.amountCents,0) : null,paymentIds:importedPayment ? [successor!.id+':payment'] : allocations.length ? [...new Set(allocations.map(a => a.paymentId))] : null,
-        allocationIds:allocations.map(a => a.id),paymentUrls:importedPayment ? ['/app/retention?history='+encodeURIComponent(successor!.historyId)+'#history-evidence'] : [...new Set(allocations.map(a => a.paymentId))].map(paymentId => '/app/revenue?sourceId='+encodeURIComponent(paymentId)+'#source-record'),
+        allocationIds:allocations.map(a => a.id),paymentUrls:importedPayment ? ['/app/retention?history='+encodeURIComponent(successor!.historyId)+'#history-evidence'] : [...new Set(allocations.map(a => a.paymentId))].map(revenueSourceUrl),
         packUrl:historyUrl ?? '/app/packs#pack-'+encodeURIComponent(pack.id),
         renewalUrl:pack.historyId && applied ? (successor?.historyId ? historyUrl : '/app/packs#pack-'+encodeURIComponent(successorPackId)) : applied || scheduled ? '/app/packs?person='+encodeURIComponent(member.id)+'#plan-changes' : invoice ? '/app/packs?person='+encodeURIComponent(member.id)+'#invoice-'+encodeURIComponent(invoice.id) : null,
-        chargeUrls:historyUrl ? [historyUrl] : evidence.map(charge => '/app/revenue?sourceId='+encodeURIComponent(charge.id)+'#source-record')}
+        chargeUrls:historyUrl ? [historyUrl] : evidence.map(charge => revenueSourceUrl(charge.id))}
     })
   }).sort((a,b) => a.acquisitionMonth.localeCompare(b.acquisitionMonth) || a.initialOffer.localeCompare(b.initialOffer) || a.personId.localeCompare(b.personId) || a.termStartAt.localeCompare(b.termStartAt) || a.packId.localeCompare(b.packId))
   const groups = new Map<string,typeof rows>()
@@ -98,7 +174,7 @@ export function retentionReport(state: State, who: Actor, query: URLSearchParams
       expiredWithoutLinkedRenewal:group.filter(row => row.renewalStatus === 'expired-without-linked-renewal').length,
       renewalRatePercent:completedTerms ? Math.round(renewedTerms / completedTerms*10_000)/100 : null,packIds:group.map(row => row.packId)}
   })
-  return {asOf,timeZone,filters:{month,offer,churnFrom:query.get('churnFrom'),churnTo:query.get('churnTo')},churnPeriod:churn.period,cohorts,rows,definitions:retentionDefinitions,
+  return {asOf,timeZone,filters:{month,offer,churnFrom:query.get('churnFrom'),churnTo:query.get('churnTo')},churnPeriod:churn.period,cohorts,rows,definitions:retentionDefinitions,recovery:recoveryOutcomes(state,asOf,timeZone),
     histories:history.histories.map(h => ({id:h.id,source:h.source,definitionDifferences:h.definitionDifferences})),
     selectedHistory:query.has('history') ? history.histories.find(h => h.id === query.get('history')) ?? null : null,
     unavailable:{importedHistoricalChurn:null}}

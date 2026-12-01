@@ -50,9 +50,9 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
       const fresh=after.staffActions.filter(a=>!ids.has(a.id))
       assert.equal(fresh.length,1,`${name}: exactly one canonical staff entry`)
       assert.deepEqual([fresh[0].actorId,fresh[0].actorRole,fresh[0].channel],[after.actor.id,'owner',input.channel??'desk'])
-      assert.equal(fresh[0].command,name);assert.equal(fresh[0].right,name.startsWith('billing.')?catalogue.find(c=>c.name===name).staffRight:name==='family.bill.launch'?'collection':(name.startsWith('intro.')||name.startsWith('course.enrollment.'))?'sale':(name==='plan.change.prepare'||name.startsWith('plan.cancellation.')||name.startsWith('plan.disclosure.')||name.startsWith('freeze.')||['plan.recurring.stop','plan.recurring.reconnect'].includes(name))?'contract-change':['plan.recurring.prepare','lead.nurture.purchase','lead.winback.purchase'].includes(name)?'membership-sale':(name.startsWith('appointment.client.')||name==='attendance.plan.accept.staff'||name==='lead.empty.accept'||name.startsWith('booking.')||name.startsWith('reservation.')||name.startsWith('guest.')||name.startsWith('absence.')||name==='makeup.book')?'booking':name.startsWith('contract.authority.')||name.startsWith('household.')||['attendance.availability.launch','lead.referral.record','intake.submit.staff','preferences.save.staff','member.message.send.staff','notice.dismiss.staff','recognition.launch','mail.preference.launch','profile.save.staff','makeup.guardian.save','makeup.guardian.launch','makeup.guardian.revoke'].includes(name)?'member-record':'check-in');assert.ok('before'in fresh[0]&&'after'in fresh[0]);return {result,event:fresh[0],after}
+      assert.equal(fresh[0].command,name);assert.equal(fresh[0].right,name.startsWith('billing.')?catalogue.find(c=>c.name===name).staffRight:name==='family.bill.launch'?'collection':(name.startsWith('intro.')||name.startsWith('course.enrollment.'))?'sale':(name==='plan.change.prepare'||name.startsWith('plan.cancellation.')||name.startsWith('plan.disclosure.')||name.startsWith('freeze.')||['plan.recurring.stop','plan.recurring.reconnect'].includes(name))?'contract-change':['plan.recurring.prepare','lead.nurture.purchase','lead.winback.purchase'].includes(name)?'membership-sale':(name.startsWith('appointment.client.')||name==='attendance.plan.accept.staff'||name.startsWith('lead.empty.')||name.startsWith('booking.')||name.startsWith('reservation.')||name.startsWith('guest.')||name.startsWith('absence.')||name==='makeup.book')?'booking':name.startsWith('contract.authority.')||name.startsWith('household.')||['attendance.availability.launch','lead.referral.record','intake.submit.staff','preferences.save.staff','member.message.send.staff','notice.dismiss.staff','recognition.launch','mail.preference.launch','profile.save.staff','makeup.guardian.save','makeup.guardian.launch','makeup.guardian.revoke'].includes(name)?'member-record':'check-in');assert.ok('before'in fresh[0]&&'after'in fresh[0]);return {result,event:fresh[0],after}
     }
-    let emptyDeskOffer,nurtureDeskOffer,winbackDeskOffer;
+    let emptyDeskOffer,emptyDeskDecline,nurtureDeskOffer,winbackDeskOffer;
     let contractMember,contractDelegate,contractPack,contractGrant,contractCancel,contractWithdrawal,contractRequest;
     const nativeContract=async(name)=>{const member=await h.person(name),ack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:3,amountCents:9000,expiresAt:'2099-12-31T00:00:00Z'})).id}),proposal=await h.cmd('plan.recurring.prepare',{packId:ack.id,intervalMonths:1,requestId:randomUUID()});await h.cmd('plan.recurring.accept',{id:proposal.id,key:proposal.key},member.cookie);return {member,pack:(await h.state()).packs.find(p=>p.id===ack.id)}};
     let reservationDraft,reservation,cancellationDraft,seriesMember,guestQuote,guestPack,makeupRelation,makeupOriginal,makeupTarget,makeupCredit,makeupPreview,foreignMakeup,foreignRelation,freezePack,freezeType,freezeMember,freezePreview,freezeScheduled,freezeEnd,withdrawnRequest,invoiceMember,invoicePack,invoiceProposal,invoiceTerms
@@ -449,17 +449,37 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
         await refused(h,door,{packId:preview.packId,mode:'renewal',credits:7,amountCents:13000,expiresAt:'2100-07-30T00:00:00.000Z',requestId:randomUUID()},h.owner,409)
       },
     }
-    actions['lead.empty.accept']=async door=>{
-      const member=await h.person('EmptyDeskMember');
+    const prepareDeskOffer=async name=>{
+      const member=await h.person(name);
       await h.cmd('waiver.acknowledge',{id:(await h.state()).waiver.id},member.cookie);
       await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:2,amountCents:3000,expiresAt:'2099-12-31T00:00:00Z'})).id});
       await h.cmd('preferences.save',{revision:0,requestId:randomUUID(),marketingInApp:true,consentStatement:'Member requested studio class offers'},member.cookie);
       const entry=await publish('Empty desk class',64,2),preview=await h.cmd('lead.empty.prepare',{classId:entry.id,personIds:[member.id],leadMinutes:10080,maxPer30Days:1,incentiveCents:0,budgetCents:0,text:'Open class for this member'});
       await h.cmd('lead.empty.approve',{id:preview.id,key:preview.key});
-      const offer=(await h.state(member.cookie)).emptyPlaces.offers[0];emptyDeskOffer=offer;const input={id:offer.id,requestId:randomUUID(),channel:'phone'};
+      return {member,offer:(await h.state(member.cookie)).emptyPlaces.offers[0]};
+    };
+    actions['lead.empty.accept']=async door=>{
+      const {member,offer}=await prepareDeskOffer('EmptyDeskMember');
+      emptyDeskOffer=offer;const input={id:offer.id,requestId:randomUUID(),channel:'phone'};
       const result=await checkAudit(door,input);assert.equal(result.result.status,'booked');assert.equal(result.event.personId,member.id);
       assert.equal((await h.state(member.cookie)).bookings.find(b=>b.id===result.result.id).status,'booked');
       await h.cmd(door,input);assert.equal((await h.state()).staffActions.filter(a=>a.requestId===input.requestId).length,1);
+    };
+    actions['lead.empty.decline']=async door=>{
+      const {member,offer}=await prepareDeskOffer('EmptyDeskDecline');
+      emptyDeskDecline=offer;
+      const input={id:offer.id,requestId:randomUUID(),channel:'phone'};
+      const page=await h.send('/app/leads',undefined,h.owner);
+      assert.equal(page.status,200);
+      assert.match(page.text,/Record member decline/);
+      const {event,result}=await checkAudit(door,input);
+      assert.deepEqual([event.personId,event.before.status,event.after.status],[member.id,'offered','declined']);
+      const memberState=await h.state(member.cookie);
+      assert.equal(memberState.emptyPlaces.offers.find(row=>row.id===offer.id).status,'declined');
+      assert.equal(memberState.bookings.length,0);
+      assert.deepEqual(await h.cmd(door,input),result);
+      await refused(h,door,{...input,requestId:randomUUID()},h.owner,409);
+      assert.equal((await h.state()).staffActions.filter(a=>a.requestId===input.requestId).length,1);
     };
     actions['lead.nurture.purchase']=async door=>{
       const member=await h.person('NurtureDeskMember');await h.cmd('waiver.acknowledge',{id:(await h.state()).waiver.id},member.cookie);
@@ -593,6 +613,7 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
       if(entry.name==='lead.referral.record')Object.assign(input,{personId:ben.id,friendEmail:ana.email});
       if(entry.name==='lead.winback.purchase')Object.assign(input,{id:winbackDeskOffer.id,key:winbackDeskOffer.key,confirm:true});
       if(entry.name==='lead.empty.accept')input.id=emptyDeskOffer.id;
+      if(entry.name==='lead.empty.decline')input.id=emptyDeskDecline.id;
       if(entry.name==='lead.nurture.purchase')Object.assign(input,{id:nurtureDeskOffer.id,key:nurtureDeskOffer.key,confirm:true});
       if(entry.name==='intro.preview') Object.assign(input,{personId:introDeskMember.id,offerId:introStaffPreview.offerId});
       if(entry.name==='intro.purchase') Object.assign(input,{id:introStaffPreview.id,key:introStaffPreview.key,confirm:true});
@@ -616,7 +637,7 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
         const other=(await h.state()).bookings.find(b=>b.personId===ben.id&&b.status==='booked');input.id=other.id
         if (entry.memberDoor.staff==='booking.move') input.classId=near.id
       }
-      const denial=['lead.winback.purchase','lead.empty.accept','lead.nurture.purchase','absence.preview','absence.report','makeup.book','makeup.guardian.revoke','plan.recurring.stop','freeze.request.withdraw','freeze.withdraw','contract.authority.revoke','plan.cancellation.stop','plan.cancellation.statutory','intro.preview','intro.purchase'].includes(entry.name)?404:403
+      const denial=['lead.winback.purchase','lead.empty.accept','lead.empty.decline','lead.nurture.purchase','absence.preview','absence.report','makeup.book','makeup.guardian.revoke','plan.recurring.stop','freeze.request.withdraw','freeze.withdraw','contract.authority.revoke','plan.cancellation.stop','plan.cancellation.statutory','intro.preview','intro.purchase'].includes(entry.name)?404:403
       await refused(h,entry.memberDoor.staff,input,ana.cookie,denial)
       if (!['attendance.checkin'].includes(entry.memberDoor.staff)) await refused(h,entry.memberDoor.staff,input,coach.cookie,(entry.name.startsWith('intro.')||entry.name.startsWith('lead.'))?403:denial)
       const before=(await h.state()).version
