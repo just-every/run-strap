@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "346221565b4023e8160b84ac69b1add5d738e240b90c38e730d6dd05be9376c3",
+      "sha256": "484bf921db67e2504c64635de53f06bc20997c159d223ff34bb70fd98027b075",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "a902f78952f5210e07ada588c3ce066a66675d757e19d9d601bf2b9853c7e95e",
+      "sha256": "40060b0fa379fa0447fa2d09356aa7ac57d2b44e2d86f61f39fa75e8bd469fc2",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "fa0cff25b3666d2d6f80f6543f8928b1fd3c2ece88fea376c4219ece06f88d77",
+      "sha256": "940b7e1e10bcf0de8c9f42c67c7d5a14f852f540dd4a344b39698524ddc05916",
       "executable": false
     },
     "docs/classes.md": {
@@ -3402,7 +3402,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "73e34c9df0cbb182561a92f12d4e8e67b5aed543d331baeb3e8a5ec93c26974e",
+      "sha256": "335154651ab603f1d2d246f9c0294fcf7fbd95010f0b4959851b1e1178aa9908",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3630,7 +3630,7 @@
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "8e1bca698c71966a9375867e42e32013b970d881ba7b6f42d36c31ffc7ecb4f6",
+      "sha256": "4310ec885b8b5a5857c4d5c77ff902874840de4cc17871f59654de685af3df38",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -4126,7 +4126,7 @@
       "executable": false
     },
     "src/strap/ui/shared.ts": {
-      "sha256": "2e99b5f5fc7eda7e62ca93bb8df52680fd1f753d68b1d5c622d21f9bad1b4240",
+      "sha256": "e9d6ca3b495461160a55c6fd348f57ebb637b5ae4025700283c6c0e9b7befffc",
       "executable": false
     },
     "src/strap/ui/shell.ts": {
@@ -4506,7 +4506,7 @@
       "executable": false
     },
     "tests/inbox.test.mjs": {
-      "sha256": "39cbda1b18d2fa7b345c3acd6973bfef78b6fffc78ab2676d77c823e2b25eb9d",
+      "sha256": "467bad3b8e82751b883cbd0d8cd8adf80d1ee08b6dddbdbc233316513fdedc7a",
       "executable": false
     },
     "tests/intake-browser.mjs": {

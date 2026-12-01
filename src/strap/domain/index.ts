@@ -416,7 +416,9 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
     checkFreezeLaunch(tx,input,name.startsWith('freeze.end.'));
   }
   await validateWidgetBooking(tx,name,input);
-  if (name.startsWith('member.inbox.') || name === 'member.message.send.staff' && input.readThroughMessageId !== undefined) {
+  const inboxThreadChange = name.startsWith('member.inbox.');
+  const inboxAction = inboxThreadChange || name === 'member.message.send.staff' && input.readThroughMessageId !== undefined;
+  if (inboxAction) {
     requireMemberInbox(tx.state,tx.who,input.personId);
     insist(input.channel === 'inbox','invalid_channel');
     text(input.requestId,'requestId',100);
@@ -424,11 +426,11 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   const replay = staff ? priorStaffRequest(tx,name,input) : null;
   if (name.startsWith('drawer.')) { const prior=priorRetailRequest(tx,name,input); if(prior)return prior; }
   if (replay) return name.startsWith('course.') ? coursePublicResult(tx.who,replay) : name.startsWith('freeze.') ? freezePublicResult(tx.who,replay) : replay;
-  const before = name.startsWith('member.inbox.') ? memberInboxThread(tx.state,String(input.personId)) : staff ? staffBefore(tx,name,input) : null;
+  const before = inboxThreadChange ? memberInboxThread(tx.state,String(input.personId)) : staff ? staffBefore(tx,name,input) : null;
   const priorIds = new Set([...list(tx.state,'bookingAction'),...list(tx.state,'profileChange')].map(a => a.id));
-  const privatePreparation = name.startsWith('widget.') || name.startsWith('member.inbox.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
-  // Private preparations and reviews must not execute unrelated due billing, notices or entitlements.
-  if (!privatePreparation && !name.startsWith('appointment.')) {
+  const privatePreparation = name.startsWith('widget.') || name==='plan.cancellation.prepare' || name.startsWith('plan.cancellation.withdraw.') || name.startsWith('lead.success.') || ['appointment.offer.save','appointment.offer.preview','appointment.series.offer.save','appointment.series.offer.preview'].includes(name);
+  // Inbox actions and private preparations skip unrelated due billing, notices and entitlements.
+  if (!privatePreparation && !inboxAction && !name.startsWith('appointment.')) {
     applyDueCancellations(tx); applyDueFreezes(tx); await deliverRenewalDisclosures(tx); if(!['plan.recurring.stop','plan.cancellation.stop','plan.cancellation.statutory'].includes(name)) await applyDueRecurringInvoices(tx); applyDuePlanChanges(tx);
   }
   const clientTarget = name.startsWith('appointment.client.') ? tx.state.records.get(String(input.id ?? input.reservationId))?.data : null;
@@ -441,7 +443,7 @@ export async function command(db: D1Database, who: Actor, name: string, input: R
   if ((['attendance.plan.accept','attendance.plan.accept.staff'].includes(name) && !tx.state.records.has('notice:confirmation:'+result.id)) || name === 'booking.book' || (name === 'booking.desk' && result.status === 'booked')) confirmBooking(tx,result);
   const introException = (name === 'intro.preview' || name === 'intro.purchase') && !!result.exceptionReason;
   if (staff && !clientReplay) retainStaffAction(tx,name,introException ? 'price' : spec.staffRight!,input,result,before,priorIds);
-  if (!privatePreparation && !name.startsWith('appointment.')) { processRecognition(tx); suppressNurture(tx); suppressWinback(tx); suppressAutomation(tx); }
+  if (!privatePreparation && !inboxAction && !name.startsWith('appointment.')) { processRecognition(tx); suppressNurture(tx); suppressWinback(tx); suppressAutomation(tx); }
   await tx.commit(); return name.startsWith('course.') ? coursePublicResult(tx.who,result) : name.startsWith('freeze.') ? freezePublicResult(tx.who,result) : result;
 }
 /** Runs every minute (Cron Trigger): expires unclaimed MSG-004 offers and

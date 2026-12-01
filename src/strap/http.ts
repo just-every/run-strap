@@ -27,7 +27,7 @@ import { smsTestCommand, smsTestState } from './twilio/test-transport'
 import { smsTestWebhook } from './twilio/webhooks'
 import { preferenceExport } from './domain/preferences'
 import { memberHistory, requireMemberRecord, memberInbox } from './domain/member-records'
-import type { RecordData } from './domain/types'
+import { list, type RecordData } from './domain/types'
 import { profileSaveStatus } from './domain/profiles'
 import { historyExport, historyCsv } from './staff-history'
 import { retentionReport } from './retention-report'
@@ -118,6 +118,7 @@ async function appState(env: Bindings, who: Actor, target: string) {
     const inbox = memberInbox(loaded.state,loaded.who,url.searchParams.get('person'))
     const operator = await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{name:string}>()
     return {actor:loaded.who,studio:studioSettings(loaded.state),displayName:operator?.name,inboxAvailable:true,inbox,
+      drafts:loaded.who.role === 'owner' ? list(loaded.state,'draft') : [],
       messageAuthors:await conversationAuthors(env,inbox.selected?.messages ?? [])}
   }
   if (url.pathname === '/app/profile' && who.role === 'member') {

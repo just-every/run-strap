@@ -37,7 +37,7 @@ export const avatar = (name: unknown, extra = '') => `<span class="avatar${extra
 /** A stored state as a pill: "approved" → "Approved". */
 export function statusPill(value: unknown) {
   const text = String(value ?? '').replace(/_/g, ' '), label = text.charAt(0).toUpperCase() + text.slice(1)
-  const tone = ({ 'needs approval': 'pending', active: 'done', approved: 'done', completed: 'done', published: 'done', draft: 'pending', queued: 'pending', applying: 'pending', undoing: 'pending', 'rolling back': 'pending', failed: 'alert', revoked: 'quiet', expired: 'quiet', inactive: 'quiet' } as Record<string, string>)[text.toLowerCase()] ?? 'quiet'
+  const tone = ({ 'needs approval': 'pending', active: 'done', approved: 'done', completed: 'done', published: 'done', draft: 'pending', queued: 'pending', unread: 'pending', applying: 'pending', undoing: 'pending', 'rolling back': 'pending', failed: 'alert', revoked: 'quiet', expired: 'quiet', inactive: 'quiet' } as Record<string, string>)[text.toLowerCase()] ?? 'quiet'
   return `<span class="pill ${tone}">${h(label)}</span>`
 }
 export const result = (notice: any) => notice.result?.result ?? notice.result

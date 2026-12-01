@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
 import { test } from 'node:test'
 import { run } from './harness.mjs'
+import { privacyDecision, verifiedPrivacyRequest } from './privacy-journey.mjs'
 
 const inbox = '/app/inbox'
 const thread = member => `${inbox}?person=${member.id}`
@@ -88,6 +89,7 @@ test('MSG-001: the shared inbox scopes, assigns and attributes in-app messages',
     [member.id,(await h.state(desk.cookie)).actor.id,'member-record','inbox'])
   assert.equal(replyAudit[0].after.text,replyInput.text)
   assert.equal((await h.cmd('member.message.send.staff',replyInput,desk.cookie)).id,replyAudit[0].after.id)
+  assert.equal((await h.state(member.cookie)).memberMessages.filter(m => m.id === replyAudit[0].after.id).length,1)
 
   const newer = await h.cmd('member.message.send',{text:'Should I bring a mat?',requestId:randomUUID()},member.cookie)
   await h.cmd('member.inbox.read',scoped(member,{readThroughMessageId:replyInput.readThroughMessageId}),desk.cookie,409)
@@ -98,8 +100,22 @@ test('MSG-001: the shared inbox scopes, assigns and attributes in-app messages',
 
   await h.cmd('member.inbox.assign',scoped(member,{assigneePersonId:otherDesk.id}),h.owner,403)
   await h.cmd('member.inbox.assign',scoped(outside,{assigneePersonId:desk.id}),desk.cookie,403)
+  await h.cmd('member.inbox.assign',scoped(member,{assigneePersonId:desk.id}),member.cookie,403)
   await scope(desk,[outside.id])
   assert.equal((await h.send(thread(member),undefined,desk.cookie)).status,404)
   await h.cmd('member.message.send.staff',replyInput,desk.cookie,403)
   assert.match((await h.send(inbox,undefined,h.owner)).text,/>Unassigned<\/td>/)
+
+  const erase = async subject => {
+    const request = await verifiedPrivacyRequest(h,subject,'erasure',subject.id)
+    const review = await h.cmd('privacy.erase.prepare',{id:request.id,...privacyDecision})
+    await h.cmd('privacy.erase.confirm',{id:review.id,confirm:true})
+  }
+  await erase(desk)
+  const retained = (await h.send(thread(member),undefined,h.owner)).text
+  assert.ok(retained.includes(replyInput.text) && retained.includes('>Read</span>'))
+  assert.doesNotMatch(retained,new RegExp(desk.name))
+  await erase(member)
+  assert.equal((await h.send(thread(member),undefined,h.owner)).status,404)
+  assert.match((await h.send(thread(outside),undefined,h.owner)).text,/Outside conversation body/)
 }))
