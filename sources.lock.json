@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8c88735a9097486bccdd797835bb823df3d6179703a85a583f8ad0c69dcf6f2c",
+      "sha256": "6b3b76d073a43d529a55068b40bc8ea01b16a1e73da2462ed3305225ab6c1c51",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5bf2a98663551c36f5d40c8b5f6d9047862cd2cf172a83129e23ead54b737498",
+      "sha256": "cc5080495926fb28e2f9956f1b4dfd2475a63bcf0197223db2da9ca3908b0100",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "82905f3645b88b65916d0a8560f080680b4d0ceece40b78c11b5ef704e7b8241",
+      "sha256": "c92688dc9b85e47110b3320958cc748844c5c409aa671285f5bbc4c429a691b4",
       "executable": false
     },
     "docs/classes.md": {
@@ -3342,7 +3342,7 @@
       "executable": false
     },
     "src/strap/domain/demand.ts": {
-      "sha256": "3eb7c3fcb0726eb4840eb0c984b614d7ebbd02fc4bb8e5f8ed4cbf112a423184",
+      "sha256": "923db89a1294ef27df83a627a97feb001e52d2a729d69cfdacec261b99199323",
       "executable": false
     },
     "src/strap/domain/desk.ts": {
@@ -3402,7 +3402,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "9097fc27edddec23f25dfd2d93f3ad3f594526883ee22826628536c99501d49e",
+      "sha256": "95b95fb25c84c8d04570066798aae7b4fc59df5591c672b56584426a3fa12716",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3894,7 +3894,7 @@
       "executable": false
     },
     "src/strap/ui/classes.ts": {
-      "sha256": "80f91b93524c43e3dec429bbb4b40f32c84a8a58ea598de1fc625bcf2bd4be29",
+      "sha256": "90e69c3dafa42da54a9cba9af57ce920ce613815769db3f1d03efd56578e5ec7",
       "executable": false
     },
     "src/strap/ui/client-appointments.ts": {
@@ -3902,7 +3902,7 @@
       "executable": false
     },
     "src/strap/ui/closures.ts": {
-      "sha256": "42a7d2ef43d32f00f3bafce1d8f4d86ae53e3b128b5935a4e347756e27f4d752",
+      "sha256": "b919c46f8fbe751de119d8714760df298cc274d97afe65e0e3e3ffc2e89902e6",
       "executable": false
     },
     "src/strap/ui/contract-cancellations.ts": {
@@ -3922,7 +3922,7 @@
       "executable": false
     },
     "src/strap/ui/demand.ts": {
-      "sha256": "6d08e3782a35d3d833b696e975cc0ec210e3bb8bc6bd569538cc82c0e19485d7",
+      "sha256": "fa890d662d9bdfaa922f63cfd4fb779e9cb366ce5fb6673d22627a26af852583",
       "executable": false
     },
     "src/strap/ui/desk.ts": {
@@ -4410,7 +4410,7 @@
       "executable": false
     },
     "tests/demand.test.mjs": {
-      "sha256": "06b7d2c19b31abb378a565894b2e6986525806a5f5442f68e82b00716c35c8ef",
+      "sha256": "39f8a4b0e4cfa1a474d83f4f2e54400217d31f61c80ecf81f4f4f1c4f708b183",
       "executable": false
     },
     "tests/demo-worker.ts": {
