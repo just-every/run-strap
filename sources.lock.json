@@ -3418,7 +3418,7 @@
       "executable": false
     },
     "src/strap/domain/leads.ts": {
-      "sha256": "db6224844ee5d38a6bd9b2fd6cdd0ff4c4e77f3a41f1089f1e775f9aa2190ab6",
+      "sha256": "085dd71d2789b2ab69aaa08c15e2008499af35420216b8e424a17f58bb422a2c",
       "executable": false
     },
     "src/strap/domain/locations.ts": {
@@ -4002,7 +4002,7 @@
       "executable": false
     },
     "src/strap/ui/leads.ts": {
-      "sha256": "a5e07cb79a389e491a84ca468782c14d3f308adfc94226d981dbada6e8990a04",
+      "sha256": "a3e2e8789b37cc6d19414b965a166ca8d80b56c9a1641f01c43dd47c57ed39f9",
       "executable": false
     },
     "src/strap/ui/locations.ts": {

@@ -266,12 +266,13 @@ export function leadSnapshot(state: State, who: Actor) {
   const asOf = now();
   const merges = new Map(list(state,'memberMerge').map(link => [link.sourceId,link.targetId]));
   const canonicalId = (personId: string) => merges.get(personId) ?? personId;
-  const leads = list(state,'lead').map((lead): RecordData & {overdue:boolean} => ({...lead,profileId:canonicalId(lead.personId),overdue:open(lead.stage) && Date.parse(lead.dueAt) < Date.parse(asOf)}))
+  const leads = list(state,'lead').map((lead): RecordData & {overdue:boolean} => ({...lead,overdue:open(lead.stage) && Date.parse(lead.dueAt) < Date.parse(asOf)}))
     .sort((a,b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   const queue = leads.filter(lead => open(lead.stage)).sort((a,b) => a.dueAt.localeCompare(b.dueAt) || a.id.localeCompare(b.id));
   const events = list(state,'leadEvent').sort((a,b) => a.at.localeCompare(b.at) || a.after.version-b.after.version || a.id.localeCompare(b.id));
   const stages = leadStages.map(stage => ({stage,count:leads.filter(lead => lead.stage === stage).length,overdue:leads.filter(lead => lead.stage === stage && lead.overdue).length}));
   const captureSources = list(state,'leadCapture').filter(source => source.leadId).sort(captureOrder);
+  const captureProfiles = Object.fromEntries(captureSources.map(source => [source.leadId,canonicalId(source.personId)]));
   const pending = pendingInquiries(state);
   const pendingInquiryTargets = Object.fromEntries([...pending].map(([email,sources]) => [sources[0].id,inquiryTarget(state,email)]));
   const leadsByMember = new Map<string,string>();
@@ -283,7 +284,7 @@ export function leadSnapshot(state: State, who: Actor) {
     const leadId = leadsByMember.get(canonicalId(sale.personId));
     return leadId ? [{leadId,saleId:sale.id,personId:sale.personId,offerName:sale.offerName,at:sale.createdAt}] : [];
   });
-  return {asOf,leads,events,guestSources:list(state,'guestLeadSource'),captureSources,pendingInquiries:[...pending.values()],pendingInquiryTargets,introPurchases,queue,overdue:queue.filter(lead => lead.overdue),stages,recoveryRule:state.records.get('recovery-rule')?.data ?? null,recoveryTasks:list(state,'recoveryTask'),successRule:state.records.get('success-rule')?.data ?? null,successProposals:list(state,'successProposal'),successTasks:list(state,'successTask')};
+  return {asOf,leads,events,guestSources:list(state,'guestLeadSource'),captureSources,captureProfiles,pendingInquiries:[...pending.values()],pendingInquiryTargets,introPurchases,queue,overdue:queue.filter(lead => lead.overdue),stages,recoveryRule:state.records.get('recovery-rule')?.data ?? null,recoveryTasks:list(state,'recoveryTask'),successRule:state.records.get('success-rule')?.data ?? null,successProposals:list(state,'successProposal'),successTasks:list(state,'successTask')};
 }
 
 // Recovery uses studio-local weekly slots, not a duration since an arbitrary
