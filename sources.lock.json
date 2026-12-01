@@ -4702,7 +4702,7 @@
       "executable": false
     },
     "tests/reports.test.mjs": {
-      "sha256": "94d208b6fd5b7099033c8da4408d0cfb0804eb73ad7fee64956639ce382004c1",
+      "sha256": "399e16209f5dc13d0b8f764a8d9b1188be81b2e15b3a1088487a8daeb029a6e5",
       "executable": false
     },
     "tests/reservations-browser.mjs": {
@@ -4802,7 +4802,7 @@
       "executable": false
     },
     "tests/strap.test.mjs": {
-      "sha256": "d2e583156948d3dbbb01eb1e7f4a5a4aa4dd0be86abe08d95a090b9def710d3a",
+      "sha256": "c4f513122367bbb1b850308ad3c88abee8357d090b38acc2b779d70db46a9053",
       "executable": false
     },
     "tests/studio-audit-cases.mjs": {
