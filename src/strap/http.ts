@@ -1,5 +1,6 @@
 import { errorText } from './ui/errors'
 import { localDate } from './zone'
+import { calendarCommand, calendarCommands, calendarFeedPath, calendarSubscription, personalCalendar } from './domain/calendar-subscriptions'
 import { actionResult, actionResultRedirect } from './action-result'
 import { payoutAccessAvailable } from './payout-access';
 import { payoutReport, payoutCsv } from './payout-reconciliation';
@@ -112,7 +113,13 @@ async function appState(env: Bindings, who: Actor, target: string) {
     return {...current,financeReport:financeReport(loaded.state,url.searchParams)}
   }
   if(url.pathname === '/app/people' && who.staffAccess && ['front-desk','manager'].includes(who.role))return {...await state(env,who),billingHandoffs:await billingStaffHandoffs(env,who)}
-  if (who.role === 'instructor' && who.staffAccess && url.pathname !== '/app/people') return {...await snapshot(env.DB,who,env.AUTH_ORIGIN,false),mfa:await mfaView(env,who),displayName:(await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{name:string}>())?.name ?? ''}
+  if (who.role === 'instructor' && who.staffAccess && url.pathname !== '/app/people') {
+    const current = {...await snapshot(env.DB,who,env.AUTH_ORIGIN,false),mfa:await mfaView(env,who),displayName:(await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{name:string}>())?.name ?? ''}
+    return url.pathname === '/app' ? {...current, calendarSubscription:await calendarSubscription(env.DB,who)} : current
+  }
+  if (url.pathname === '/app' && (who.role === 'member' || who.role === 'instructor')) {
+    return {...await state(env,who), calendarSubscription:await calendarSubscription(env.DB,who)}
+  }
   if (who.role === 'manager' && ['/app/reports','/app/time-clock'].includes(url.pathname)) return state(env,who,true)
   if (url.pathname === '/app/classes' && who.role==='owner') {
     const loaded=await load(env.DB,who)
@@ -241,6 +248,12 @@ export async function strapResponse(request: Request, original: Bindings): Promi
   const back = /^\/app[\w/-]*(?:\?[\w=&%+.-]*)?(?:#[\w-]+)?$/.test(returnTo) && pages.has(returnTo.split(/[?#]/)[0]) ? returnTo : '/app'
   try {
     if (url.origin !== env.AUTH_ORIGIN || (request.headers.has('host') && request.headers.get('host') !== url.host)) fail('Wrong application origin', 403)
+    if (path === calendarFeedPath) {
+      if (request.method !== 'GET') return new Response(null, { status: 405, headers: {...headers, allow: 'GET'} })
+      const content = await personalCalendar(env.DB, url.searchParams.get('token') ?? '')
+      if (content === null) return json({ error: 'Calendar link unavailable' }, 404)
+      return new Response(content, { headers: {...headers, 'content-type': 'text/calendar; charset=utf-8', 'x-robots-tag': 'noindex, nofollow'} })
+    }
     if (!['GET', 'POST'].includes(request.method)) return json({ error: 'Method not allowed' }, 405)
     if (request.method === 'POST' && !isAgent && (request.headers.get('origin') !== env.AUTH_ORIGIN || request.headers.get('sec-fetch-site') === 'cross-site')) fail('Cross-site request refused', 403)
     // Ending a native session must still work after studio access has ended.
@@ -410,6 +423,10 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       if (path === '/app/action') {
         const name = url.searchParams.get('name') ?? ''
         await guard(env, who, path, name)
+        if (calendarCommands.includes(name)) {
+          const result = await calendarCommand(env.DB, who, name, await inputBody(request), env.AUTH_ORIGIN)
+          return actionResultRedirect(env, who, '/app#personal-calendar', result ? { result } : { message: 'Calendar link revoked.' })
+        }
         const current = await state(env, who)
         const input = formInput(name, await inputBody(request), current.studio?.timeZone, current.locations)
         if (name === 'person.save' && !('active' in input)) input.active = false
@@ -447,6 +464,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         if (typeof body.name !== 'string' || !body.input || typeof body.input !== 'object' || Array.isArray(body.input)) fail('Provide a command name and input object')
         if (isAgent && !preparations.includes(String(body.name))) fail('Agents can only prepare drafts', 403)
         if (!isAgent) await guard(env, who, path, String(body.name), body.input as Record<string, unknown>)
+        if (calendarCommands.includes(String(body.name))) fail('calendar_link_in_app_only', 403)
         if (inAppOnly.includes(String(body.name))) fail('integration_secret_in_app_only', 403)
         return json(await execute(request, env, who, String(body.name), body.input as Record<string, unknown>))
       }

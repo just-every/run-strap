@@ -12,7 +12,7 @@ export async function authMfaResponse(request: Request, env: Bindings): Promise<
   const session = await operatorAuth(env).getSession(request)
   if (!session) return null // Base independently refuses missing/invalid sessions.
   try {
-    const who = { ...await actor(env.DB, { userId: session.operator.id, email: session.operator.email, isOwner: session.operator.role === 'owner' }), sessionId: session.id }
+    const who = { ...await actor(env.DB, session.operator.id), sessionId: session.id }
     // Product-scoped front-desk invitations must use member.record.invite.
     // No generic Base account-management door is available, even after MFA.
     if (who.role === 'front-desk' || who.staffAccess) return Response.json({error:'member_record_route_required'},{status:403,headers:{'cache-control':'no-store'}})

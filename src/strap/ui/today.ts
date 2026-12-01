@@ -8,6 +8,7 @@ import { avatar, emptyState, h, iconLink, owner, person } from './shared'
 import { studioSetup } from './studio'
 import { deskScan } from './checkin'
 import { addDays } from '../zone'
+import { personalCalendarPanel } from './calendar-subscription'
 
 const strip = (s: any, booked: any[]) => `<ul class="strip" aria-label="Booked spots">${booked.map(b => `<li title="${h(person(s, b.personId))}">${h(person(s, b.personId).split(/\s+/).map((w: string) => w[0]).join('').slice(0, 2).toUpperCase())}</li>`).join('')}</ul>`
 
@@ -37,7 +38,7 @@ function classCard(s: any, c: any, open: boolean, link: (id: string) => string, 
   return `<article class="class-card${open ? ' open' : ''}${stuck ? ' exception' : ''}${past ? ' past' : ''}" id="class-${h(c.id)}">${head}${body}</article>`
 }
 
-export function today(s: any, query: URLSearchParams, rail: string) {
+export function today(s: any, query: URLSearchParams, rail: string, calendarLink?: {id: string; url: string}) {
   const date = /^\d{4}-\d\d-\d\d$/.test(query.get('day') ?? '') ? query.get('day')! : studioToday(s)
   const list = classesOn(s, date)
   const chosen = list.find(c => c.id === query.get('class')) ?? (query.has('class') ? undefined : currentClass(s, list))
@@ -51,7 +52,8 @@ export function today(s: any, query: URLSearchParams, rail: string) {
     ? emptyState('calendar', `No classes on ${dayLong(date)}`, 'Prepare a class week, review it and publish it. Members can then book with their pack credits.', '<a class="btn" href="/app/classes#prepare-week">Prepare a class week</a>')
     : emptyState('calendar', `No classes on ${dayLong(date)}`, 'You are not teaching on this day.')
   const timeline = list.length ? `<div class="timeline">${list.map(c => classCard(s, c, c === chosen, link, back)).join('')}</div>` : `<section class="panel">${nothing}</section>`
-  return `<div class="page${rail ? '' : ' single'}"><div class="page-main">${heading}${setup}${list.length ? deskScan(back) : ''}${timeline}</div>${rail ? `<aside class="rail" aria-label="Member success">${rail}</aside>` : ''}</div>`
+  const calendar = s.actor.role === 'instructor' ? personalCalendarPanel(s.calendarSubscription, calendarLink) : ''
+  return `<div class="page${rail ? '' : ' single'}"><div class="page-main">${heading}${setup}${list.length ? deskScan(back) : ''}${timeline}${calendar}</div>${rail ? `<aside class="rail" aria-label="Member success">${rail}</aside>` : ''}</div>`
 }
 
 /** The day's date for the top bar, with the previous and next day. */

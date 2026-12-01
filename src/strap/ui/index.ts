@@ -42,7 +42,7 @@ export async function renderApp(state: any, target: string, notice: { message?: 
   const title = current === '/app/payouts' ? 'Payment reconciliation' : current === '/app' ? (desk ? 'Today' : 'Classes') : current === '/app/studio' ? 'Studio' : tabs(state).find(t => t.href === current)?.label ?? 'Page unavailable'
   const content = !allowed
     ? `<div class="page single"><section class="panel">${emptyState('alert', 'Page unavailable', 'Your role cannot open this page.', '<a class="btn" href="/app">Back to Today</a>')}</section></div>`
-    : current === '/app' ? (desk ? today(state, query, owner(state) ? successRail(state, query) : '') : memberHome(state))
+    : current === '/app' ? (desk ? today(state, query, owner(state) ? successRail(state, query) : '', notice.result?.calendarLink) : memberHome(state, notice.result?.calendarLink))
       : current === '/app/payouts' ? payoutsPage(state) : current === '/app/courses' ? coursesPage(state) : current === '/app/time-clock' ? timeClockPage(state) : current === '/app/retail' ? retailPage(state,query) : current === '/app/intake' ? intakePage(state,query,notice) : current === '/app/tuition' ? familyTuitionPage(state,query) : current === '/app/classes' ? classesPage(state, query)
         : current === '/app/households' ? householdsPage(state) : current === '/app/household' ? householdPage(state)
         : current === '/app/profile' ? memberProfilePage(state) : current === '/app/substitutions' ? substitutionsPage(state,notice) : current === '/app/referrals' ? referralsPage(state) : (current === '/app/leads' || current === '/app/offers') ? leadsPage(state,query) : current === '/app/people' ? peoplePage(state, query)

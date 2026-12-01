@@ -18,9 +18,9 @@ function resolve(native: Native | undefined, people: Person[], requestedAgent = 
 }
 const financeIds = (rows: unknown[]) => (rows as {person_id:string}[]).map(r => r.person_id);
 const managerScopes = (rows: unknown[]) => new Map((rows as {person_id:string;location_ids:string}[]).map(r => [r.person_id,JSON.parse(r.location_ids) as string[]]));
-export async function actor(db: D1Database, input: { userId: string; email: string; isOwner: boolean }): Promise<Actor> {
+export async function actor(db: D1Database, operatorId: string): Promise<Actor> {
   const results = await db.batch([
-    db.prepare('SELECT id,email,role,status,version FROM oa_operators WHERE id=?').bind(input.userId),
+    db.prepare('SELECT id,email,role,status,version FROM oa_operators WHERE id=?').bind(operatorId),
     db.prepare('SELECT * FROM st_people'), db.prepare('SELECT person_id FROM st_finance_users'), db.prepare('SELECT person_id,location_ids FROM st_managers'), db.prepare("SELECT data FROM st_records WHERE kind='staffAccess'"),
   ]);
   return resolve(results[0].results[0] as Native | undefined, (results[1].results as unknown as PersonRow[]).map(asPerson), false, financeIds(results[2].results), managerScopes(results[3].results), results[4].results.map((r: any) => JSON.parse(r.data)));

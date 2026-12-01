@@ -1,6 +1,7 @@
 import { formResult } from './form-result.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { run } from './harness.mjs'
 
 const minute = 60_000, hour = 60 * minute
@@ -26,6 +27,126 @@ async function createKey(h, fields) {
   return { ...(await h.state()).integrations.find(k => k.label === fields.label), token: page.token }
 }
 const keysOf = value => Array.isArray(value) ? value.flatMap(keysOf) : value && typeof value === 'object' ? Object.entries(value).flatMap(([key, inner]) => [key, ...keysOf(inner)]) : []
+
+test('INT-002: personal feeds follow confirmed bookings and assigned sessions through rescheduling, cancellation and revocation', () => run(async h => {
+  assert.equal((await h.confirmSetup(h.owner)).status, 303)
+  await h.cmd('studio.save', { location: 'New York studio', timeZone: 'America/New_York' })
+  const member = await h.person('Ana'), other = await h.person('Ben')
+  const coach = await h.person('Maya', 'instructor'), otherCoach = await h.person('Leo', 'instructor')
+  for (const person of [member, other]) {
+    const pack = await h.cmd('pack.prepare', { personId: person.id, credits: 4, amountCents: 8000, expiresAt: '2099-12-31T00:00:00Z' })
+    await h.cmd('pack.approve', { id: pack.id })
+  }
+
+  // The first Sunday in November is New York's fall transition.
+  const nov = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 10, 1))
+  const after = new Date(nov.getTime() + (7 - nov.getUTCDay()) % 7 * 24 * hour).toISOString().slice(0, 10)
+  const before = new Date(Date.parse(after) - 24 * hour).toISOString().slice(0, 10)
+  const title = 'Yoga, breath; ' + 'é'.repeat(35)
+  const publish = async (title, instructorId, time) => {
+    const draft = await h.cmd('series.prepare', { title, instructorId, time, room: 'Main', minutes: 45, capacity: 1, startDate: before, endDate: before })
+    return (await h.cmd('series.publish', { id: draft.id })).classes[0]
+  }
+  const entry = await publish(title, coach.id, '09:00')
+  const unrelated = await publish('Other instructor session', otherCoach.id, '10:00')
+  const booking = await h.cmd('booking.book', { classId: entry.id }, member.cookie)
+  await h.cmd('booking.book', { classId: unrelated.id }, other.cookie)
+  assert.equal((await h.cmd('booking.book', { classId: unrelated.id }, member.cookie)).status, 'waitlisted')
+
+  const formPath = (html, name) => {
+    const action = html.match(new RegExp('action="([^"]*name=calendar\\.' + name + '&amp;[^"]+)"'))?.[1]
+    assert.ok(action, 'the calendar panel exposes the expected form')
+    return action.replace('&amp;', '&')
+  }
+  const submit = (path, cookie, fields = {}, origin = h.origin) => h.mf.dispatchFetch(h.origin + path, {
+    method: 'POST', headers: { origin, cookie, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields), redirect: 'manual',
+  })
+  const subscribe = async cookie => {
+    const home = await h.send('/app', undefined, cookie)
+    assert.match(home.text, /Personal calendar[\s\S]*Updates are one-way from Strap/)
+    const response = await submit(formPath(home.text, 'subscribe'), cookie)
+    assert.equal(response.status, 303)
+    assert.equal(response.headers.get('location'), '/app#personal-calendar')
+    const page = await formResult(h, response, cookie)
+    const html = await page.text()
+    const url = html.match(/name="calendarUrl" type="url" value="([^"]+)" readonly/)?.[1]
+    assert.ok(url, 'the private form result shows a subscription URL')
+    const { origin, pathname, search } = new URL(url)
+    assert.equal(origin, h.origin)
+    assert.equal(pathname, '/api/strap/calendar.ics')
+    const active = (await h.send('/app', undefined, cookie)).text
+    assert.ok(!active.includes(url), 'a fresh page does not redisplay the credential')
+    const id = active.match(/name="id" value="([^"]+)"><button[^>]*>Revoke calendar link/)?.[1]
+    assert.ok(id)
+    return { path: pathname + search, id, revoke: formPath(active, 'revoke') }
+  }
+  const ownerPage = await h.send('/app', undefined, h.owner)
+  assert.doesNotMatch(ownerPage.text, /id="personal-calendar"/)
+  const memberPage = await h.send('/app', undefined, member.cookie)
+  assert.equal((await submit(formPath(memberPage.text, 'subscribe'), member.cookie, {}, 'https://other.example')).status, 403)
+  await h.cmd('calendar.subscribe', {}, member.cookie, 403)
+  const personal = await subscribe(member.cookie)
+  const teaching = await subscribe(coach.cookie)
+  const stored = await h.db.prepare('SELECT token_hash FROM st_calendar_subscriptions WHERE id=?').bind(personal.id).first()
+  assert.ok(stored.token_hash === createHash('sha256').update(new URL(personal.path, h.origin).searchParams.get('token')).digest('hex'))
+  const portable = await h.send('/api/strap/exit.json', undefined, h.owner)
+  assert.equal(portable.status, 200)
+  assert.ok(!Object.hasOwn(portable.value.tables, 'st_calendar_subscriptions'), 'portable data excludes link authority')
+
+  const fetchFeed = async ({ path }) => {
+    const response = await h.mf.dispatchFetch(h.origin + path)
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('content-type'), 'text/calendar; charset=utf-8')
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const body = await response.text()
+    assert.ok(body.startsWith('BEGIN:VCALENDAR\r\n') && body.endsWith('\r\nEND:VCALENDAR\r\n'))
+    assert.ok(body.split('\r\n').every(line => Buffer.byteLength(line) <= 75))
+    return [...body.replace(/\r\n /g, '').matchAll(/BEGIN:VEVENT\r\n([\s\S]*?)END:VEVENT\r\n/g)]
+      .map(([, event]) => Object.fromEntries(event.trimEnd().split('\r\n').map(line => line.split(/:(.*)/s).slice(0, 2))))
+  }
+  const memberEvents = await fetchFeed(personal), instructorEvents = await fetchFeed(teaching)
+  assert.equal(memberEvents.length, 1, 'the member receives neither someone else’s booking nor their own waitlist place')
+  assert.equal(instructorEvents.length, 1, 'the instructor receives just their assigned session')
+  assert.equal(memberEvents[0].SUMMARY, 'Yoga\\, breath\\; ' + 'é'.repeat(35))
+  const expectedTime = (date, utc) => date.replaceAll('-', '') + 'T' + utc + 'Z'
+  for (const event of [memberEvents[0], instructorEvents[0]]) assert.equal(event.DTSTART, expectedTime(before, '130000'))
+  const write = await submit(personal.path, '', { name: 'booking.cancel', id: booking.id })
+  assert.deepEqual([write.status, write.headers.get('allow')], [405, 'GET'])
+
+  const move = await h.cmd('series.change.prepare', {
+    classId: entry.id, scope: 'this', reason: 'Move across daylight saving', change: { startDate: after, time: '09:00' },
+  })
+  await h.cmd('series.change.approve', { id: move.id, impact: move.impact.key })
+  for (const [link, original] of [[personal, memberEvents[0]], [teaching, instructorEvents[0]]]) {
+    const events = await fetchFeed(link)
+    assert.equal(events.length, 1)
+    assert.equal(events[0].UID, original.UID)
+    assert.equal(events[0].DTSTART, expectedTime(after, '140000'))
+    assert.equal(events[0].DTEND, expectedTime(after, '144500'))
+    assert.ok(Number(events[0].SEQUENCE) > Number(original.SEQUENCE))
+  }
+
+  await h.cmd('booking.cancel', { id: booking.id }, member.cookie)
+  assert.deepEqual(await fetchFeed(personal), [])
+  assert.equal((await fetchFeed(teaching)).length, 1)
+  const cancel = await h.cmd('series.cancel.prepare', { classId: entry.id, scope: 'this', reason: 'Studio closure' })
+  await h.cmd('series.cancel.confirm', { id: cancel.id, impact: cancel.impact.key })
+  assert.deepEqual(await fetchFeed(teaching), [])
+
+  await formResult(h, await submit(teaching.revoke, coach.cookie, { id: personal.id }), coach.cookie)
+  assert.deepEqual(await fetchFeed(personal), [], 'the instructor cannot revoke the member’s link')
+  const revoked = await formResult(h, await submit(personal.revoke, member.cookie, { id: personal.id }), member.cookie)
+  assert.match(await revoked.text(), /Calendar link revoked/)
+  assert.equal((await h.mf.dispatchFetch(h.origin + personal.path)).status, 404)
+  const replacement = await subscribe(member.cookie)
+  assert.ok(replacement.path !== personal.path)
+  assert.deepEqual(await fetchFeed(replacement), [])
+  for (const active of [false, true]) {
+    await h.cmd('person.save', { id: coach.id, name: coach.name, email: coach.email, role: 'instructor', active })
+    assert.equal((await h.mf.dispatchFetch(h.origin + teaching.path)).status, 404, 'deactivation permanently ends the link')
+  }
+}))
 
 test('API-002: the owner creates a read-roster integration for the studio location, pages its roster, is refused money, contact data and writes, sets events, rotates and revokes it, and reads its failures and rate limit', () => run(async h => {
   await h.mf.dispatchFetch(h.origin + '/setup', { method: 'POST', headers: { origin: h.origin, cookie: h.owner, 'content-type': 'application/x-www-form-urlencoded' }, body: 'confirm=yes', redirect: 'manual' })
