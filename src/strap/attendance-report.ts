@@ -33,14 +33,16 @@ export function validateAttendanceFilters(query: URLSearchParams) {
 export function attendanceReport(s: any, query: URLSearchParams) {
   const zone = s.studio?.timeZone ?? 'UTC', studioName = s.studio?.location ?? 'Studio', places: Row[] = s.locations ?? []
   const clockOf = (c: Row) => c.timeZone ?? zone, nameOf = (c: Row) => c.location ?? studioName, idOf = (c: Row) => c.locationId ?? 'studio'
-  const location = query.get('location') ? (places.find(l => key(l.name) === key(query.get('location')) || l.id === query.get('location'))?.name ?? query.get('location')!.trim()) : places.length > 1 ? 'All locations' : places[0]?.name ?? studioName
+  const requestedLocation = query.get('location')
+  const selectedPlace = requestedLocation ? places.find(l => l.id === requestedLocation) ?? places.find(l => key(l.name) === key(requestedLocation)) : undefined
+  const location = selectedPlace?.name ?? (requestedLocation ? requestedLocation.trim() : places.length > 1 ? 'All locations' : places[0]?.name ?? studioName)
   const dayIn = (at: string, tz: string) => new Intl.DateTimeFormat('en-CA',{timeZone:tz}).format(new Date(at))
   const timeIn = (at: string, tz: string) => new Intl.DateTimeFormat('en-GB',{timeZone:tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(at))
   validateAttendanceFilters(query)
   const classes = s.classes.filter((c: Row) => (!query.get('from') || dayIn(c.start,clockOf(c)) >= query.get('from')!) && (!query.get('to') || dayIn(c.start,clockOf(c)) <= query.get('to')!)
     && (!query.get('time') || timeIn(c.start,clockOf(c)) === query.get('time')) && (!query.get('instructorId') || c.instructorId === query.get('instructorId'))
     && (!query.get('room') || key(roomOf(c)) === key(query.get('room'))) && (!query.get('service') || key(c.service) === key(query.get('service')))
-    && (!query.get('location') || key(nameOf(c)) === key(query.get('location')) || idOf(c) === query.get('location'))).sort((a: Row,b: Row) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
+    && (!requestedLocation || (selectedPlace ? idOf(c) === selectedPlace.id : key(nameOf(c)) === key(requestedLocation) || idOf(c) === requestedLocation))).sort((a: Row,b: Row) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id))
   const selected = new Set(classes.map((c: Row) => c.id)), bookings = s.bookings.filter((b: Row) => selected.has(b.classId))
   const actions = s.bookingActions.filter((a: Row) => a.action === 'cancel' && selected.has(a.classId))
   const rows = classes.map((c: Row) => {
@@ -61,7 +63,7 @@ export function attendanceReport(s: any, query: URLSearchParams) {
     const usable = mine.reduce((n: number,r: Row) => n+r.usableSeats,0), occupied = mine.reduce((n: number,r: Row) => n+r.occupiedSeats,0)
     return {locationId:l.id,name:l.name,timeZone:l.timeZone,classes:mine.length,booked:mineBookings.filter((b: Row) => b.status === 'booked').length,attended:mineBookings.filter((b: Row) => b.attendance === 'attended').length,usableSeats:usable,occupiedSeats:occupied,occupancyPercent:usable ? Math.round(occupied / usable * 10000) / 100 : null}
   })
-  return {timeZone:zone,location,locations:places.map(l => ({id:l.id,name:l.name})),locationTotals,rows,totals:{...counts(bookings,actions),classes:rows.length,cancelledClasses:classes.filter((c: Row) => c.status === 'cancelled').length,
+  return {timeZone:zone,location,locationId:selectedPlace?.id ?? null,locations:places.map(l => ({id:l.id,name:l.name})),locationTotals,rows,totals:{...counts(bookings,actions),classes:rows.length,cancelledClasses:classes.filter((c: Row) => c.status === 'cancelled').length,
     uniqueVisitors:new Set(bookings.filter((b: Row) => b.attendance === 'attended').map((b: Row) => b.personId)).size,usableSeats,occupiedSeats,
     occupancyPercent:usableSeats ? Math.round(occupiedSeats / usableSeats * 10000) / 100 : null},
     inventory:{aggregatorSeats:0,status:'No aggregator inventory connected'},

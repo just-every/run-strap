@@ -18,6 +18,10 @@ sign-in links, second factors (authenticator apps, passkeys and recovery codes),
 credentials and local mail are not included; you sign in again after a restore, create new agent and integration keys
 and pair your kiosks again.
 
+Weekly attendance report schedules and their delivery history stay in the source installation. After a restore,
+recreate any weekly schedules you still need from **Attendance reports**. Links from the source installation cannot
+open reports in the restored copy.
+
 ## Restore
 
 Restore into a fresh clone of the same version of Strap, before running setup or entering any data:

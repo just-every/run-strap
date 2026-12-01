@@ -20,14 +20,19 @@ test('RPT-006: weekly attendance reaches only the authorized manager once per ru
   await run(async h => {
     assert.equal((await h.confirmSetup(h.owner)).status,303)
     await h.cmd('studio.save',{location:'Nashville',timeZone:'America/Chicago'})
-    const otherLocation = await h.cmd('location.save',{name:'Knoxville',timeZone:'America/New_York'})
+    const otherLocation = await h.cmd('location.save',{name:'studio',timeZone:'America/Denver'})
     const [coach,manager,other] = [await h.person('Maya','instructor'),await h.person('Leah'),await h.person('Rae')]
-    for (const staff of [manager,other]) await h.cmd('manager.grant',{id:staff.id,locationIds:['studio']})
+    await h.cmd('manager.grant',{id:manager.id,locationIds:['studio',otherLocation.id]})
+    const staffAccess = {
+      personId:other.id,role:'manager',enabled:true,
+      rights:{exports:{enabled:true,scopes:[{memberIds:[other.id],locationIds:['studio'],doors:['all']}]}},
+    }
+    await h.cmd('staff.access.grant',staffAccess)
     const managerMfa = await h.enroll(manager.cookie), otherMfa = await h.enroll(other.cookie)
     const classes = [
       {title:'Morning Mat',service:'Mat',start:'2027-03-07T17:00:00Z',end:'2027-03-07T17:45:00Z',capacity:8,room:'Main room',instructorId:coach.id},
-      {title:'Afternoon Reformer',service:'Reformer',start:'2027-03-07T18:00:00Z',end:'2027-03-07T18:45:00Z',capacity:4,room:'Main room',instructorId:coach.id},
-      {title:'Knoxville Mat',service:'Mat',start:'2027-03-07T19:00:00Z',end:'2027-03-07T19:45:00Z',capacity:12,room:'Main room',instructorId:coach.id,locationId:otherLocation.id},
+      {title:'Afternoon Reformer',service:'Reformer',start:'2027-03-07T19:00:00Z',end:'2027-03-07T19:45:00Z',capacity:4,room:'Main room',instructorId:coach.id},
+      {title:'Other Location Mat',service:'Mat',start:'2027-03-07T18:00:00Z',end:'2027-03-07T18:45:00Z',capacity:12,room:'Main room',instructorId:coach.id,locationId:otherLocation.id},
     ]
     const published = await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:'2027-03-01',classes})).id})
     await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:other.id,credits:4,amountCents:4000,expiresAt:'2027-04-01T00:00:00Z'})).id})
@@ -42,16 +47,19 @@ test('RPT-006: weekly attendance reaches only the authorized manager once per ru
     for (const [key,value] of Object.entries(filters)) assert.ok(ownerPage.text.includes(`type="hidden" name="${key}" value="${value}"`))
     assert.ok(ownerPage.text.includes(`value="${manager.id}:studio"`))
     const input = {...filters,personId:manager.id,locationId:'studio',firstDate:'2027-03-08'}
-    await h.cmd('report.attendance.schedule',{...input,locationId:otherLocation.id},h.owner,403)
+    await h.cmd('report.attendance.schedule',{...input,personId:other.id,locationId:otherLocation.id},h.owner,403)
     await h.cmd('report.attendance.schedule',{...input,from:'2027-02-30'},h.owner,400)
     await h.cmd('report.attendance.schedule',input,manager.cookie,403)
     const form = new URLSearchParams({...filters,recipient:manager.id+':studio',firstDate:input.firstDate})
-    const action = '/app/action?name=report.attendance.schedule&returnTo='+encodeURIComponent(target)
-    const submit = await h.mf.dispatchFetch(h.origin+action,{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:form.toString(),redirect:'manual'})
+    const post = (name,back,input,cookie) => h.mf.dispatchFetch(h.origin+'/app/action?name='+name+'&returnTo='+encodeURIComponent(back),{
+      method:'POST',headers:{origin:h.origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:input.toString(),redirect:'manual',
+    })
+    const submit = await post('report.attendance.schedule',target,form,h.owner)
     assert.equal(submit.status,303)
     assert.equal(submit.headers.get('location'),target)
     const schedule = await h.cmd('report.attendance.schedule',input)
     assert.equal(schedule.nextAt,Date.parse('2027-03-08T15:00:00Z'))
+    const staffSchedule = await h.cmd('report.attendance.schedule',{...input,personId:other.id,firstDate:'2027-03-09'})
     const tick = async () => (await h.mf.getWorker()).scheduled({cron:'* * * * *'})
     const report = async (path,cookie) => {
       const result = await h.send(path,undefined,cookie)
@@ -83,17 +91,28 @@ test('RPT-006: weekly attendance reaches only the authorized manager once per ru
     assert.equal(anonymous.status,303)
     assert.equal(new URL(anonymous.headers.get('location'),h.origin).searchParams.get('returnTo'),link)
     assert.equal((await h.send(link,undefined,other.cookie)).status,404)
-    const stepUp = await h.signIn(manager.email)
+    const stepUp = await h.signIn(manager.email,link)
     const held = await h.send(link,undefined,stepUp)
     assert.equal(held.status,403)
     assert.match(held.text,/returnTo=%2Fapp%2Freports%3Fdelivery%3D/)
-    const delivered = await report(link,manager.cookie), live = await report(target,manager.cookie)
+    const invalid = await post('mfa.verify',link,new URLSearchParams({code:'invalid'}),stepUp)
+    assert.equal(invalid.status,403)
+    const retry = await invalid.text()
+    assert.match(retry,/Authenticator code or recovery code/)
+    assert.doesNotMatch(retry,/id="report-totals"/)
+    const verified = await post('mfa.verify',link,new URLSearchParams({code:totp(managerMfa.secret)}),stepUp)
+    assert.equal(verified.status,303)
+    assert.equal(verified.headers.get('location'),link)
+    const delivered = await report(link,stepUp), live = await report(target,manager.cookie)
     assert.ok(section(delivered))
     assert.equal(section(delivered),section(live))
     assert.match(section(delivered),/<b>1<\/b><small>Attended<\/small>/)
     assert.match(section(delivered),/<b>1 \/ 8<\/b>/)
     assert.match(live,/Morning Mat/)
-    assert.doesNotMatch(live,/Afternoon Reformer|Knoxville Mat/)
+    assert.doesNotMatch(live,/Afternoon Reformer|Other Location Mat/)
+    const nextLocation = await report('/app/reports?location='+otherLocation.id,manager.cookie)
+    assert.match(nextLocation,/Other Location Mat/)
+    assert.doesNotMatch(nextLocation,/Morning Mat/)
 
     // The next run stays at 9 am after the location moves to daylight time.
     await h.setAuth({MAIL_PROVIDER:'development'})
@@ -102,6 +121,9 @@ test('RPT-006: weekly attendance reaches only the authorized manager once per ru
     const otherCookie = await login(other.email,otherMfa)
     await tick()
     assert.deepEqual(links(await report('/app/reports',managerCookie)),[link])
+    const [staffLink] = links(await report('/app/reports',otherCookie))
+    assert.equal(section(await report(staffLink,otherCookie)),section(await report(target,otherCookie)))
+    assert.equal((await h.send(staffLink,undefined,managerCookie)).status,404)
     await jump('2027-03-15T14:01:00Z')
     await tick(); await tick()
     const second = links(await report('/app/reports',managerCookie))
@@ -112,6 +134,8 @@ test('RPT-006: weekly attendance reaches only the authorized manager once per ru
     assert.equal((await h.send(second[0],undefined,otherCookie)).status,404)
 
     const owner = await login('owner@studio.example',h.mfaOwner)
+    const stopped = await post('report.attendance.stop',target,new URLSearchParams({id:staffSchedule.id}),owner)
+    assert.equal(stopped.status,303)
     await h.cmd('manager.revoke',{id:manager.id},owner)
     assert.equal((await h.send(link,undefined,managerCookie)).status,403)
     await h.setAuth({MAIL_PROVIDER:'resend'})
@@ -121,6 +145,10 @@ test('RPT-006: weekly attendance reaches only the authorized manager once per ru
     const currentOwner = await login('owner@studio.example',h.mfaOwner)
     const revokedPage = await report(target,currentOwner)
     assert.match(revokedPage,/Delivery blocked/)
+    const currentOther = await login(other.email,otherMfa)
+    assert.deepEqual(links(await report('/app/reports',currentOther)),[staffLink])
+    await h.cmd('staff.access.grant',{...staffAccess,rights:{exports:{...staffAccess.rights.exports,enabled:false}}},currentOwner)
+    assert.equal((await h.send(staffLink,undefined,currentOther)).status,404)
     await h.cmd('manager.grant',{id:manager.id,locationIds:['studio']},currentOwner)
     const regranted = await login(manager.email,managerMfa)
     assert.equal((await h.send(link,undefined,regranted)).status,404)

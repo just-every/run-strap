@@ -218,11 +218,18 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const copyEvidenceBefore=await h.send('/api/strap/waiver-evidence.json?id='+copyRecord.receipt_id,undefined,h.owner),copyHtmlBefore=await h.send('/api/strap/waiver-evidence.html?id='+copyRecord.receipt_id,undefined,h.owner)
     assert.equal(copyEvidenceBefore.status,200);assert.equal(copyHtmlBefore.status,200)
     Object.assign(privacyFixture,{retained:copyTablet.person,retainedEvidence:copyEvidenceBefore.value,copyToken})
+    const reportManager=await h.person('ArchiveReportManager')
+    await h.cmd('manager.grant',{id:reportManager.id,locationIds:['studio']})
+    const schedule=await h.cmd('report.attendance.schedule',{personId:reportManager.id,locationId:'studio',
+      firstDate:new Date(Date.now()+7*86_400_000).toISOString().slice(0,10)})
+    const reportTables=['st_attendance_report_schedules','st_attendance_report_runs']
     const download=await h.send('/api/strap/exit.json',undefined,h.owner)
     assert.equal(download.status,200)
     assert.equal(download.headers.get('content-disposition'),'attachment; filename="strap-exit.json"')
     assert.equal(download.headers.get('cache-control'),'no-store')
     const portable=download.value
+    for (const table of reportTables) assert.ok(!(table in portable.tables))
+    assert.ok(!download.text.includes(schedule.id))
     assert.ok(!('st_widget_connections' in portable.tables) && !('st_widget_selections' in portable.tables));
     assert.ok(!download.text.includes(archivedSelection.token),'portable exit carries no selection authority');
     assert.deepEqual(portable.tables.st_records.filter(r=>r.kind==='widgetClass').map(r=>JSON.parse(r.data)),[widgetProof.publication]);
@@ -254,6 +261,8 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.ok(!bytes.includes(billingAuth.STRIPE_TAX_TEST_KEY),'native archive excludes the tax provider credential');
     assert.ok(!bytes.includes(billingAuth.STRIPE_BILLING_TEST_KEY),'native archive excludes billing provider credentials');
     const archived = bytes.split('\n').filter(Boolean).map(JSON.parse)
+    for (const table of reportTables) assert.ok(!archived.find(r=>r.kind==='manifest').tables.some(t=>t.name===table))
+    assert.ok(!bytes.includes(schedule.id))
     for(const table of ['st_evidence_copies','st_evidence_copy_mail']) {
       assert.ok(!archived.find(row=>row.kind==='manifest').tables.some(entry=>entry.name===table),'native archive inventory excludes initialized personal-copy authority')
       assert.ok(!archived.filter(row=>row.kind==='part').flatMap(row=>row.items).some(row=>row.kind==='row'&&row.table===table),'native archive payload excludes initialized personal-copy authority')
@@ -272,6 +281,8 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.ok(rows(bytes).length>0);assert.deepEqual(rows(await readFile(again,'utf8')),rows(bytes))
     // Recover access through native sign-in; the old session never travels.
     h=await harness({root:restored,...identity})
+    for (const table of reportTables) assert.equal((await h.db.prepare('SELECT count(*) AS n FROM '+table).first()).n,0)
+    assert.ok(await h.db.prepare('SELECT person_id FROM st_managers WHERE person_id=?').bind(reportManager.id).first())
     for(const table of ['st_evidence_copies','st_evidence_copy_mail'])assert.equal((await h.db.prepare('SELECT count(*) AS count FROM '+table).first()).count,0,'native restore leaves personal-copy credentials and review empty')
     assert.equal((await h.send(copyPath)).status,410,'the source capability cannot open a confirmation on the restored installation')
     assert.equal((await copyPost(h,'/evidence/copy',{token:copyToken})).status,410,'the source capability cannot download retained evidence after restore')

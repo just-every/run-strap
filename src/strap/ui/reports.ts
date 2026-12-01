@@ -29,10 +29,10 @@ function schedulesPanel(s: any, query: URLSearchParams, report: ReturnType<typeo
       `<li><a href="${h(attendanceDeliveryPath(run.id))}">${h(place(run.location_id))} · ${h(reportDate(run.scheduled_at,run.time_zone))}</a></li>`).join('')}</ul>`),{id:'report-inbox'})
   }
   if (s.actor.role !== 'owner') return ''
-  if (!data) return panel('Weekly attendance reports',body('<a href="/app/security?returnTo=%2Fapp%2Freports">Verify your sign-in to schedule reports</a>'))
-  const choices: [string,string][] = data.recipients.filter((r: any) => !query.get('location') || place(r.location_id) === report.location)
-    .map((r: any) => [`${r.person_id}:${r.location_id}`,`${r.name} · ${place(r.location_id)}`])
   const returnTo = '/app/reports' + (query.toString() ? `?${query}` : '') + '#report-schedules'
+  if (!data) return panel('Weekly attendance reports',body(`<a href="/app/security?returnTo=${encodeURIComponent(returnTo)}">Verify your sign-in to schedule reports</a>`),{id:'report-schedules'})
+  const choices: [string,string][] = data.recipients.filter((r: any) => !query.get('location') || r.location_id === report.locationId)
+    .map((r: any) => [`${r.person_id}:${r.location_id}`,`${r.name} · ${place(r.location_id)}`])
   const selected = describedFilters(s,query)
   const scheduleForm = choices.length ? '<p>Reports run weekly at 9:00 am at the chosen location. The date bounds and other filters below repeat each week.</p>'
     + `<p>${h(selected || 'All dates and classes at the chosen location')}</p>`
@@ -61,12 +61,12 @@ export function reportsPage(s: any, query: URLSearchParams) {
       + panel('Report filters',body(`<p>${h(filters || 'All dates and classes at this location')}</p><p><a href="/app/reports?${h(delivery.filters)}">Open live attendance report</a></p><p><a href="/app/reports#report-inbox">See delivered reports</a></p>`)) + '</div></div>'
   }
   const report = attendanceReport(s,query)
-  const choices = (name: string, label: string, values: [unknown,unknown][]) => select(name,label,[['','All'],...values],name === 'location' && query.get(name) ? report.location : query.get(name) ?? '',`aria-label="${h(label)}"`)
+  const choices = (name: string, label: string, values: [unknown,unknown][]) => select(name,label,[['','All'],...values],name === 'location' ? report.locationId ?? '' : query.get(name) ?? '',`aria-label="${h(label)}"`)
   const unique = (values: string[]) => [...new Set(values.filter(Boolean))].sort().map(v => [v,v] as [unknown,unknown])
   const filters = `<form method="get" class="form" action="/app/reports">${field('from','From date',query.get('from'),'date')}${field('to','Through date',query.get('to'),'date')}${field('time','Class time',query.get('time'),'time')}`
     + choices('instructorId','Instructor',s.people.filter((p: any) => p.role === 'instructor').map((p: any) => [p.id,p.name]))
     + choices('room','Room',unique(s.classes.map(roomOf))) + choices('service','Service',unique(s.classes.map((c: any) => c.service)))
-    + choices('location','Location',report.locations.length > 1 ? report.locations.map((l: any) => [l.name,l.name]) : [[report.location,report.location]]) + '<button class="btn" type="submit">Apply report filters</button><a href="/app/reports">Clear filters</a></form>'
+    + choices('location','Location',report.locations.map(l => [l.id,l.name])) + '<button class="btn" type="submit">Apply report filters</button><a href="/app/reports">Clear filters</a></form>'
   const rows = report.rows.map((r: any) => `<tr data-class-id="${h(r.classId)}">`
     + cell('Session',`<strong>${h(r.title)}</strong><small>${h(r.date)} ${h(r.time)} (${h(r.timeZone)}) · ${h(r.status)}</small><small>${h(person(s,r.instructorId))} · ${h(r.room)} · ${h(r.service)} · ${h(r.location)}</small>`)
     + cell('Demand',`${r.booked} booked · ${r.waitlisted} waitlisted<small>${r.attended} attended · ${r.noShow} no-show · ${r.uniqueVisitors} visitors</small>`)

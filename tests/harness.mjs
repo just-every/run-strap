@@ -42,20 +42,22 @@ export async function harness(options = {}) {
       return r.value.result ?? r.value
     }
     const state = async (cookie = owner, status = 200) => { const r = await send('/api/strap/state', undefined, cookie); assert.equal(r.status, status, JSON.stringify(r.value)); return r.value }
-    const confirmMail = async email => {
+    const confirmMail = async (email, returnTo) => {
       const rows = (await db.prepare('SELECT message FROM rer_mail_development_outbox ORDER BY sequence DESC').all()).results
       const message = rows.map(r => JSON.parse(r.message)).find(m => m.to.includes(email))
       assert.ok(message, 'invitation delivered to the local outbox')
       const token = new URL(message.text.match(/http:\/\/[^\s]+\/auth\/confirm\?token=[^\s]+/)[0]).searchParams.get('token')
       const r = await send('/auth/confirm', { token })
-      assert.equal(r.status, 303, JSON.stringify(r.value)); return r.cookie
+      assert.equal(r.status, 303, JSON.stringify(r.value))
+      if (returnTo !== undefined) assert.equal(r.headers.get('location'), returnTo)
+      return r.cookie
     }
     const person = async (name, role = 'member') => {
       const email = `${name.toLowerCase()}@studio.example`, staff = await cmd('person.save', { name, email, role, active: true })
       await cmd('person.invite', { id: staff.id })
       return { ...staff, cookie: await confirmMail(email) }
     }
-    const signIn = async email => { const response = await send('/auth/magic-link', {email}); assert.equal(response.status,202,response.text); return confirmMail(email) }
+    const signIn = async (email, returnTo) => { const response = await send('/auth/magic-link', {email, returnTo}); assert.equal(response.status,202,response.text); return confirmMail(email, returnTo) }
     // The owner reaches reports, pay and exports only through a second factor (SEC-004): enroll one unless a test asks to start without it.
     const mfaOwner = options.mfa === false || options.owner || options.unclaimed ? null : await enrollTotp({ cmd, send, db }, owner)
     const enroll = cookie => enrollTotp({ cmd, send, db }, cookie)

@@ -115,8 +115,11 @@ async function appState(env: Bindings, who: Actor, target: string) {
   if(url.pathname === '/app/people' && who.staffAccess && ['front-desk','manager'].includes(who.role))return {...await state(env,who),billingHandoffs:await billingStaffHandoffs(env,who)}
   if (who.role === 'instructor' && who.staffAccess && url.pathname !== '/app/people') return {...await snapshot(env.DB,who,env.AUTH_ORIGIN,false),mfa:await mfaView(env,who),displayName:(await env.DB.prepare('SELECT display_name AS name FROM oa_operators WHERE id=?').bind(who.id).first<{name:string}>())?.name ?? ''}
   if (url.pathname === '/app/reports') {
-    const reportSchedules = who.role === 'owner' && !await cleared(env,who) && !url.searchParams.has('delivery')
-      ? null : await scheduledAttendanceView(env.DB,who,url.searchParams.get('delivery'))
+    const deliveryId = url.searchParams.get('delivery')
+    // Forms can render this page directly as well as redirecting to its GET door.
+    if (deliveryId !== null || who.role === 'manager') await guard(env,who,url.pathname,'',{},true)
+    const reportSchedules = who.role === 'owner' && !await cleared(env,who)
+      ? null : await scheduledAttendanceView(env.DB,who,deliveryId)
     return { ...await state(env,who,true), reportSchedules }
   }
   if (who.role === 'manager' && url.pathname === '/app/time-clock') return state(env,who,true)
@@ -260,7 +263,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       return new Response(null, { status: 303, headers: { ...headers, 'set-cookie': response.cookie, location: '/signin' } })
     }
     who = await principal(request, env, isAgent)
-    if (!isAgent && path !== '/app/action' && path !== '/api/strap/command') await guard(env, who, path, '', {}, privateReport || (path === '/app/reports' && who.role === 'manager'))
+    if (!isAgent && path !== '/app/action' && path !== '/api/strap/command') await guard(env, who, path)
     if (request.method === 'GET') {
       if(path==='/app/widget') {
         const loaded=await load(env.DB,who),token=url.searchParams.get('selection')??'',selected=await widgetSelection(env.DB,loaded.state,token);
@@ -483,11 +486,20 @@ export async function strapResponse(request: Request, original: Bindings): Promi
           return widgetPage('<h1>Selection unavailable</h1><p>The selected class changed, filled or expired. Return to the studio website to choose again.</p>',[],Number((selectionError as any).status)||500);
         }
       }
-      const target = held ? `/app/security?returnTo=${encodeURIComponent(back)}&hold=${message}` : back
+      let refusal = held ? message : null
+      const securityTarget = (code: string) => `/app/security?returnTo=${encodeURIComponent(back)}&hold=${code}`
+      const target = refusal ? securityTarget(refusal) : back
+      const notice = { error: errorText(message) }
       let page: Response
-      try { page = await renderApp(await appState(env, who, target), target, { error: errorText(message) }) }
-      catch { return unavailablePage(back, 'uncertain') }
-      return held || message === 'step_up_required' ? new Response(page.body, { status: 403, headers: { ...Object.fromEntries(page.headers), 'x-strap-refusal': message } }) : page
+      try { page = await renderApp(await appState(env, who, target), target, notice) }
+      catch (renderError) {
+        if (target !== back || back.split(/[?#]/)[0] !== '/app/reports' || !(renderError instanceof Error) || !('status' in renderError) || renderError.status !== 403) return unavailablePage(back, 'uncertain')
+        if (!/^mfa_(required|enrollment_required)$/.test(renderError.message)) return unavailablePage('/app','denied')
+        refusal = renderError.message
+        const security = securityTarget(refusal)
+        page = await renderApp(await appState(env,who,security),security,notice)
+      }
+      return refusal || message === 'step_up_required' ? new Response(page.body, { status: 403, headers: { ...Object.fromEntries(page.headers), 'x-strap-refusal': refusal ?? message } }) : page
     }
     if (pages.has(path) && held && who) {
       const target = `/app/security?returnTo=${encodeURIComponent(continuation)}&hold=${message}`
