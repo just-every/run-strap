@@ -53,6 +53,20 @@ rer dev
 stop it. From the `run-strap` checkout, use `rer dev --stop` when you are finished. If the saved port is busy, run
 `rer dev --port 8899` with an available port. Keep local development private.
 
+### Local launch recovery
+
+If RER cannot download Node or pnpm and you already have npm, use the pinned versions in the checkout's
+`package.json`. The v0.1.0 checkout uses these commands:
+
+```sh
+npm exec --yes --package=node@22.20.0 --package=pnpm@10.12.4 -- pnpm install --frozen-lockfile
+npm exec --yes --package=node@22.20.0 --package=pnpm@10.12.4 -- pnpm exec rer dev
+```
+
+In a minimal Linux container with Tini installed, use `tini -s -- rer setup --owner-email you@example.com` for
+explicit setup and `tini -s -- rer dev --foreground` to run with a process reaper. When you need to restart the
+foreground server, press Ctrl-C and wait for it to exit before launching again.
+
 ## Finish setup
 
 The first time you open Strap you see **Finish setup**. Check the owner name and email, tick the box and press

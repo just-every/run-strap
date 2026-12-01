@@ -6,12 +6,11 @@
 import type { EditionIdentity } from './base/identity'
 import branding from './branding.json'
 import site from '../deploy-site.json'
-import { presentation } from './strap/presentation'
 
 export const identity: EditionIdentity = {
   product: branding.name,
   deployment: branding.name,
-  purpose: presentation.lobbyPurpose ?? '{deployment} keeps studio classes, pack credits, attendance and member balances.',
+  purpose: '{deployment} keeps studio classes, pack credits, attendance and member balances.',
   tagline: 'Full classes. Members who stay.',
   signInPath: '/signin',
   // The run site `rer deploy --site` publishes (deploy-site.json).

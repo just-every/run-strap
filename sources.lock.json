@@ -386,7 +386,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "0eb4c5854458beaeca97c54e022f69233fe7947483bc45b692c73779cea273da",
+      "sha256": "f229e5b3c0f368243fabab71eca7d854dac5805b3f6ec3e3e1ab50c3a59d84ff",
       "executable": false
     },
     "docs/INTEGRATIONS.md": {
@@ -426,7 +426,7 @@
       "executable": false
     },
     "docs/SOURCES.md": {
-      "sha256": "2251a153a619910081a1be018c62c99a857ec698d7e8171e6bc18a7de8316f94",
+      "sha256": "ed13a275ca3d817fd65ea5370d6c74e329e4448467c2729fdc61c7f73c5f825b",
       "executable": false
     },
     "docs/TAX.md": {
@@ -450,11 +450,11 @@
       "executable": false
     },
     "examples/harbour-and-vine/presentation.json": {
-      "sha256": "ea3741e2ebac59b16fcef43b21e803d35f09ebb0bc5f5eb46c9d1f70f3d46684",
+      "sha256": "b4d93d17e6f02fe0dee46c510f8adb69839d942041d4a46184b7ae6e0743f123",
       "executable": false
     },
     "examples/harbour-and-vine/README.md": {
-      "sha256": "590f1abf09114a63efa7f8747e5a29bbb4d0f42f4d73e6fddf4212f1b7450bed",
+      "sha256": "a475b59be13fe6ee03f1d9fcc60e09c95034d8adc57571b89205188c00e8b051",
       "executable": false
     },
     "HOMEPAGE-VARIANTS.md": {
@@ -1282,7 +1282,7 @@
       "executable": false
     },
     "src/identity.ts": {
-      "sha256": "c696d8e371a345d0f605c0caa966d3d1e7e2125a7073c8a25bcfe7ce8dcb19ab",
+      "sha256": "dcbbf3ff90fe5f70c751c832a8416f2a811896f682804cc160a842872e50a49d",
       "executable": false
     },
     "src/mail.server.d.mts": {
@@ -3726,7 +3726,7 @@
       "executable": false
     },
     "src/strap/presentation.ts": {
-      "sha256": "d5be2d81eaaaf6ab685638a4766da81fa1eb982b2bd302b0910ca6b681a64dc7",
+      "sha256": "660ad1a9c99845e73acf4ee67cbfc385341fadfcca38aa2c7652560ae55550c5",
       "executable": false
     },
     "src/strap/privacy-access.ts": {
