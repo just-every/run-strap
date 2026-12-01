@@ -153,7 +153,7 @@ export async function approveSubstitution(tx: Transaction, input: Record<string,
   insist(draft.basis === await sourceBasis(tx.state,request) && draft.mailBasis === mailBasis(context),'substitution_facts_changed',409);
   const {before,after} = replacement(tx,request,draft.instructorId);
   changeImpact(tx.state,[before],[after]);
-  const at = now(), provenance = {id:draft.id,requestId:request.id,...(invitation ? {invitationId:invitation.id} : {}),originalInstructorId:before.instructorId,instructorId:after.instructorId,approvedAt:at,approvedBy:tx.who.id};
+  const at = now(), provenance = {id:draft.id,requestId:request.id,originalInstructorId:before.instructorId,instructorId:after.instructorId,approvedAt:at,approvedBy:tx.who.id};
   const assigned = {...after,substitution:provenance,substitutionHistory:[...(before.substitutionHistory ?? []),provenance],updatedAt:at,updatedBy:tx.who.id};
   tx.put('class',assigned);
   applyChangeNotices(tx,draft,context);

@@ -77,6 +77,7 @@ test('SCHED-004: only the invited instructor can respond, and exact approval tra
     assert.deepEqual(await h.cmd('substitution.respond',accept,cover.cookie),accepted)
     assert.equal((await h.state()).classes.find(c=>c.id===entry.id).instructorId,original.id)
     assert.equal((await h.state(cover.cookie)).bookings.some(b=>b.id===booking.id),false)
+    await denied('attendance.checkin',{id:booking.id},cover.cookie)
     assert.equal(mails.length,0)
 
     draft=await h.cmd('substitution.prepare',{requestId:request.id,instructorId:cover.id})
@@ -92,7 +93,7 @@ test('SCHED-004: only the invited instructor can respond, and exact approval tra
     assert.deepEqual(await h.cmd('substitution.approve',{id:draft.id,impact:draft.impact.key}),approved)
     const after=await h.state(),assigned=after.classes.find(c=>c.id===entry.id)
     assert.equal(assigned.instructorId,cover.id);assert.equal(assigned.substitution.originalInstructorId,original.id)
-    assert.equal(assigned.substitution.invitationId,invitation.id)
+    assert.equal(approved.invitationId,invitation.id)
     assert.equal(after.substitutions.invitations.find(i=>i.id===invitation.id).status,'approved')
     const profile=await h.send('/app/people?person='+ana.id,undefined,h.owner)
     assert.equal(profile.status,200,profile.text)
@@ -101,7 +102,10 @@ test('SCHED-004: only the invited instructor can respond, and exact approval tra
     assert.equal(mails.length,2);assert.equal(new Set(mails.map(m=>m.key)).size,2)
     assert.equal(after.bookingActions.filter(a=>a.seriesChangeId===draft.id).length,2)
     for(const member of [ana,ben]){
-      const notices=(await h.state(member.cookie)).notices.filter(n=>n.seriesChangeId===draft.id)
+      const memberState=await h.state(member.cookie)
+      assert.equal(memberState.substitutions.invitations.length,0)
+      assert.equal(memberState.classes.find(c=>c.id===entry.id).substitution.invitationId,undefined)
+      const notices=memberState.notices.filter(n=>n.seriesChangeId===draft.id)
       assert.equal(notices.length,1);assert.equal(notices[0].body,draft.impact.classes[0].bookings.find(b=>b.personId===member.id).body)
     }
     assert.equal((await h.state(original.cookie)).bookings.some(b=>b.id===booking.id),false)

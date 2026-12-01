@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "d7cadd47cf75b30bc899782f0e34cc48326915063d67a959ae4d2be7b2480f2c",
+      "sha256": "96ead4df10b897f59c612e80167b9371048a7adbad3e6a7e9c8bdbb1efdd0315",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "b38724a644e92d98fb2a484dd96fd5ec4bfed21c7addf9db6fc5c98a9573dcd6",
+      "sha256": "2ff168d53fd422b8fb62c4bbf6247c89eb1b17f38fc7f59781c8d257ccf6e292",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "a16d21c5c2fa18fb808911bbac22d1f5a96c94af4396c1c9b761043db96758e7",
+      "sha256": "044d284d65bc10d42a22c5e22f275f8b9c7f9a8ebd645fac3103075c250887cd",
       "executable": false
     },
     "docs/classes.md": {
@@ -3570,7 +3570,7 @@
       "executable": false
     },
     "src/strap/domain/substitutions.ts": {
-      "sha256": "daf65ff15287ea3d364c6d4f11417799abcb7684ae87367596b8e88da4471bdd",
+      "sha256": "a8333acc66cd3495fe8926afaa3de97146dde77efd302d43fd774dc08a93c503",
       "executable": false
     },
     "src/strap/domain/teaching-pay-model.ts": {
@@ -4814,11 +4814,11 @@
       "executable": false
     },
     "tests/substitutions-browser.mjs": {
-      "sha256": "79e7abb354a781f645e0253e3ea4f2d1a3b4daca2c8892698b99dc19006fcec8",
+      "sha256": "ef34f195077372e0fe112496c0082a4ea7ef64b74ed20d09082e6090c7423436",
       "executable": false
     },
     "tests/substitutions.test.mjs": {
-      "sha256": "338957d54e492b8e9dc449319fb509d8405f243ac571038afa58b8f731f8e5c3",
+      "sha256": "a145636cb3eaa268d59a372202e4edebacec9f80ade9c151cbc89952ec7fea3f",
       "executable": false
     },
     "tests/tax-archive.mjs": {
