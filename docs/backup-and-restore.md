@@ -20,6 +20,9 @@ rer export --output exports/strap.rer
 git rev-parse HEAD
 ```
 
+If a local stop reports `SyntaxError`, confirm that the printed server PID has exited and that its app address refuses
+connections before exporting. In a foreground session, use Ctrl-C and wait for the process to exit.
+
 The archive holds the owner and every member and instructor, classes, packs, bookings, payments, approvals, waiver
 acknowledgements, members' check-in codes and phones, staff grants, the location and booking settings, and the
 originals and journals of member imports. Record the exact commit alongside the archive. Commit the adapted source
