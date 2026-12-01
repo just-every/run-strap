@@ -78,6 +78,23 @@ export function clientAppointmentPairs(h,coach,checkAudit,existing) {
   let member,staffMember,own,desk,ownPreview,deskPreview;
   const extra=()=>({personId:staffMember.id,channel:'phone',requestId:randomUUID()});
   return {
+    'appointment.client.slot.preview':async name=>{
+      const {member,staffMember}=existing;
+      for (const m of [member,staffMember]) {
+        await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:m.id,credits:2,amountCents:10000,expiresAt:'2099-12-31T00:00:00Z'})).id});
+        const waiver=(await h.state()).waiver;
+        if (waiver) await h.cmd('waiver.acknowledge',{id:waiver.id},m.cookie);
+      }
+      const source=await h.cmd('appointment.offer.save',{requestId:randomUUID(),service:'Pair private slot',instructorId:coach.id,room:'Pair private',start:'2092-02-10T14:00:00Z',durationMinutes:50});
+      await h.cmd('appointment.offer.publish',{id:source.id});
+      const preview=await h.cmd(name,{id:source.id},member.cookie);
+      const input={id:source.id,personId:staffMember.id,channel:'phone',requestId:randomUUID()};
+      const {result,event}=await checkAudit(name,input);
+      assert.equal(event.personId,staffMember.id);
+      assert.deepEqual(result.occurrences[0].cancelTerms,preview.occurrences[0].cancelTerms);
+      assert.equal((await h.cmd(name,input)).id,result.id);
+      assert.equal((await h.state()).staffActions.filter(a=>a.requestId===input.requestId).length,1);
+    },
     'appointment.client.accept':async name=>{
       member=existing.member;staffMember=existing.staffMember;
       const invitations=[];

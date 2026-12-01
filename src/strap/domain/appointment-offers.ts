@@ -4,7 +4,7 @@ import { classFields } from './classes';
 import { locationById, ORIGINAL_LOCATION } from './locations';
 import { resourceLabel, schedulingConflicts } from './scheduling';
 import { requestBasis } from './staff-actions';
-import { humanOwner, id, instant, integer, insist, list, now, person, record, text, DomainError, type RecordData } from './types';
+import { humanOwner, id, instant, integer, insist, list, now, person, record, text, DomainError, type RecordData, type State } from './types';
 import type { Transaction } from './store';
 
 /** Offers describe alternatives, never reserve resources or authorize a payment. */
@@ -14,11 +14,12 @@ export function saveAppointmentOffer(tx: Transaction, input: Record<string,unkno
   const prior = list(tx.state,'appointmentOffer').find(o => o.createdBy === tx.who.id && o.requestId === requestId);
   if (prior) {
     insist(prior.requestBasis === basis,'appointment_offer_request_changed',409);
-    return prior;
+    const {publishedAt,publishedBy,...original} = prior;
+    return original;
   }
   insist(input.id === undefined,'appointment_offer_immutable',409);
   const fields = appointmentFields(tx,input);
-  const offer = {...fields,status:'offered',requestId,requestBasis:basis,createdAt:now(),createdBy:tx.who.id,availabilityAtCreation:appointmentAvailability(tx,fields)};
+  const offer = {...fields,status:'offered',requestId,requestBasis:basis,createdAt:now(),createdBy:tx.who.id,availabilityAtCreation:appointmentAvailability(tx.state,fields)};
   tx.put('appointmentOffer',offer);
   return offer;
 }
@@ -42,18 +43,40 @@ function appointmentFields(tx: Transaction, input: Record<string,unknown>) {
 export function previewAppointmentOffer(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   const offer = record(tx.state,input.id,'appointmentOffer');
-  return {id:offer.id,offer,...appointmentAvailability(tx,offer)};
+  const availability = appointmentAvailability(tx.state,offer);
+  return {id:offer.id,offer,...availability,
+    bookingAvailable:!!offer.publishedAt && availability.available && !appointmentSlotTaken(tx.state,offer.id)};
 }
 
-export function appointmentAvailability(tx: Transaction, offer: RecordData, siblings: RecordData[] = []) {
+export function appointmentSlotTaken(state: State, offerId: string) {
+  return list(state,'clientAppointmentOffer').some(o=>o.sourceOfferId === offerId && o.status === 'accepted')
+    || list(state,'appointmentReservation').some(r=>r.offerId === offerId);
+}
+
+export function publishAppointmentOffer(tx: Transaction, input: Record<string,unknown>) {
+  humanOwner(tx.who);
+  const offer = record(tx.state,input.id,'appointmentOffer');
+  if (offer.publishedAt) return offer;
+  requireOpenAppointmentSlot(tx.state,offer);
+  tx.future(offer.start);
+  const published = {...offer,publishedAt:now(),publishedBy:tx.who.id};
+  tx.put('appointmentOffer',published);
+  return published;
+}
+
+export function requireOpenAppointmentSlot(state: State, offer: RecordData) {
+  insist(!appointmentSlotTaken(state,offer.id) && appointmentAvailability(state,offer).available,'appointment_unavailable',409);
+}
+
+export function appointmentAvailability(state: State, offer: RecordData, siblings: RecordData[] = []) {
   const blockers: RecordData[] = [];
-  const instructor = tx.state.people.find(p => p.id === offer.instructorId && p.active && !p.erasedAt && p.role === 'instructor');
+  const instructor = state.people.find(p => p.id === offer.instructorId && p.active && !p.erasedAt && p.role === 'instructor');
   if (!instructor || instructor.version !== offer.instructorVersion) blockers.push({id:offer.instructorId,kind:'instructor_changed'});
   if (offer.start <= now()) blockers.push({id:offer.id,kind:'appointment_started'});
-  const conflicts = schedulingConflicts([offer],[...list(tx.state,'class').filter(c => c.status !== 'cancelled'),...siblings.filter(c => c.id !== offer.id)],list(tx.state,'unavailability'));
+  const conflicts = schedulingConflicts([offer],[...list(state,'class').filter(c => c.status !== 'cancelled'),...siblings.filter(c => c.id !== offer.id)],list(state,'unavailability'));
   for (const conflict of conflicts) blockers.push({id:conflict.record.id,kind:conflict.recordKind,resource:conflict.resource,
     start:conflict.occupiedStart,end:conflict.occupiedEnd,reason:conflict.recordKind === 'unavailability' ? conflict.record.reason : (siblings.some(c => c.id === conflict.record.id) ? 'Proposed series occurrence: ' : 'Published class: ')+conflict.record.title});
-  for (const closure of list(tx.state,'closure').filter(c => c.status === 'applied' && ['location','room'].includes(c.scope) &&
+  for (const closure of list(state,'closure').filter(c => c.status === 'applied' && ['location','room'].includes(c.scope) &&
     (c.scope === 'location' || resourceLabel(c.room).toLowerCase() === resourceLabel(offer.room).toLowerCase()) &&
     (c.locationId ?? ORIGINAL_LOCATION) === offer.locationId && offer.start < c.end && offer.end > c.start)) {
     blockers.push({id:closure.id,kind:closure.scope === 'room' ? 'room_closed' : 'location_closed',start:closure.start,end:closure.end,reason:closure.reason});
@@ -85,7 +108,7 @@ export function previewAppointmentSeriesOffer(tx: Transaction, input: Record<str
   const occurrences = offer.occurrences.map((entry: RecordData) => {
     if (entry.status === 'skipped') return {...entry,available:true,blockers:[],alternatives:[],reserved:false,paymentCollected:false,bookingAvailable:false};
     const live = offer.occurrences.filter((o: RecordData)=>o.status !== 'skipped');
-    const checked = appointmentAvailability(tx,entry,live), alternatives: RecordData[] = [];
+    const checked = appointmentAvailability(tx.state,entry,live), alternatives: RecordData[] = [];
     if (!checked.available) for (let day = 1; day <= Math.min(6,offer.rule.intervalWeeks*7-1); day++) {
       const date = addDays(entry.occurrenceDate,day);
       let start: string;
@@ -95,7 +118,7 @@ export function previewAppointmentSeriesOffer(tx: Transaction, input: Record<str
         throw error;
       }
       const candidate = {...entry,start,end:new Date(Date.parse(start)+offer.rule.minutes*60_000).toISOString(),localDate:date};
-      if (appointmentAvailability(tx,candidate,live).available) alternatives.push(candidate);
+      if (appointmentAvailability(tx.state,candidate,live).available) alternatives.push(candidate);
     }
     return {...entry,...checked,alternatives};
   });
@@ -132,7 +155,7 @@ export function appointmentSeriesFields(tx: Transaction,input: Record<string,unk
   });
   const checkedOccurrences = occurrences.map(entry => {
     const checked = entry.status === 'skipped' ? {available:true,blockers:[],reserved:false,paymentCollected:false,bookingAvailable:false}
-      : appointmentAvailability(tx,entry,occurrences.filter(o=>o.status !== 'skipped'));
+      : appointmentAvailability(tx.state,entry,occurrences.filter(o=>o.status !== 'skipped'));
     if (entry.chosenAlternative) insist(checked.available,'appointment_choice_unavailable',409);
     return {...entry,availabilityAtCreation:checked};
   });

@@ -76,14 +76,14 @@ export async function prepareAppointmentReservation(tx: Transaction,input: Recor
   requireOccurrences(tx,member.id,occurrences);
   const checked = occurrences.map(entry=>{
     if (entry.status === 'skipped') return {...entry,available:true,blockers:[],alternatives:[]};
-    const availability = appointmentAvailability(tx,entry,occurrences.filter(o=>o.status !== 'skipped')), alternatives: {start:string;date:string}[] = [];
+    const availability = appointmentAvailability(tx.state,entry,occurrences.filter(o=>o.status !== 'skipped')), alternatives: {start:string;date:string}[] = [];
     if (!availability.available) for(let day=1;day<=6;day++) {
       const date = addDays(entry.occurrenceDate ?? entry.localDate,day);
       let start: string;
       try { start = instant(wallStart(date,new Intl.DateTimeFormat('en-GB',{timeZone:entry.timeZone,hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).format(new Date(entry.start)),entry.timeZone),'start'); }
       catch(error) { if(error instanceof DomainError && error.code === 'local_time_does_not_exist') continue;throw error; }
       const candidate = {...entry,start,end:new Date(Date.parse(start)+Date.parse(entry.end)-Date.parse(entry.start)).toISOString()};
-      if (appointmentAvailability(tx,candidate,occurrences.filter(o=>o.status !== 'skipped')).available) alternatives.push({start,date});
+      if (appointmentAvailability(tx.state,candidate,occurrences.filter(o=>o.status !== 'skipped')).available) alternatives.push({start,date});
     }
     return {...entry,available:availability.available,blockers:availability.blockers.map(b=>tx.who.role === 'owner' ? b : {id:b.id,kind:b.kind,resource:b.resource,start:b.start,end:b.end}),alternatives,status:availability.available?'available':'conflict'};
   });

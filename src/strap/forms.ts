@@ -62,6 +62,16 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
     if('depositAmount' in input) {input[name.endsWith('.deposit.record')?'amountCents':'depositCents']=cents(input.depositAmount,'the deposit');delete input.depositAmount;}
     return input;
   }
+  if (name === 'appointment.offer.save') {
+    const zone = locations.find(l=>l.id === input.locationId)?.timeZone ?? timeZone;
+    input.start = localInstant(String(input.startDate),String(input.time),zoneOf(zone));
+    delete input.startDate; delete input.time;
+    input.durationMinutes = Number(input.durationMinutes);
+    input.equipment = String(input.equipment ?? '').split(/\r?\n/).map(value=>value.trim()).filter(Boolean);
+    input.bufferBeforeMinutes = Number(input.bufferBeforeMinutes ?? 0);
+    input.bufferAfterMinutes = Number(input.bufferAfterMinutes ?? 0);
+    return input;
+  }
   if(name.startsWith('billing.')) {
     if(name.startsWith('billing.payouts.access.'))input.version=Number(input.version)
     for(const key of ['confirm','adultVerified','adultConfirmed','authorizeRecurring','confirmReplacement'])if(key in input)input[key]=input[key]==='yes'

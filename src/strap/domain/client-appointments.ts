@@ -1,10 +1,11 @@
 import { authorizeAppointmentPolicy } from './appointment-policy';
 import { appointmentBookingVisible, requireAppointmentBooking } from './appointment-access';
-import { appointmentAvailability } from './appointment-offers';
+import { appointmentAvailability, appointmentSlotTaken, requireOpenAppointmentSlot } from './appointment-offers';
 import { acknowledged, bookingPack, planRefused, seat } from './bookings';
 import { cancelTerms, insistBookingOpen } from './booking-policy';
 import { checkAllocations } from './classes';
 import { requireIntake } from './intake';
+import { locationById } from './locations';
 import { balance, recordPayment } from './money';
 import { putNotice, reserveMail, messageBody } from './notices';
 import { staffChannel, requestBasis } from './staff-actions';
@@ -23,6 +24,7 @@ export function clientAppointmentAccess(tx: Transaction, target: RecordData) {
 /** Resolve stored scope before canonical staff replay, never a supplied identity. */
 export function authorizeClientAppointment(tx: Transaction, name: string, input: Record<string,unknown>) {
   if (name.endsWith('.deliver') || name.endsWith('.deposit.record')) { humanOwner(tx.who); return; }
+  if (name === 'appointment.client.slot.preview') { slotTarget(tx,input); return; }
   const row = tx.state.records.get(String(input.id ?? input.reservationId));
   insist(row && ['clientAppointmentOffer','clientAppointmentPreview','appointmentReservation'].includes(row.kind),'forbidden',403);
   insist(row.kind !== 'appointmentReservation' || row.data.clientOfferId,'forbidden',403);
@@ -36,25 +38,67 @@ function offeredOccurrence(source: RecordData) {
     'instructorId','instructorName','instructorVersion','locationId','room','equipment','bufferBeforeMinutes','bufferAfterMinutes','capacity','onlineCapacity','status','reason'].filter(k=>source[k] !== undefined).map(k=>[k,source[k]])) as RecordData;
 }
 
+function slotTarget(tx: Transaction, input: Record<string,unknown>) {
+  const offer = record(tx.state,input.id,'appointmentOffer');
+  insist(offer.publishedAt,'appointmentOffer_not_found',404);
+  const member = person(tx.state,tx.who.role === 'member' ? tx.who.personId : input.personId);
+  insist(member.role === 'member' && (input.personId === undefined || input.personId === member.id),'forbidden',403);
+  clientAppointmentAccess(tx,{id:offer.id,personId:member.id,occurrences:[offer]});
+  return {offer,member};
+}
+
+function requireMemberTime(state: State, personId: string, slot: RecordData) {
+  const overlap = list(state,'booking').some(b=>{
+    if (b.personId !== personId || b.status !== 'booked') return false;
+    const entry = state.records.get(b.classId)?.data;
+    return entry && entry.status !== 'cancelled' && entry.start < slot.end && entry.end > slot.start;
+  });
+  insist(!overlap,'appointment_member_time_unavailable',409);
+}
+
+function appointmentTerms(tx: Transaction, personId: string, entry: RecordData) {
+  insist(acknowledged(tx.state,personId,entry),'waiver_acknowledgement_required',409);
+  requireIntake(tx.state,personId,[entry.service]);
+  const pack = bookingPack(tx.state,personId,entry);
+  insist(pack,planRefused(tx.state,personId,entry)?.code ?? 'private_session_pack_required',409);
+  insistBookingOpen(tx,entry,pack.priorityBooking === true,pack);
+  const packLabel = pack.entitlement?.name ?? `${pack.credits}-session pack · expires ${pack.expiresAt.slice(0,10)}`;
+  return {pack,packLabel,cancelTerms:cancelTerms(tx.state,entry,pack)};
+}
+
+export function previewClientAppointmentSlot(tx: Transaction, input: Record<string,unknown>) {
+  const {offer,member} = slotTarget(tx,input);
+  requireOpenAppointmentSlot(tx.state,offer);
+  requireMemberTime(tx.state,member.id,offer);
+  const occurrence = {...offeredOccurrence(offer),location:locationById(tx.state,offer.locationId).name};
+  const terms = appointmentTerms(tx,member.id,occurrence);
+  const reviewed = {...occurrence,packId:terms.pack.id,packLabel:terms.packLabel,cancelTerms:terms.cancelTerms};
+  const previews = list(tx.state,'clientAppointmentOffer').filter(p=>p.status === 'preview' && p.sourceOfferId === offer.id && p.personId === member.id);
+  const prior = previews.at(-1);
+  if (prior && JSON.stringify(reviewed) === JSON.stringify(offeredSlotTerms(prior.occurrences[0]))) return prior;
+  tx.future(offer.start);
+  const preview = {id:id(),personId:member.id,sourceOfferId:offer.id,fromPublishedSlot:true,key:id(),depositCents:0,status:'preview',createdAt:now(),createdBy:tx.who.id,
+    occurrences:[{...reviewed,id:id()}]};
+  tx.put('clientAppointmentOffer',preview);
+  return preview;
+}
+
+function offeredSlotTerms({id: _id,...terms}: RecordData) { return terms; }
+
 /** Simulate only in a cloned transaction when delivering: no holds or debits. */
 function allocate(tx: Transaction, offer: RecordData, reservationId: string, channel: string, reviewing = false) {
   const live = offer.occurrences.filter((o: RecordData)=>o.status !== 'skipped');
   checkAllocations(tx,live);
   return offer.occurrences.map((occurrence: RecordData): RecordData => {
     if (occurrence.status === 'skipped') return occurrence;
-    insist(appointmentAvailability(tx,occurrence).available,'appointment_unavailable',409);
-    insist(acknowledged(tx.state,offer.personId,occurrence),'waiver_acknowledgement_required',409);
-    requireIntake(tx.state,offer.personId,[occurrence.service]);
+    insist(appointmentAvailability(tx.state,occurrence).available,'appointment_unavailable',409);
     const entry = {...occurrence,status:'published',privatePersonId:offer.personId,appointmentReservationId:reservationId};
-    const pack = bookingPack(tx.state,offer.personId,entry);
-    insist(pack,planRefused(tx.state,offer.personId,entry)?.code ?? 'private_session_pack_required',409);
-    const terms = cancelTerms(tx.state,entry,pack);
+    const {pack,packLabel,cancelTerms:terms} = appointmentTerms(tx,offer.personId,entry);
     if (!reviewing) insist(occurrence.packId === pack.id && JSON.stringify(occurrence.cancelTerms) === JSON.stringify(terms),'appointment_terms_changed',409);
-    insistBookingOpen(tx,entry,pack.priorityBooking === true,pack);
     tx.put('class',entry);
     const booking = seat(tx,{id:id(),classId:entry.id,personId:offer.personId,status:'booked',capacityPool:channel === 'online' ? 'online' : 'desk',
       bookingChannel:channel,madeBy:tx.who.id,madeByRole:tx.who.role,appointmentReservationId:reservationId,cancelTerms:terms,createdAt:now()},entry,pack);
-    return {...entry,bookingId:booking.id,packId:pack.id,packLabel:pack.entitlement?.name ?? `${pack.credits}-session pack · expires ${pack.expiresAt.slice(0,10)}`,cancelTerms:terms,status:'booked'};
+    return {...entry,bookingId:booking.id,packId:pack.id,packLabel,cancelTerms:terms,status:'booked'};
   });
 }
 
@@ -84,7 +128,11 @@ export function acceptClientAppointment(tx: Transaction, input: Record<string,un
   clientAppointmentAccess(tx,offer);
   insist(input.confirm === true && input.key === offer.key,'appointment_acceptance_required',409);
   if (offer.status === 'accepted') return record(tx.state,offer.reservationId,'appointmentReservation');
-  insist(offer.status === 'delivered','appointment_offer_closed',409);
+  insist(['delivered','preview'].includes(offer.status),'appointment_offer_closed',409);
+  const source = tx.state.records.get(offer.sourceOfferId)?.data;
+  if (offer.status === 'preview') insist(source?.publishedAt,'appointment_unavailable',409);
+  if (source?.publishedAt) requireOpenAppointmentSlot(tx.state,source);
+  if (offer.status === 'preview') requireMemberTime(tx.state,offer.personId,source!);
   const reservationId = id(), channel = tx.who.role === 'member' ? 'online' : staffChannel(input);
   const occurrences = allocate(tx,offer,reservationId,channel);
   const saved = {id:reservationId,personId:offer.personId,clientOfferId:offer.id,status:'saved',occurrences,createdAt:now(),createdBy:tx.who.id,
@@ -139,6 +187,19 @@ export function recordAppointmentDeposit(tx: Transaction, input: Record<string,u
 export function clientAppointmentSnapshot(state: State, who: Actor) {
   const visible = (row: RecordData) => !!state.people.find(p=>p.id === row.personId && p.active && !p.erasedAt) && (who.role === 'member' ? row.personId === who.personId
     : row.occurrences.every((o: RecordData)=>appointmentBookingVisible(state,who,row.personId,o.locationId ?? 'studio',o.instructorId)));
-  return {clientAppointmentOffers:list(state,'clientAppointmentOffer').filter(visible).map(({requestBasis,sourceOfferId,...o})=>o),
+  const slots = ['owner','member','front-desk','manager','instructor'].includes(who.role) ? list(state,'appointmentOffer')
+    .filter(o=>o.publishedAt && o.start > now() && !appointmentSlotTaken(state,o.id) && appointmentAvailability(state,o).available)
+    .sort((a,b)=>a.start.localeCompare(b.start) || a.id.localeCompare(b.id)) : [];
+  const publishedAppointmentSlots = slots.flatMap(o=>{
+    const location = locationById(state,o.locationId);
+    const slot = {...offeredOccurrence(o),id:o.id,location:location.name};
+    if (who.role === 'owner' || who.role === 'member') return [slot];
+    const memberIds = state.people.filter(p=>p.role === 'member' && p.active && !p.erasedAt && appointmentBookingVisible(state,who,p.id,o.locationId,o.instructorId)).map(p=>p.id);
+    return memberIds.length ? [{...slot,memberIds}] : [];
+  });
+  const offers = list(state,'clientAppointmentOffer').filter(visible);
+  return {publishedAppointmentSlots,
+    clientAppointmentSlotPreviews:offers.filter(o=>o.status === 'preview').map(({sourceOfferId,...o})=>({...o,slotId:sourceOfferId})),
+    clientAppointmentOffers:offers.filter(o=>o.status !== 'preview' && !o.fromPublishedSlot).map(({requestBasis,sourceOfferId,...o})=>o),
     clientAppointmentPreviews:list(state,'clientAppointmentPreview').filter(visible)};
 }

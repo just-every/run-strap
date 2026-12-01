@@ -1,6 +1,6 @@
 import { saveWidgetSettings, publishWidgetClass, publishWidgetInstructor, validateWidgetBooking, approveWidgetSignup } from './booking-widget';
 import { previewAutomationDelivery, confirmAutomationDelivery, prepareAutomation, enableAutomation, setAutomation, previewAutomationResume, resumeAutomation, evaluateAutomation, completeAutomationTask, sweepAutomation, suppressAutomation, automationSnapshot } from './automation';
-import { deliverClientAppointment, acceptClientAppointment, authorizeClientAppointment, recordAppointmentDeposit, clientAppointmentSnapshot } from './client-appointments';
+import { deliverClientAppointment, previewClientAppointmentSlot, acceptClientAppointment, authorizeClientAppointment, recordAppointmentDeposit, clientAppointmentSnapshot } from './client-appointments';
 import { prepareClientAppointmentChange, confirmClientAppointmentChange } from './client-appointment-changes';
 import { publishCourse, prepareEnrollment, launchCourseAcceptance, acceptCourse, confirmEnrollment, recordCoursePayment, prepareWithdrawal, confirmWithdrawal, courseAttendance, coursesSnapshot, coursePublicResult } from './courses';
 import { saveAppointmentPrice } from './appointment-funding';
@@ -16,7 +16,7 @@ import { grantAttendanceBooking, requireAttendanceBooking } from './attendance-a
 import { saveAttendanceAvailability, prepareAttendancePlan, acceptAttendancePlan, attendancePlanSnapshot, launchAttendanceAvailability, acceptAttendancePlanForMember } from './attendance-plan';
 import { grantAppointmentBooking, appointmentBookingGrant } from './appointment-access';
 import { authorizeAppointmentCommand, prepareAppointmentReservation, confirmAppointmentReservation, prepareAppointmentMove, prepareAppointmentRestore, prepareAppointmentCancellation, confirmAppointmentChange, appointmentSnapshot } from './appointments';
-import { saveAppointmentOffer, previewAppointmentOffer, saveAppointmentSeriesOffer, previewAppointmentSeriesOffer } from './appointment-offers';
+import { saveAppointmentOffer, previewAppointmentOffer, publishAppointmentOffer, saveAppointmentSeriesOffer, previewAppointmentSeriesOffer } from './appointment-offers';
 import { previewRetentionHistory, importRetentionHistory } from './retention-history';
 import { scheduleRenewalDisclosure, cancelRenewalDisclosure, launchDisclosureAcceptance, acceptDisclosurePrice, deliverRenewalDisclosures, renewalDisclosuresSnapshot } from './renewal-disclosures';
 import { grantRetailStaff, retailGrant, requireRetail, priorRetailRequest } from './retail-records';
@@ -292,6 +292,7 @@ export const handlers = {
   'classes.prepare':defineCommand(prepareClasses,['owner','agent']),
   'classes.publish':defineCommand(publishClasses,['owner']),
   'appointment.client.deliver':defineCommand(deliverClientAppointment,['owner']),
+  'appointment.client.slot.preview':defineCommand(previewClientAppointmentSlot,['owner','member','front-desk'],{member:{staff:'appointment.client.slot.preview',right:'booking'},staffRight:'booking'}),
   'appointment.client.accept':defineCommand(acceptClientAppointment,['owner','member','front-desk'],{member:{staff:'appointment.client.accept',right:'booking'},staffRight:'booking'}),
   'appointment.client.move.prepare':defineCommand((tx,input)=>prepareClientAppointmentChange(tx,input,'move'),['owner','member','front-desk'],{member:{staff:'appointment.client.move.prepare',right:'booking'},staffRight:'booking'}),
   'appointment.client.cancel.prepare':defineCommand((tx,input)=>prepareClientAppointmentChange(tx,input,'cancel'),['owner','member','front-desk'],{member:{staff:'appointment.client.cancel.prepare',right:'booking'},staffRight:'booking'}),
@@ -309,6 +310,7 @@ export const handlers = {
   'appointment.series.offer.preview':defineCommand(previewAppointmentSeriesOffer,['owner']),
   'appointment.offer.save':defineCommand(saveAppointmentOffer,['owner']),
   'appointment.offer.preview':defineCommand(previewAppointmentOffer,['owner']),
+  'appointment.offer.publish':defineCommand(publishAppointmentOffer,['owner']),
   'scheduling.unavailable.save':defineCommand(saveUnavailability,['owner']),
   'scheduling.unavailable.remove':defineCommand(removeUnavailability,['owner']),
   'catalog.publish':defineCommand(publishProduct,['owner']),

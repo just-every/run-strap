@@ -505,6 +505,84 @@ test('Client appointment invitations race one resource, reserve a package, recor
   await (await import('./client-appointment-cases.mjs')).clientCampaign(h);
 }));
 
+test('SCHED-015: members filter and book published private slots, and overlapping confirmations reserve one visit',()=>run(async h=>{
+  const {coach,ana,ben,cy}=await studio(h);
+  const west=await h.cmd('location.save',{name:'West studio',timeZone:'America/Los_Angeles'});
+  const eligible=await pack(h,ana,{eligibleServices:['Private Pilates'],eligibleLocations:'all'});
+  await pack(h,ben,{eligibleServices:['Private Pilates']});
+  await pack(h,cy,{eligibleServices:['Yoga']});
+  const submit=async(name,input,cookie,back)=>{
+    const url=h.origin+'/app/action?'+new URLSearchParams({name,returnTo:back});
+    const response=await h.mf.dispatchFetch(url,{method:'POST',headers:{origin:h.origin,cookie},
+      body:new URLSearchParams(input),redirect:'manual'});
+    assert.equal(response.status,303,(await response.text()).match(/<div class="notice error"[^>]*>(.*?)<\/div>/)?.[1] ?? name);
+    return response.headers.get('location');
+  };
+  const classesBack='/app/classes#appointment-slots', slotForm={requestId:'private-west',service:'Private Pilates',locationId:west.id,
+    instructorId:coach.id,room:'West reformer',startDate:'2090-05-10',time:'09:00',durationMinutes:'50',equipment:'Reformer 1',bufferBeforeMinutes:'10'};
+  assert.match((await h.send('/app/classes',undefined,h.owner)).text,/Prepare a private slot/);
+  await submit('appointment.offer.save',slotForm,h.owner,classesBack);
+  const first=(await h.state()).appointmentSeriesOffers.find(o=>o.requestId===slotForm.requestId);
+  assert.equal(first.start,'2090-05-10T16:00:00.000Z','the selected location sets the appointment clock');
+  assert.deepEqual((await h.state(ana.cookie)).publishedAppointmentSlots,[]);
+  await refused(h,'appointment.client.slot.preview',{id:first.id},ana.cookie,'appointmentOffer_not_found',404);
+  await refused(h,'appointment.offer.publish',{id:first.id},ana.cookie,'owner_required',403);
+  await submit('appointment.offer.publish',{id:first.id},h.owner,classesBack);
+  const makeSlot=async(start,service='Private Pilates')=>{
+    const source=await h.cmd('appointment.offer.save',{requestId:start,service,start,durationMinutes:50,instructorId:coach.id,room:'East reformer',equipment:['Reformer 2'],bufferAfterMinutes:10});
+    return h.cmd('appointment.offer.publish',{id:source.id});
+  };
+  const left=await makeSlot('2090-05-11T14:00:00Z'),right=await makeSlot('2090-05-11T14:55:00Z');
+  const yoga=await makeSlot('2090-05-12T14:00:00Z','Private Yoga');
+  const baseline=await h.state();
+  assert.deepEqual(baseline.bookings,[]);
+  let page=(await h.send('/app',undefined,ana.cookie)).text;
+  for (const slot of [first,left,right,yoga]) assert.ok(page.includes(`data-appointment-slot="${slot.id}"`));
+  const listPath='/app?'+new URLSearchParams({appointmentService:'Private Pilates',appointmentLocation:west.id});
+  page=(await h.send(listPath,undefined,ana.cookie)).text;
+  assert.ok(page.includes(`data-appointment-slot="${first.id}"`));
+  for (const slot of [left,right,yoga]) assert.ok(!page.includes(`data-appointment-slot="${slot.id}"`));
+  page=(await h.send('/app?appointmentService=Private+Yoga',undefined,ana.cookie)).text;
+  assert.ok(page.includes(`data-appointment-slot="${yoga.id}"`) && !page.includes(`data-appointment-slot="${left.id}"`));
+  await refused(h,'appointment.client.slot.preview',{id:left.id,personId:ben.id},ana.cookie,'forbidden',403);
+  await refused(h,'appointment.client.slot.preview',{id:left.id},cy.cookie,'private_session_pack_required');
+  const reviewPath=await submit('appointment.client.slot.preview',{id:first.id},ana.cookie,listPath+'#appointment-slot-'+first.id);
+  page=(await h.send(reviewPath.split('#')[0],undefined,ana.cookie)).text;
+  const card=page.match(new RegExp(`data-appointment-slot="${first.id}"[^>]*>(.*?)</article>`,'s'))?.[1] ?? '';
+  assert.match(card,/Book private appointment/);
+  assert.match(card,/10-session pack/);
+  assert.match(card,/West studio/);
+  const preview=(await h.state(ana.cookie)).clientAppointmentSlotPreviews.find(o=>o.slotId===first.id);
+  assert.equal(preview.occurrences[0].packId,eligible.id);
+  assert.deepEqual((await h.state(ben.cookie)).clientAppointmentSlotPreviews,[]);
+  assert.deepEqual((await h.state()).packCreditEvents,baseline.packCreditEvents);
+  await submit('appointment.client.accept',{id:preview.id,key:preview.key,confirm:'yes'},ana.cookie,listPath+'#client-appointments');
+  const saved=(await h.state(ana.cookie)).appointments.find(r=>r.clientOfferId===preview.id);
+  assert.equal(saved.occurrences[0].status,'booked');
+  assert.equal(saved.deposit.status,'not_required');
+  assert.equal((await h.state()).packs.find(p=>p.id===eligible.id).remaining,9);
+  assert.ok((await h.send(listPath,undefined,ana.cookie)).text.includes(`data-client-appointment="${saved.id}"`));
+
+  const contenders=[await h.cmd('appointment.client.slot.preview',{id:left.id},ana.cookie),
+    await h.cmd('appointment.client.slot.preview',{id:right.id},ben.cookie)];
+  const beforeRace=await h.state();
+  const attempts=contenders.map((o,i)=>({cookie:[ana,ben][i].cookie,input:{id:o.id,key:o.key,confirm:true}}));
+  const responses=await Promise.all(attempts.map(({cookie,input})=>h.send('/api/strap/command',{name:'appointment.client.accept',input},cookie)));
+  assert.deepEqual(responses.map(r=>r.status).sort(),[200,409]);
+  const winner=responses.findIndex(r=>r.status===200), winningAttempt=attempts[winner];
+  const replay=await h.cmd('appointment.client.accept',winningAttempt.input,winningAttempt.cookie);
+  assert.equal(replay.occurrences[0].status,'booked');
+  const afterRace=await h.state();
+  assert.equal(afterRace.bookings.length,beforeRace.bookings.length+1);
+  assert.equal(afterRace.appointments.length,beforeRace.appointments.length+1);
+  const beforeEventIds=new Set(beforeRace.packCreditEvents.map(e=>e.id));
+  const debit=afterRace.packCreditEvents.filter(e=>!beforeEventIds.has(e.id));
+  assert.deepEqual(debit.map(e=>[e.type,e.credits,e.bookingId]),[['reserve',-1,replay.occurrences[0].bookingId]]);
+  assert.deepEqual(afterRace.payments,baseline.payments);
+  assert.deepEqual(afterRace.charges,baseline.charges);
+  assert.deepEqual((await h.state(cy.cookie)).publishedAppointmentSlots.map(o=>o.id),[yoga.id]);
+}));
+
 test('Client appointment scope, member ownership, changed eligibility and revoked staff rights fence pending changes and committed replay',()=>run(async h=>{
   await (await import('./client-appointment-cases.mjs')).clientRights(h);
 }));
