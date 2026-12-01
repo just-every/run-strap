@@ -45,7 +45,8 @@ rer dev
 ```
 
 Use the same owner email the archive was made with. Use `rer setup --port 8899 --owner-email original-owner@example.com`
-if the original port is busy. Open the new private launch link and complete setup if prompted. Compare locations,
+if the original port is busy. Open the new private launch link and wait for the handoff to complete. If it opens
+**Finish setup**, confirm the restored owner before opening other app pages. Compare locations,
 booking rules, stock and a few stable record IDs from the old and new exit downloads. In **Security → Staff rights**,
 review saved scopes, then have a staff member sign in afresh, enroll a second factor and verify one permitted action and
 one expected refusal. The old sessions and factors are excluded by design. Reissue any invitation the recipient had
