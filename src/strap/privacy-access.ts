@@ -1,5 +1,5 @@
 import { list, now, person, type RecordData, type State } from './domain/types';
-import { memberMessageForMember } from './domain/member-replies';
+import { memberMessageForMember } from './domain/member-records';
 import { profileOf } from './domain/profiles';
 
 const internal=new Set('privacyRetention privacyReview privacyRequest payoutAccess staffAccess memberRecordGrant memberInvitation memberMergePreview familyBillPreview billingOperation billingSetup billingActionLaunch'.split(' '));

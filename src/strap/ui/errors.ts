@@ -16,6 +16,10 @@ const messages: Record<string,string> = {
   eligible_credit_required: 'You need an available, unexpired credit for this class. Check My packs or ask the studio for a suitable pack.',
   conflict_refresh_and_retry: 'Another booking changed your available place or credit. Refresh Classes to see the current result before trying again.',
   balances_changed: 'The balance or member details changed after this reminder was prepared. Prepare a new reminder and review it before approval.',
+  reply_review_changed: 'This draft changed. Review the current reply before sending.',
+  reply_source_changed: 'The cited records changed. Wait for a refreshed draft or reply as staff.',
+  reply_already_sent: 'Studio staff already replied. Check the conversation for the sent message.',
+  reply_class_not_found: 'That class is no longer available. Choose another class or message studio staff.',
   erased_identity: 'This person’s information was erased. Their identity cannot be added or imported again.',
 }
 export function errorText(message: string) {

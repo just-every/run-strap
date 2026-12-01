@@ -600,4 +600,91 @@ test('reply agent prepares from the requesting member’s records for native own
   assert.equal((await h.state(alex.cookie)).memberMessages.filter(m => m.inReplyTo === request.id).length, 1)
   assert.deepEqual(reply.citations, draft.value.draft.sources)
   assert.deepEqual((await h.state(sam.cookie)).memberMessages, [])
+  const followUp = await h.cmd('member.message.send', { topic: 'credits', requestId: 'credit-follow-up' }, alex.cookie)
+  assert.equal((await agent('member.reply.prepare', { id: samPack.id })).status, 404)
+  assert.equal((await agent('member.reply.handoff', { id: followUp.id })).value.status, 'staff')
+  assert.deepEqual((await context()).value.inquiries, [])
+  assert.equal((await h.state(alex.cookie)).memberMessages.find(m => m.id === followUp.id).inquiry.status, 'staff')
+  await h.cmd('agent.revoke', { id: key.id })
+  assert.equal((await context()).status, 401)
+}))
+
+test('SUCCESS-008: a changed class requires a fresh draft and a refund goes straight to staff', () => run(async h => {
+  assert.equal((await h.confirmSetup(h.owner)).status, 303)
+  const member = await h.person('ReplyMember'), other = await h.person('ReplyOther')
+  const coach = await h.person('ReplyCoach', 'instructor')
+  await h.cmd('studio.save', { location: 'Reply Studio', timeZone: 'America/New_York' })
+  const series = await h.cmd('series.prepare', {
+    startDate: week(), endDate: week(), time: '09:00', minutes: 50, intervalWeeks: 1,
+    title: 'Morning Flow', capacity: 6, instructorId: coach.id,
+  })
+  const [entry] = (await h.cmd('series.publish', { id: series.id })).classes
+  assert.ok(entry)
+  const key = await h.cmd('agent.create', { label: 'Member replies', scope: 'member-replies' })
+  const headers = { authorization: `Bearer ${key.token}` }
+  const agent = (name, input) => h.send('/api/strap/agent/command', { name, input }, '', headers)
+  const context = () => h.send('/api/strap/agent/context', undefined, '', headers)
+  const post = (name, back, fields, cookie) => h.mf.dispatchFetch(
+    h.origin + '/app/action?' + new URLSearchParams({ name, returnTo: back }), {
+      method: 'POST', headers: { origin: h.origin, cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(fields), redirect: 'manual',
+    },
+  )
+  const profile = '/app/profile#studio-conversation', people = '/app/people#member-replies'
+  const memberPage = () => h.send('/app/profile', undefined, member.cookie)
+  const reviewPage = () => h.send('/app/people', undefined, h.owner)
+  const review = id => h.state().then(s => s.memberReplyQueue.find(m => m.id === id))
+  assert.match((await memberPage()).text, /Ask about my credits/)
+  assert.match((await memberPage()).text, /Ask about class time/)
+  assert.match((await h.send('/app/agent', undefined, h.owner)).text, /<option value="member-replies">Member replies<\/option>/)
+  const ask = await post('member.message.send', profile, { topic: 'class-time', classId: entry.id, requestId: 'class-question' }, member.cookie)
+  assert.equal(ask.status, 303)
+  assert.equal(ask.headers.get('location'), profile)
+  const [inquiry] = (await context()).value.inquiries
+  const draft = await agent('member.reply.prepare', { id: inquiry.id })
+  assert.equal(draft.status, 200)
+  assert.equal(draft.value.draft.sources.id, entry.id)
+  assert.match(draft.value.draft.text, /9:00 AM/)
+  assert.match((await reviewPage()).text, /Send reviewed reply/)
+  assert.doesNotMatch((await memberPage()).text, /Draft reply|9:00 AM/)
+  const original = await review(inquiry.id)
+  const change = await h.cmd('series.change.prepare', { classId: entry.id, scope: 'this', reason: 'Instructor availability', change: { time: '10:00' } })
+  await h.cmd('series.change.approve', { id: change.id, impact: change.impact.key })
+  assert.equal((await review(inquiry.id)).stale, true)
+  assert.match((await reviewPage()).text, /The cited records changed/)
+  assert.doesNotMatch((await reviewPage()).text, /Send reviewed reply/)
+  const oldSend = { id: inquiry.id, key: original.draft.key, requestId: 'send-original' }
+  assert.deepEqual(await h.cmd('member.reply.send', oldSend, h.owner, 409), { error: 'reply_source_changed' })
+  assert.equal((await h.state(member.cookie)).memberMessages.length, 1)
+  assert.deepEqual((await context()).value.inquiries, [inquiry])
+  const revised = await agent('member.reply.prepare', { id: inquiry.id })
+  assert.equal(revised.status, 200)
+  assert.match(revised.value.draft.text, /10:00 AM/)
+  const ready = await review(inquiry.id)
+  assert.notEqual(ready.draft.key, original.draft.key)
+  const sent = await post('member.reply.send', people, { id: inquiry.id, key: ready.draft.key, requestId: 'send-revised' }, h.owner)
+  assert.equal(sent.status, 303)
+  assert.match((await memberPage()).text, /starts .*10:00 AM/)
+  assert.match((await memberPage()).text, new RegExp(entry.id))
+  assert.doesNotMatch((await h.send('/app/profile', undefined, other.cookie)).text, /starts .*10:00 AM/)
+  assert.equal(await review(inquiry.id), undefined)
+
+  const refundText = 'I would like a refund for my last purchase.'
+  assert.equal((await post('member.message.send', profile, { text: refundText, requestId: 'refund-request' }, member.cookie)).status, 303)
+  assert.match((await memberPage()).text, /With studio staff/)
+  const refund = (await h.state()).memberReplyQueue.find(m => m.text === refundText)
+  assert.equal(refund.topic, 'staff')
+  assert.deepEqual((await context()).value.inquiries, [])
+  assert.equal((await agent('member.reply.prepare', { id: refund.id })).status, 404)
+  assert.doesNotMatch((await h.send('/app/profile', undefined, other.cookie)).text, /refund for my last purchase/)
+  assert.equal((await h.send('/app/people', undefined, other.cookie)).status, 403)
+  assert.match((await reviewPage()).text, /I would like a refund for my last purchase\./)
+  const moneyBefore = (await h.state()).payments
+  const reply = await post('member.reply.send', people, {
+    id: refund.id, text: 'We will review your refund request.', requestId: 'refund-follow-up',
+  }, h.owner)
+  assert.equal(reply.status, 303)
+  assert.match((await memberPage()).text, /We will review your refund request\./)
+  assert.equal(await review(refund.id), undefined)
+  assert.deepEqual((await h.state()).payments, moneyBefore)
 }))

@@ -29,8 +29,8 @@ import { publishIntakeForm, submitIntake, grantSensitiveIntake, intakeSnapshot, 
 import { saveFamilyTuition, previewFamilyBill, launchFamilyAcceptance, acceptFamilyBill, withdrawFamilyParticipant, familyTuitionSnapshot } from './family-tuition';
 import { prepareRenewalSequence, approveRenewalSequence, setRenewalSequence, enrollRenewalSequence, reviewRenewalQueue } from './renewal-sequences';
 import { preferencesOf, preferenceExport, saveOwnPreferences, saveStaffPreferences } from './preferences';
-import { memberMessageForMember, prepareReply, replyPreparations, replyReviewQueue, sendInquiryReply, submitInquiry } from './member-replies';
-import { sendMemberMessage, addMemberNote, createDeskMember, grantMemberRecord, memberHistory, memberRecordGrant, requireMemberRecord, prepareMemberMerge, confirmMemberMerge } from './member-records';
+import { prepareReply, replyPreparations, replyReviewQueue, sendInquiryReply, submitInquiry } from './member-replies';
+import { memberMessageForMember, sendMemberMessage, addMemberNote, createDeskMember, grantMemberRecord, memberHistory, memberRecordGrant, requireMemberRecord, prepareMemberMerge, confirmMemberMerge } from './member-records';
 import { verifyIntroIdentity, saveIntroOffer, closeIntroOffer, previewIntro, purchaseIntro, introSnapshot } from './intro-offers';
 import { recordCoolingServiceValue } from './cooling-refunds';
 import { recordContractDelivery, saveContractRegion } from './contract-copies';
