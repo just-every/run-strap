@@ -18,6 +18,7 @@ const messages: Record<string,string> = {
   appointment_unavailable: 'This appointment slot is no longer available. Choose another time.',
   appointment_member_time_unavailable: 'You already have a booking during this appointment. Choose another time.',
   appointment_terms_changed: 'The pack or cancellation terms have changed. Review the appointment again before booking.',
+  local_time_does_not_exist: 'Choose a local time that exists on that date at this location.',
   conflict_refresh_and_retry: 'Another booking changed your available place or credit. Refresh Classes to see the current result before trying again.',
   balances_changed: 'The balance or member details changed after this reminder was prepared. Prepare a new reminder and review it before approval.',
   erased_identity: 'This person’s information was erased. Their identity cannot be added or imported again.',

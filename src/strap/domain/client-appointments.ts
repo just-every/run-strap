@@ -39,10 +39,13 @@ function offeredOccurrence(source: RecordData) {
 }
 
 function slotTarget(tx: Transaction, input: Record<string,unknown>) {
-  const offer = record(tx.state,input.id,'appointmentOffer');
-  insist(offer.publishedAt,'appointmentOffer_not_found',404);
-  const member = person(tx.state,tx.who.role === 'member' ? tx.who.personId : input.personId);
-  insist(member.role === 'member' && (input.personId === undefined || input.personId === member.id),'forbidden',403);
+  const self = tx.who.role === 'member';
+  if (self) insist(input.personId === undefined || input.personId === tx.who.personId,'forbidden',403);
+  const source = tx.state.records.get(String(input.id));
+  insist(source?.kind === 'appointmentOffer' && source.data.publishedAt,self ? 'appointmentOffer_not_found' : 'forbidden',self ? 404 : 403);
+  const offer = source.data;
+  const member = person(tx.state,self ? tx.who.personId : input.personId);
+  insist(member.role === 'member','forbidden',403);
   clientAppointmentAccess(tx,{id:offer.id,personId:member.id,occurrences:[offer]});
   return {offer,member};
 }
@@ -61,7 +64,6 @@ function appointmentTerms(tx: Transaction, personId: string, entry: RecordData) 
   requireIntake(tx.state,personId,[entry.service]);
   const pack = bookingPack(tx.state,personId,entry);
   insist(pack,planRefused(tx.state,personId,entry)?.code ?? 'private_session_pack_required',409);
-  insistBookingOpen(tx,entry,pack.priorityBooking === true,pack);
   const packLabel = pack.entitlement?.name ?? `${pack.credits}-session pack · expires ${pack.expiresAt.slice(0,10)}`;
   return {pack,packLabel,cancelTerms:cancelTerms(tx.state,entry,pack)};
 }
@@ -72,18 +74,20 @@ export function previewClientAppointmentSlot(tx: Transaction, input: Record<stri
   requireMemberTime(tx.state,member.id,offer);
   const occurrence = {...offeredOccurrence(offer),location:locationById(tx.state,offer.locationId).name};
   const terms = appointmentTerms(tx,member.id,occurrence);
+  insistBookingOpen(tx,occurrence,terms.pack.priorityBooking === true,terms.pack);
   const reviewed = {...occurrence,packId:terms.pack.id,packLabel:terms.packLabel,cancelTerms:terms.cancelTerms};
   const previews = list(tx.state,'clientAppointmentOffer').filter(p=>p.status === 'preview' && p.sourceOfferId === offer.id && p.personId === member.id);
   const prior = previews.at(-1);
-  if (prior && JSON.stringify(reviewed) === JSON.stringify(offeredSlotTerms(prior.occurrences[0]))) return prior;
+  if (prior) {
+    const {id: occurrenceId,...priorTerms} = prior.occurrences[0];
+    if (JSON.stringify(reviewed) === JSON.stringify(priorTerms)) return prior;
+  }
   tx.future(offer.start);
   const preview = {id:id(),personId:member.id,sourceOfferId:offer.id,fromPublishedSlot:true,key:id(),depositCents:0,status:'preview',createdAt:now(),createdBy:tx.who.id,
     occurrences:[{...reviewed,id:id()}]};
   tx.put('clientAppointmentOffer',preview);
   return preview;
 }
-
-function offeredSlotTerms({id: _id,...terms}: RecordData) { return terms; }
 
 /** Simulate only in a cloned transaction when delivering: no holds or debits. */
 function allocate(tx: Transaction, offer: RecordData, reservationId: string, channel: string, reviewing = false) {
@@ -95,6 +99,7 @@ function allocate(tx: Transaction, offer: RecordData, reservationId: string, cha
     const entry = {...occurrence,status:'published',privatePersonId:offer.personId,appointmentReservationId:reservationId};
     const {pack,packLabel,cancelTerms:terms} = appointmentTerms(tx,offer.personId,entry);
     if (!reviewing) insist(occurrence.packId === pack.id && JSON.stringify(occurrence.cancelTerms) === JSON.stringify(terms),'appointment_terms_changed',409);
+    insistBookingOpen(tx,entry,pack.priorityBooking === true,pack);
     tx.put('class',entry);
     const booking = seat(tx,{id:id(),classId:entry.id,personId:offer.personId,status:'booked',capacityPool:channel === 'online' ? 'online' : 'desk',
       bookingChannel:channel,madeBy:tx.who.id,madeByRole:tx.who.role,appointmentReservationId:reservationId,cancelTerms:terms,createdAt:now()},entry,pack);
@@ -192,7 +197,8 @@ export function clientAppointmentSnapshot(state: State, who: Actor) {
     .sort((a,b)=>a.start.localeCompare(b.start) || a.id.localeCompare(b.id)) : [];
   const publishedAppointmentSlots = slots.flatMap(o=>{
     const location = locationById(state,o.locationId);
-    const slot = {...offeredOccurrence(o),id:o.id,location:location.name};
+    const {id,service,start,end,timeZone,instructorName,room,equipment,bufferBeforeMinutes,bufferAfterMinutes,locationId} = o;
+    const slot = {id,service,start,end,timeZone,instructorName,room,equipment,bufferBeforeMinutes,bufferAfterMinutes,locationId,location:location.name};
     if (who.role === 'owner' || who.role === 'member') return [slot];
     const memberIds = state.people.filter(p=>p.role === 'member' && p.active && !p.erasedAt && appointmentBookingVisible(state,who,p.id,o.locationId,o.instructorId)).map(p=>p.id);
     return memberIds.length ? [{...slot,memberIds}] : [];

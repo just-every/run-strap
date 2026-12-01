@@ -3,6 +3,7 @@
 // posted form into the same command input the JSON API takes.
 import { fail } from './credentials'
 import { addDays, localInstant } from './zone'
+import { wallStart } from './domain/series-model'
 
 const date = /^\d{4}-\d\d-\d\d$/, clock = /^\d\d:\d\d$/
 
@@ -64,7 +65,7 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
   }
   if (name === 'appointment.offer.save') {
     const zone = locations.find(l=>l.id === input.locationId)?.timeZone ?? timeZone;
-    input.start = localInstant(String(input.startDate),String(input.time),zoneOf(zone));
+    input.start = wallStart(String(input.startDate),input.time,zoneOf(zone));
     delete input.startDate; delete input.time;
     input.durationMinutes = Number(input.durationMinutes);
     input.equipment = String(input.equipment ?? '').split(/\r?\n/).map(value=>value.trim()).filter(Boolean);

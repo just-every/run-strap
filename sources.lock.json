@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8c88735a9097486bccdd797835bb823df3d6179703a85a583f8ad0c69dcf6f2c",
+      "sha256": "63681cee4ad1312225b47d2e09a5ed7b095a3ead6f0259dc8ff0e8b0cc8c9fe7",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5bf2a98663551c36f5d40c8b5f6d9047862cd2cf172a83129e23ead54b737498",
+      "sha256": "c92fbb5cfb76c90af0ec08a4dbf6711253f7301a7c798a09df115730feecfc19",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "82905f3645b88b65916d0a8560f080680b4d0ceece40b78c11b5ef704e7b8241",
+      "sha256": "8c9501f86afac228e9643670b2f5e4dcea0634398580256f20194e079f195c97",
       "executable": false
     },
     "docs/classes.md": {
@@ -3202,7 +3202,7 @@
       "executable": false
     },
     "src/strap/domain/appointment-offers.ts": {
-      "sha256": "24b6f0447afc6f136015311b25ee58ada914977ba6e4c9b36e451e2d43a1bcca",
+      "sha256": "255b0df706a1f4f5bb83af640705c308fe9fa076de9fcaa3634224a0c27c5d62",
       "executable": false
     },
     "src/strap/domain/appointment-policy.ts": {
@@ -3210,7 +3210,7 @@
       "executable": false
     },
     "src/strap/domain/appointments.ts": {
-      "sha256": "80f2f7664cfa91b05fc6c80786758c6bc7986ba707b1fc4a43e28a300614e964",
+      "sha256": "a6e5d40ad215fed52dc1d18c43c4b3628565aa46e88c25ef81098634de7841d5",
       "executable": false
     },
     "src/strap/domain/attendance-access.ts": {
@@ -3286,7 +3286,7 @@
       "executable": false
     },
     "src/strap/domain/client-appointments.ts": {
-      "sha256": "27c99680dfff8ea143fd03104090d64208e7b0627551414a0c46d51469d1c460",
+      "sha256": "3d167a434621fbe02c0a8fb630bb29ff893fd9cd3690e3c199aabee3d788e42a",
       "executable": false
     },
     "src/strap/domain/closures.ts": {
@@ -3402,7 +3402,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "9097fc27edddec23f25dfd2d93f3ad3f594526883ee22826628536c99501d49e",
+      "sha256": "55b4329990d85045b487febce1fe803681257bf8d065c42218ef5b6303b85fa4",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3542,7 +3542,7 @@
       "executable": false
     },
     "src/strap/domain/staff-actions.ts": {
-      "sha256": "fe2a67fc34b645d49584b811f7672530de0c99563d7bb494d6b4b422429cd1f9",
+      "sha256": "dff9f91d9be6364f240381a881d1033e70c7e93b1cc36c9ccf4f0a7628f6440d",
       "executable": false
     },
     "src/strap/domain/staff-command-access.ts": {
@@ -3626,11 +3626,11 @@
       "executable": false
     },
     "src/strap/forms.ts": {
-      "sha256": "f91e35100029bb42a7e22f30241165fc531e11563fae5b8f5eeda63e496e81d1",
+      "sha256": "b35b6ca2f04ae763eb121b87cc445da34ed8584189f125c87492e3ca41b4a732",
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "0277a630ef7bce0a0e812432dd2bbcfbcdc02541870b255a1226bb32ecfaa39c",
+      "sha256": "cc42a4ad80e565b9789230565f370b3483e74c6ebadc2e040c74b4a577227901",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -3894,11 +3894,11 @@
       "executable": false
     },
     "src/strap/ui/classes.ts": {
-      "sha256": "80f91b93524c43e3dec429bbb4b40f32c84a8a58ea598de1fc625bcf2bd4be29",
+      "sha256": "b0645ca1d3fae81454dd8b45547b0c8d64ad00b1df329d995b86af116604f3b6",
       "executable": false
     },
     "src/strap/ui/client-appointments.ts": {
-      "sha256": "1f43d153781967d0fb8cfbd27687de6ee9287657a30ca327e3215702f6870880",
+      "sha256": "4efe09307b1fd12b62e27ed9cd9228eb5fce3a4f120c4a646d3f21b0bbe965de",
       "executable": false
     },
     "src/strap/ui/closures.ts": {
@@ -3934,7 +3934,7 @@
       "executable": false
     },
     "src/strap/ui/errors.ts": {
-      "sha256": "e515b06a4ef56a15f2a9e8a31179a8b67270373e2e941cac92266ef82f251d54",
+      "sha256": "4405d2f24d294e95c23873ef83f9ec3113295cecf112878a2c4b24cb5b147a6b",
       "executable": false
     },
     "src/strap/ui/facts.ts": {
@@ -3978,7 +3978,7 @@
       "executable": false
     },
     "src/strap/ui/index.ts": {
-      "sha256": "6ea74079981e9de89a709bd09e4ecc785177be0e7b577d9a827aeb6e5d399870",
+      "sha256": "72bf79be2609c0611010a0b42c5adf8a1b4cb00a7f34de0a8fb39924aa6a6c75",
       "executable": false
     },
     "src/strap/ui/intake.ts": {
@@ -4022,7 +4022,7 @@
       "executable": false
     },
     "src/strap/ui/member.ts": {
-      "sha256": "05af619fcee6c0f1470a1f6a0a8e8b8ba8fc62266125cc5f6b5cd39d21b50d3a",
+      "sha256": "3a57860a05e3b596f52a9faf104b1d9b1ce191a76665e95e785d00fe5a89c26e",
       "executable": false
     },
     "src/strap/ui/message-settings.ts": {
@@ -4142,7 +4142,7 @@
       "executable": false
     },
     "src/strap/ui/staff-actions.ts": {
-      "sha256": "13d61ace05d6a169a40f6b89f33647be5fcf9b38567fddd1e549c8a985205ae5",
+      "sha256": "3730aa1eaf2568f78b3b25f06137659c35edfbe1f1aca5dfb3ea6dda0fccabd0",
       "executable": false
     },
     "src/strap/ui/staff-desk.ts": {
@@ -4338,7 +4338,7 @@
       "executable": false
     },
     "tests/client-appointment-cases.mjs": {
-      "sha256": "bc5ce5ae4b0e1de51125e1da57e39b1fc78c67425b4b3e2a12e35a26c98c0d31",
+      "sha256": "647d911cd740131a22ed1b61c1a1c73b78a37b07898d56a116a2fd4c69be67df",
       "executable": false
     },
     "tests/client-appointment-series.mjs": {
@@ -4350,7 +4350,7 @@
       "executable": false
     },
     "tests/client-appointments-browser.mjs": {
-      "sha256": "216ef0ee9c80dce8aa1b74443ff8f6691f263ea35b7c50c7fb0dea10c9f59f3c",
+      "sha256": "012eb57021dbca16ace224fdad7177feb2c71e61205d0550c8b392674ec3ff50",
       "executable": false
     },
     "tests/closures-browser.mjs": {
@@ -4710,7 +4710,7 @@
       "executable": false
     },
     "tests/reservations.test.mjs": {
-      "sha256": "96d2b2c818edbe7a3a0b3246f08ab62e6fe6d201f193751f16b503f18b2ce8db",
+      "sha256": "94a3505081985e6c788aeba245b67d2fe6c46160f6aff7486fc9287ec54e8537",
       "executable": false
     },
     "tests/retail-archive.test.mjs": {

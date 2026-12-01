@@ -3,7 +3,7 @@ import { requireStaffRight, hasStaffRight } from './staff-rights';
 import { appointmentPolicy, authorizeAppointmentPolicy, validateAppointmentPolicy, assessAppointmentFee } from './appointment-policy';
 import { legacyStaffGrants } from './staff-rights';
 import { addDays } from '../zone';
-import { appointmentAvailability, appointmentSeriesFields } from './appointment-offers';
+import { appointmentAvailability, appointmentSeriesFields, appointmentSlotTaken } from './appointment-offers';
 import { appointmentBookingVisible, requireAppointmentBooking } from './appointment-access';
 import { appointmentSelection, applyAppointmentChanges, movedAppointments, validateAppointmentChanges } from './appointment-change';
 import { checkAllocations } from './classes';
@@ -66,7 +66,7 @@ export async function prepareAppointmentReservation(tx: Transaction,input: Recor
     const offered = tx.state.records.get(text(input.offerId,'offer_id',100));
     insist(offered && ['appointmentOffer','appointmentSeriesOffer'].includes(offered.kind),'appointment_offer_not_found',404);
     offerId = offered.data.id;
-    insist(!list(tx.state,'appointmentReservation').some(r => r.offerId === offerId),'appointment_offer_already_saved',409);
+    assertUnreservedOffer(tx,offered.data.id);
     occurrences = offered.data.occurrences ?? [offered.data];
   } else {
     requireAppointmentBooking(tx,member.id,[String(input.locationId ?? 'studio')],String(input.instructorId ?? ''));
@@ -134,13 +134,19 @@ export async function confirmAppointmentReservation(tx: Transaction,input: Recor
   insist(preview.status === 'preview' && preview.basis === await facts(tx),'appointment_facts_changed',409);
   insist(preview.available,'appointment_conflicts_unresolved',409);
   requireOccurrences(tx,preview.personId,preview.occurrences);
-  if (preview.offerId) insist(!list(tx.state,'appointmentReservation').some(r => r.offerId === preview.offerId),'appointment_offer_already_saved',409);
+  if (preview.offerId) assertUnreservedOffer(tx,preview.offerId);
   const payment=quoteAppointmentPayment(tx,{funding:preview.funding ?? undefined},preview.personId,preview.occurrences);
   const reservationId = id(), occurrences = allocate(tx,preview.occurrences,preview.personId,reservationId,preview.channel,payment);
   const saved = {id:reservationId,personId:preview.personId,offerId:preview.offerId,status:'active',occurrences,createdAt:now(),createdBy:tx.who.id,funding:payment};
   tx.put('appointmentReservation',saved);
   notify(tx,{...preview,reservationId},occurrences.filter(o=>o.bookingId).map(o=>o.bookingId),null,saved);
   tx.put('appointmentPreview',{...preview,status:'confirmed',reservationId}); return saved;
+}
+
+function assertUnreservedOffer(tx: Transaction, offerId: string) {
+  const source = tx.state.records.get(offerId)?.data;
+  const taken = source?.publishedAt ? appointmentSlotTaken(tx.state,offerId) : list(tx.state,'appointmentReservation').some(r=>r.offerId === offerId);
+  insist(!taken,'appointment_offer_already_saved',409);
 }
 function selected(tx: Transaction,input: Record<string,unknown>,restore = false) {
   const reservation = record(tx.state,input.reservationId,'appointmentReservation');

@@ -81,6 +81,49 @@ export async function clientAppointmentsBrowser(h,{coach}) {
       assert.equal((await h.state()).packs.find(p=>p.personId===member.id).remaining,3);
       await shot(mine,'member-series-saved',panel.locator(`[data-client-appointment="${seriesSaved.id}"]`));
 
+      const slotDate=width===1440?'2098-04-12':'2098-04-19';
+      await owner.goto(h.origin+'/app/classes#appointment-slots');
+      const slotPanel=owner.locator('#appointment-slots');
+      await slotPanel.getByText('Prepare a private slot',{exact:true}).click();
+      await slotPanel.getByLabel('Private service').fill('Private Pilates');
+      await slotPanel.getByLabel('Room',{exact:true}).fill('Reformer studio');
+      await slotPanel.getByLabel('Appointment date').fill(slotDate);
+      await slotPanel.getByLabel('Local start time').fill('09:00');
+      await slotPanel.getByRole('button',{name:'Prepare private slot',exact:true}).click();
+      await slotPanel.getByRole('button',{name:'Publish slot for members',exact:true}).click();
+      await slotPanel.getByText('Published for members',{exact:true}).last().waitFor();
+      await mine.goto(h.origin+'/app#client-appointments');
+      await mine.reload();
+      await panel.getByLabel('Service',{exact:true}).selectOption('Private Pilates');
+      await panel.getByLabel('Location',{exact:true}).selectOption('studio');
+      await panel.getByRole('button',{name:'Filter slots'}).click();
+      let slotCard=panel.locator('[data-appointment-slot]');
+      await slotCard.getByRole('button',{name:'Preview appointment',exact:true}).click();
+      await slotCard.getByText('Uses one visit from this pack.',{exact:true}).waitFor();
+      await shot(mine,'member-slot-preview',slotCard);
+      const slotId=await slotCard.getAttribute('data-appointment-slot');
+      const slotPreview=(await h.state(member.cookie)).clientAppointmentSlotPreviews.find(p=>p.slotId===slotId);
+      await slotCard.getByRole('button',{name:'Book private appointment',exact:true}).click();
+      const bookedSlot=(await h.state(member.cookie)).appointments.find(r=>r.clientOfferId===slotPreview.id);
+      assert.equal(bookedSlot.occurrences[0].status,'booked');
+      assert.equal((await h.state(member.cookie)).packs.find(p=>p.personId===member.id).remaining,2);
+      await shot(mine,'member-slot-booked',panel.locator(`[data-client-appointment="${bookedSlot.id}"]`));
+
+      const sourceSlot=await h.cmd('appointment.offer.save',{requestId:randomUUID(),service:'Private Pilates',instructorId:coach.id,room:'Reformer studio',start:slotDate+'T18:00:00Z',durationMinutes:50});
+      await h.cmd('appointment.offer.publish',{id:sourceSlot.id});
+      await phone.goto(h.origin+back+'#client-appointments');
+      await phone.reload();
+      slotCard=phone.locator(`[data-appointment-slot="${sourceSlot.id}"]`);
+      await slotCard.getByLabel('Request received by').selectOption('phone');
+      await slotCard.getByRole('button',{name:'Preview appointment',exact:true}).click();
+      await shot(phone,'staff-slot-preview',slotCard);
+      const book=slotCard.locator('form').filter({has:phone.getByRole('button',{name:'Book private appointment',exact:true})});
+      await book.getByLabel('Request received by').selectOption('phone');
+      await book.getByRole('button',{name:'Book private appointment',exact:true}).click();
+      await phone.locator(`[data-appointment-slot="${sourceSlot.id}"]`).waitFor({state:'detached'});
+      const audit=(await h.state()).staffActions.filter(a=>a.personId===member.id && a.after?.occurrences?.some(o=>o.start===sourceSlot.start));
+      assert.deepEqual(audit.map(a=>[a.command,a.right,a.channel]).sort(),[
+        ['appointment.client.accept','booking','phone'],['appointment.client.slot.preview','booking','phone']]);
     } finally {for(const context of contexts)await context.close();}
   }} finally {await browser.close();}
 }
