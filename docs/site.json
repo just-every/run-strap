@@ -29,6 +29,7 @@
     }
   ],
   "githubOnly": [
+    { "file": "ADAPT-STRAP.md", "reason": "Source-level business customization and the runnable example checkout" },
     { "file": "MOVE-IN-INTEGRATION.md", "reason": "Member move-in adapter, transport authority and storage contract for maintainers" },
     { "file": "CLAIMS.md", "reason": "Generated contract status and evidence for maintainers" },
     { "file": "BILLING-AGREEMENTS.md", "reason": "Personal additional membership agreements, test hosted card setup and disconnected restored payment authority" },

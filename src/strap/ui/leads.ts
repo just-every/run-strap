@@ -2,6 +2,8 @@ import { automationHistory } from './automation';
 import { body, cell, field, form, h, hidden, panel, person, select as baseSelect, table, textarea } from './shared'
 import { when } from './format'
 import { leadReportPanel } from './lead-report'
+import { customization } from '../customization'
+import { filterInquiries, inquiryCategory, inquiryCategoryLabel } from '../inquiry-queue'
 const select=(name:string,label:string,choices:[unknown,unknown][],value:unknown='',attrs='required')=>baseSelect(name,label,choices,value,attrs+' aria-label="'+h(label)+'"')
 const path='/app/leads'
 const labels: Record<string,string>={inquiry:'Inquiry','intro-booked':'Intro booked','first-visit':'First visit',offer:'Offer',membership:'Membership',lost:'Lost'}
@@ -10,38 +12,57 @@ const request=()=>hidden('requestId',crypto.randomUUID())
 const localUTC=(at: string|null)=>at?.slice(0,16) ?? ''
 function taskFields(s: any,lead?: any) {
   return select('ownerId','Assigned owner',s.leadOwners.map((o: any)=>[o.id,o.name]),lead?.ownerId ?? s.actor.id)
-    + field('nextAction','Next action',lead?.nextAction ?? 'Call about a first class','text','maxlength="300"')
+    + field('nextAction','Next action',lead?.nextAction ?? customization.inquiries.defaultNextAction ?? 'Call about a first class','text','maxlength="300"')
     + field('dueAt','Due at (UTC)',localUTC(lead?.dueAt),'datetime-local')
 }
 export function leadsPage(s: any,query: URLSearchParams) {
   if(s.actor.role === 'member')return `<div class="page single"><div class="page-main"><div class="page-title"><h1>Studio offers</h1></div>${emptyPlacesPanel(s)}${nurturePanel(s)}${winbackPanel(s)}${referralPanel(s)}</div></div>`;
   const r=s.pipeline,selected=r.leads.find((l: any)=>l.id===query.get('lead'))
   const stage=query.get('stage') ?? '',onlyOverdue=query.get('overdue')==='true'
-  const visible=r.leads.filter((l: any)=>(!stage||l.stage===stage)&&(!onlyOverdue||l.overdue))
+  const category = inquiryCategory ? query.get('category') ?? '' : ''
+  const categoryLabel = inquiryCategory?.label
+  const categoryOptions: [string, string][] = inquiryCategory?.options.map(option => [option.id, option.label]) ?? []
+  const knownCategories = new Set(categoryOptions.map(([id]) => id))
+  const retainedCategories = new Set<string>(r.leads.map((lead: any) => lead.category).filter(Boolean))
+  const searchOptions: [string, string][] = [...categoryOptions]
+  for (const id of retainedCategories) if (!knownCategories.has(id)) searchOptions.push([id, id])
+  const filters = new URLSearchParams()
+  if (stage) filters.set('stage', stage)
+  if (onlyOverdue) filters.set('overdue', 'true')
+  if (category) filters.set('category', category)
+  const visible = filterInquiries(r.leads, filters)
   const list=visible.map((l: any)=>`<tr data-lead-id="${h(l.id)}">`
     +cell('Person',`<a href="${path}?lead=${encodeURIComponent(l.id)}#lead">${h(person(s,l.personId))}</a>`)
+    +(categoryLabel ? cell(categoryLabel, h(inquiryCategoryLabel(l.category) ?? 'Unassigned')) : '')
     +cell('Stage',h(labels[l.stage]))+cell('Assigned owner',h(s.leadOwners.find((o: any)=>o.id===l.ownerId)?.name ?? 'Inactive owner'))
     +cell('Next action',`${h(l.nextAction ?? 'Closed')}${l.dueAt?`<small>${when(s,l.dueAt)}${l.overdue?' · Overdue':''}</small>`:''}`)+'</tr>').join('')
   const report=r.stages.map((row: any)=>`<tr>${cell('Stage',`<a href="${path}?stage=${h(row.stage)}">${h(labels[row.stage])}</a>`)}${cell('Leads',h(row.count))}${cell('Overdue',h(row.overdue))}</tr>`).join('')
   let detail=''
   if(selected) {
     const l=selected,back=path+'?lead='+encodeURIComponent(l.id)+'#lead'
+    const editOptions: [string, string][] = [['', 'Unassigned'], ...categoryOptions]
+    if (l.category && !knownCategories.has(l.category)) editOptions.push([l.category, l.category])
+    const categoryEdit = categoryLabel ? select('category', categoryLabel, editOptions, l.category ?? '', '') : ''
     const bookings=s.bookings.filter((b: any)=>b.personId===l.personId)
     const guestSources=(r.guestSources ?? []).filter((source: any)=>source.leadId===l.id).map((source: any)=>`<li>Guest referrer: ${h(person(s,source.referrerId))} · ${when(s,source.at)} · ${h(source.channel)} · <a href="/app?booking=${encodeURIComponent(source.bookingId)}">Guest reservation</a></li>`).join('')
     const history=r.events.filter((e: any)=>e.leadId===l.id).map((e: any)=>`<li>${when(s,e.at)} · ${h(e.command==='guest.book' && e.actorRole!=='owner' ? 'Member booking' : s.leadOwners.find((o: any)=>o.id===e.actorId)?.name ?? 'Former owner')} · ${h(e.command==='guest.book'?'Guest booking recorded':e.command==='lead.note'?'Conversation recorded':e.command==='lead.create'?'Inquiry recorded':'Follow-up updated')}${e.after?.stage?` · ${h(labels[e.after.stage])}`:''}${e.note?`<p>${h(e.note)}</p>`:''}<details><summary>Recorded change</summary><p>From ${h(labels[e.before?.stage] ?? 'New inquiry')} to ${h(labels[e.after.stage])}. Next action: ${h(e.after.nextAction ?? 'Closed')}${e.after.dueAt?` · ${when(s,e.after.dueAt)}`:''}. Assigned owner: ${h(s.leadOwners.find((o: any)=>o.id===e.after.ownerId)?.name ?? 'Inactive owner')}.</p></details></li>`).join('')
     detail=panel(person(s,l.personId),body(`<p>Inquiry source: ${h(l.source ?? 'Unknown source')}</p><p>Stage: ${h(labels[l.stage])}${l.lostReason?` · Lost reason: ${h(l.lostReason)}`:''}${l.externalMembershipReference?` · Owner-recorded external membership: ${h(l.externalMembershipReference)}`:''}</p>`
+      +(categoryLabel ? `<p>${h(categoryLabel)}: ${h(inquiryCategoryLabel(l.category) ?? 'Unassigned')}</p>` : '')
       +(guestSources ? `<p>Recorded from guest bookings; no reward or marketing permission granted.</p><ul>${guestSources}</ul>` : '')
-      +form('lead.update',back,hidden('id',l.id)+hidden('version',l.version)+request()+select('stage','Pipeline stage',stages,l.stage)+taskFields(s,l)
+      +form('lead.update',back,hidden('id',l.id)+hidden('version',l.version)+request()+select('stage','Pipeline stage',stages,l.stage)+categoryEdit+taskFields(s,l)
         +select('bookingId','Intro or attended booking',[['','No booking'],...bookings.map((b: any)=>[b.id,(s.classes.find((c: any)=>c.id===b.classId)?.title ?? b.classId)+' · '+(b.attendance ?? b.status)])],l.bookingId ?? '','')
         +field('externalMembershipReference','External membership reference',l.externalMembershipReference ?? '')+field('lostReason','Lost reason',l.lostReason ?? '')+textarea('note','Change note','','maxlength="2000"'),'Save follow-up')
       +'<p>Membership records an external outcome with your reference and note. It creates no plan, charge, payment authorization or message.</p>'
       +form('lead.note',back,hidden('id',l.id)+hidden('version',l.version)+request()+textarea('note','Conversation note','','required maxlength="2000"'),'Record conversation','quiet')
       +`<ol>${history}</ol>`),{id:'lead'})
   }
+  const columns = ['Person', ...(categoryLabel ? [categoryLabel] : []), 'Stage', 'Assigned owner', 'Next action']
+  const categorySearch = categoryLabel ? select('category', categoryLabel, [['', 'All categories'], ...searchOptions], category, '') : ''
+  const categoryField = categoryLabel ? select('category', categoryLabel, [['', 'Unassigned'], ...categoryOptions], '', '') : ''
   return `<div class="page"><div class="page-main"><div class="page-title"><h1>Lead follow-up</h1><p>Assigned next actions and a retained history from inquiry to membership.</p></div>`
-    +panel('Staff queue',body(`<form method="get" action="${path}" class="form">${select('stage','Filter stage',[['','All stages'],...stages],stage,'')}${select('overdue','Due filter',[['false','All leads'],['true','Overdue only']],String(onlyOverdue))}<button class="btn-quiet">Filter follow-up</button></form><p><a href="${path}?overdue=true">${h(r.overdue.length)} overdue follow-ups</a></p>`)+`<div class="table-wrap">${table(['Person','Stage','Assigned owner','Next action'],list||'<tr><td colspan="4">No leads in this view.</td></tr>')}</div>`)
+    +panel('Staff queue',body(`<form method="get" action="${path}" class="form">${select('stage','Filter stage',[['','All stages'],...stages],stage,'')}${categorySearch}${select('overdue','Due filter',[['false','All leads'],['true','Overdue only']],String(onlyOverdue))}<button class="btn-quiet">Filter follow-up</button></form><p><a href="${path}?overdue=true">${h(r.overdue.length)} overdue follow-ups</a></p><p><a href="/api/strap/inquiries.xlsx?${h(filters.toString())}">Export filtered inquiries (.xlsx)</a></p>`)+`<div class="table-wrap">${table(columns,list||`<tr><td colspan="${columns.length}">No leads in this view.</td></tr>`)}</div>`)
     +automationHistory(s,'intro',path)+recoveryPanel(s)+successPanel(s)+emptyPlacesPanel(s)+nurturePanel(s)+winbackPanel(s)+referralPanel(s)+detail+panel('Stage report',`<div class="table-wrap">${table(['Stage','Leads','Overdue'],report)}</div>`)+leadReportPanel(s.leadReport)
-    +'</div><aside class="rail">'+panel('Record an inquiry',body(form('lead.create',path,request()+select('personId','Person',[['','Choose a person'],...s.people.filter((p: any)=>p.role==='member').map((p: any)=>[p.id,p.name])])+taskFields(s)+field('source','Inquiry source (optional)','','text','maxlength="100"')+textarea('note','Inquiry note','','maxlength="2000"'),'Add inquiry')))
+    +'</div><aside class="rail">'+panel('Record an inquiry',body(form('lead.create',path,request()+select('personId','Person',[['','Choose a person'],...s.people.filter((p: any)=>p.role==='member').map((p: any)=>[p.id,p.name])])+categoryField+taskFields(s)+field('source','Inquiry source (optional)','','text','maxlength="100"')+textarea('note','Inquiry note','','maxlength="2000"'),'Add inquiry')))
     +panel('Recorded conversations',body('<p>Record calls, emails or conversations that actually happened. Saving a note does not send a message. The studio owner manages this queue until staff roles ship.</p>'))+'</aside></div>'
 }
 

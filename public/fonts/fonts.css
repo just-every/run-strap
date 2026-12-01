@@ -3,6 +3,8 @@
    colours, radii and shadows, sampled from the approved desk (hero and app pick F, 18 Oct 2026), then the page
    rules. Every page that links the theme links this file too (Base's font head, the edition identity's fonts, the
    run site's pages and the dev layer's own pages), and rer's hosted demo inlines it with the theme. */
+@import url('/instance/brand.css');
+
 :root {
   --rer-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --rer-code-background: #33101F;

@@ -1,3 +1,4 @@
+import { customization } from '../customization'
 // The app's frame (pick F): sidebar with the mark, location and navigation, the
 // account at its foot, and the top bar with the day, search and the desk's actions.
 import branding from '../../branding.json'
@@ -49,7 +50,7 @@ export function tabs(s: any): Tab[] {
     security,
   ]
   const member: Tab[] = [{href:'/app/offers',label:'Studio offers',glyph:'calendar'},{ href: '/app/intake', label: 'Intake forms', glyph: 'report' },
-    { href: '/app/tuition', label: 'Family tuition', glyph: 'card' }, courseTab, { href: '/app', label: 'Classes', glyph: 'calendar' }, { href: '/app/makeups', label: 'Absences and makeups', glyph: 'calendar' }, { href: '/app/packs', label: 'My packs', glyph: 'card' }, { href: '/app/profile', label: 'My profile', glyph: 'users' }, { href: '/app/recognition', label: 'Visit recognition', glyph: 'users' }, security]
+    { href: '/app/tuition', label: 'Family tuition', glyph: 'card' }, courseTab, { href: '/app', label: customization.customerHome?.title ?? 'Classes', glyph: 'calendar' }, { href: '/app/makeups', label: 'Absences and makeups', glyph: 'calendar' }, { href: '/app/packs', label: 'My packs', glyph: 'card' }, { href: '/app/profile', label: 'My profile', glyph: 'users' }, { href: '/app/recognition', label: 'Visit recognition', glyph: 'users' }, security]
   return rows(s, 'households').length ? [...member.slice(0, -1), { href: '/app/household', label: 'My household', glyph: 'users' }, member.at(-1)!] : member
 }
 

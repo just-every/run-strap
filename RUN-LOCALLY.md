@@ -59,6 +59,23 @@ The same prefix works with `rer setup`, `rer verify`, and `pnpm run typecheck`.
 Keep the launcher’s directory on PATH. An existing Node installation may be new
 enough for the launcher while still differing from the exact project runtime.
 
+### Linux containers that leave exited workers behind
+
+If setup prints `Your application is running locally` and then fails at that
+same step after about a minute, check `ps -p 1 -o comm=` and
+`ps -eo stat,comm`. In a container whose PID 1 does not reap orphaned children,
+an exited `workerd` process can remain in state `Z` and hold up RER’s setup
+cleanup. Run the same checkout under a subreaper. With `tini` installed from
+your system package manager:
+
+```sh
+tini -s -- rer dev --foreground
+```
+
+If you also need the pinned toolchain fallback above, replace its trailing
+`rer dev` with `tini -s -- rer dev --foreground`. Keep that terminal open
+while using the app. RER keeps the owner and database from the earlier attempt.
+
 ## Install for a real owner
 
 To install with a real owner mailbox, run the verbs yourself from the runnable

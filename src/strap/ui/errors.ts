@@ -17,6 +17,7 @@ const messages: Record<string,string> = {
   conflict_refresh_and_retry: 'Another booking changed your available place or credit. Refresh Classes to see the current result before trying again.',
   balances_changed: 'The balance or member details changed after this reminder was prepared. Prepare a new reminder and review it before approval.',
   erased_identity: 'This person’s information was erased. Their identity cannot be added or imported again.',
+  invalid_lead_category: 'Choose an available inquiry category and try again.',
 }
 export function errorText(message: string) {
   return messages[message] ?? message.replaceAll('_',' ')

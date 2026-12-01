@@ -35,7 +35,7 @@ import { reconcileReminderFailures } from './domain/class-reminders'
 import { teachingPay } from './domain/teaching-pay'
 import { load, loadSystem, Transaction } from './domain/store'
 import { operatorAuth, runtimeBindings, type Bindings } from '../auth.server'
-import { reportDownload, nativeReportDownload } from './report-exports'
+import { inquiryDownload, reportDownload, nativeReportDownload } from './report-exports'
 import { revenueReport, recurringRevenueSources } from './revenue-report'
 import { financeReport, financeDownload } from './finance-report'
 import { attendanceReport } from './attendance-report'
@@ -345,6 +345,11 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         if (who.role !== 'owner') fail('owner_required',403)
         const loaded = await load(env.DB,who)
         return json(leadReport(loaded.state,loaded.who,url.searchParams))
+      }
+      if (path === '/api/strap/inquiries.xlsx') {
+        if (who.role !== 'owner') fail('owner_required',403)
+        const loaded = await load(env.DB,who)
+        return inquiryDownload(loaded.state,loaded.who,url.searchParams)
       }
       if (path === '/api/strap/reports/retention') {
         if (who.role !== 'owner') fail('owner_required',403)

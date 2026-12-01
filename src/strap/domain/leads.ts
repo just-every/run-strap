@@ -15,6 +15,7 @@ import { contractNotice } from './contract-billing';
 import { requireMemberRecord, memberRecordGrant } from './member-records';
 import { staffChannel } from './staff-actions';
 import { debtorOf } from './households';
+import { customization } from '../customization';
 
 export const leadStages = ['inquiry','intro-booked','first-visit','offer','membership','lost'] as const;
 const open = (stage: string) => stage !== 'membership' && stage !== 'lost';
@@ -57,6 +58,14 @@ function nextTask(input: Record<string,unknown>, stage: string, before?: RecordD
   return {nextAction:text(input.nextAction ?? before?.nextAction,'nextAction',500),dueAt:instant(input.dueAt ?? before?.dueAt,'dueAt')};
 }
 
+function inquiryCategory(value: unknown, previous?: string): string | undefined {
+  if (value === undefined || value === previous) return previous;
+  if (value === null || value === '') return undefined;
+  const option = customization.inquiries.category?.options.find(option => option.id === value);
+  insist(option,'invalid_lead_category');
+  return option.id;
+}
+
 function linkedBooking(tx: Transaction, personId: string, bookingId: unknown, attended: boolean) {
   const booking = record(tx.state,bookingId,'booking');
   insist(booking.personId === personId,'lead_booking_member_mismatch',409);
@@ -87,9 +96,11 @@ export async function createLead(tx: Transaction, input: Record<string,unknown>)
   const personId = member(tx,input.personId), ownerId = await assignment(tx,input.ownerId);
   const at = now(), note = input.note === undefined ? null : text(input.note,'note',4000);
   const source = input.source === undefined || input.source === '' ? null : text(input.source,'source',100);
+  const category = inquiryCategory(input.category);
   const lead = {id:req.key.replace('lead-event:','lead:'),personId,ownerId,stage:'inquiry',version:1,
-    source,
-    ...nextTask(input,'inquiry'),bookingId:null,lostReason:null,externalMembershipReference:null,externalMembershipNote:null,externalOutcomeLabel:null,
+    source,...(category === undefined ? {} : {category}),
+    ...nextTask({...input,nextAction:input.nextAction ?? customization.inquiries.defaultNextAction},'inquiry'),
+    bookingId:null,lostReason:null,externalMembershipReference:null,externalMembershipNote:null,externalOutcomeLabel:null,
     createdAt:at,createdBy:tx.who.id,updatedAt:at,updatedBy:tx.who.id};
   insist(!tx.state.records.has(lead.id),'lead_exists',409);
   return save(tx,'lead.create',req,null,lead,note);
@@ -127,6 +138,7 @@ export async function updateLead(tx: Transaction, input: Record<string,unknown>)
   insist(before.version === integer(input.version,'version',1,Number.MAX_SAFE_INTEGER),'lead_changed',409);
   insist(input.personId === undefined || input.personId === before.personId,'lead_member_cannot_change');
   insist(input.source === undefined || input.source === before.source,'lead_source_cannot_change',409);
+  const category = inquiryCategory(input.category,before.category);
   member(tx,before.personId);
   const stage = text(input.stage ?? before.stage,'stage',30);
   insist((leadStages as readonly string[]).includes(stage),'invalid_lead_stage');
@@ -146,9 +158,11 @@ export async function updateLead(tx: Transaction, input: Record<string,unknown>)
   } else insist(input.externalMembershipReference === undefined,'lead_membership_reference_not_applicable');
   const changedStage = stage !== before.stage;
   if (changedStage && open(stage)) { text(input.nextAction,'nextAction',500); instant(input.dueAt,'dueAt'); }
-  const after = {...before,ownerId,stage,bookingId,lostReason,...nextTask(input,stage,before),
+  const after: RecordData = {...before,ownerId,stage,bookingId,lostReason,...nextTask(input,stage,before),
     externalMembershipReference:reference,externalMembershipNote:membershipNote,externalOutcomeLabel:stage === 'membership' ? externalOutcomeLabel : null,
     version:before.version+1,updatedAt:now(),updatedBy:tx.who.id};
+  if (category === undefined) delete after.category;
+  else after.category = category;
   // PLAN-001/BILL-014 must replace this external outcome with native conversion
   // integration. This command grants no plan, entitlement, payment or consent.
   return save(tx,'lead.update',req,before,after,note);

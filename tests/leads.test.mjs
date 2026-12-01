@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 import { leadsClock } from './leads-clock.mjs'
+import { fileURLToPath } from 'node:url'
+import { readDownload } from './report-downloads.mjs'
 
 test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, external membership outcome and retained stage history through HTTP',{timeout:process.env.STRAP_PROOF_DIR?300000:120000},()=>run(async h=>{
   await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
@@ -11,6 +13,7 @@ test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, exter
   const inquiry={requestId:'ana-inquiry',personId:ana.id,ownerId,nextAction:'Call about a two-week intro',dueAt,note:'Ana called to ask about morning mat classes.'}
   let lead=await h.cmd('lead.create',inquiry)
   assert.equal(lead.stage,'inquiry');assert.equal(lead.ownerId,ownerId)
+  assert.equal(lead.category,undefined)
   assert.deepEqual(await h.cmd('lead.create',inquiry),lead)
   const failed=async(name,input,cookie=h.owner,status=409)=>{
     const before=(await h.state()).version
@@ -76,6 +79,53 @@ test('LEAD-002: assigned inquiry, overdue callback, evidenced first visit, exter
   assert.deepEqual(exit.value.tables.st_records.filter(r=>r.kind==='leadEvent').map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id)),(await h.state()).pipeline.events.sort((a,b)=>a.id.localeCompare(b.id)))
   if(process.env.STRAP_PROOF_DIR) {const {leadsBrowser}=await import('./leads-browser.mjs');await leadsBrowser(h,{ana,ben,ownerId,lead})}
 }))
+
+test('Fernleaf inquiry form, crew route filter and native owner workbook use the same records', {timeout:120000}, () => run(async h => {
+  await h.confirmSetup(h.owner)
+  const customer = await h.person('Avery')
+  const ownerId = (await h.state()).actor.id
+  const queue = '/app/leads'
+  const page = await h.send(queue, undefined, h.owner)
+  assert.match(page.text, /Crew route/)
+  assert.match(page.text, /Call to schedule a site walk and confirm property access/)
+
+  const create = await h.mf.dispatchFetch(h.origin + '/app/action?name=lead.create&returnTo=%2Fapp%2Fleads', {
+    method: 'POST', headers: {origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({requestId:'fernleaf-east',personId:customer.id,ownerId,category:'east',dueAt:'2099-02-01T17:30'}),
+    redirect:'manual',
+  })
+  assert.equal(create.status,303)
+  assert.equal(create.headers.get('location'),queue)
+  const entry = (await h.state()).pipeline.leads[0]
+  assert.equal(entry.category,'east')
+  assert.equal(entry.nextAction,'Call to schedule a site walk and confirm property access')
+  assert.equal(entry.dueAt,'2099-02-01T17:30:00.000Z')
+  const input = {personId:customer.id,ownerId,dueAt:entry.dueAt}
+  const legacy = await h.cmd('lead.create',{...input,requestId:'uncategorized',nextAction:'Review planting plan'})
+  await h.cmd('lead.create',{...input,requestId:'bad-route',category:'unknown'},h.owner,400)
+
+  const filtered = await h.send(queue+'?category=east&stage=inquiry',undefined,h.owner)
+  assert.match(filtered.text,new RegExp('data-lead-id="'+entry.id+'"'))
+  assert.ok(!filtered.text.includes('data-lead-id="'+legacy.id+'"'))
+  assert.match(filtered.text,/data-label="Crew route">Eastside maintenance/)
+  assert.match(filtered.text,/inquiries\.xlsx\?stage=inquiry&amp;category=east/)
+  const xlsx = '/api/strap/inquiries.xlsx'
+  const [filteredSheet] = await readDownload(h,xlsx+'?stage=inquiry&category=east')
+  assert.deepEqual(filteredSheet.data,[
+    ['Inquiry ID','Person','Stage','Crew route','Category ID','Next action','Due at (UTC)'],
+    [entry.id,'Avery','inquiry','Eastside maintenance','east',entry.nextAction,entry.dueAt],
+  ])
+  const [fullSheet] = await readDownload(h,xlsx)
+  assert.deepEqual(fullSheet.data.find(row => row[0] === legacy.id).slice(3,5),[null,null])
+  assert.equal((await h.send(xlsx)).status,401)
+  assert.equal((await h.send(xlsx,undefined,customer.cookie)).status,403)
+  const reassigned = await h.cmd('lead.update',{id:entry.id,version:entry.version,requestId:'change-route',category:'west'})
+  assert.equal(reassigned.category,'west')
+  assert.equal((await readDownload(h,xlsx+'?category=east'))[0].data.length,1)
+  const home = await h.send('/app',undefined,customer.cookie)
+  assert.match(home.text,/<h1>Your service appointments<\/h1>/)
+  assert.match(home.text,/Review appointment offers from Fernleaf/)
+}, {customization:fileURLToPath(new URL('../examples/fernleaf-field-services/customization.json',import.meta.url))}))
 
 test('RPT-005: first-source inquiries reconcile to retained stages and corrected visits without invented sales',{timeout:120000},()=>run(async h=>{
   await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})

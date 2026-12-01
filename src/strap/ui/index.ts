@@ -1,3 +1,4 @@
+import { customization } from '../customization'
 import { payoutsPage } from './payout-reconciliation';
 import { coursesPage } from './courses'
 import { timeClockPage } from './time-clock'
@@ -39,7 +40,7 @@ export async function renderApp(state: any, target: string, notice: { message?: 
   if (!notice.message && state.actor.role === 'member' && rows(state,'bookings').some(b => b.id === query.get('bookingResult') && b.personId === state.actor.personId && b.status === 'waitlisted')) notice = {...notice,message:'This class is full. You are on the waitlist; no credit was used.'}
   const allowed = tabs(state).some(t => t.href === current) || (owner(state) && ['/app/studio','/app/payouts'].includes(current))
   const desk = state.actor.role !== 'member'
-  const title = current === '/app/payouts' ? 'Payment reconciliation' : current === '/app' ? (desk ? 'Today' : 'Classes') : current === '/app/studio' ? 'Studio' : tabs(state).find(t => t.href === current)?.label ?? 'Page unavailable'
+  const title = current === '/app/payouts' ? 'Payment reconciliation' : current === '/app' ? (desk ? 'Today' : (customization.customerHome?.title ?? 'Classes')) : current === '/app/studio' ? 'Studio' : tabs(state).find(t => t.href === current)?.label ?? 'Page unavailable'
   const content = !allowed
     ? `<div class="page single"><section class="panel">${emptyState('alert', 'Page unavailable', 'Your role cannot open this page.', '<a class="btn" href="/app">Back to Today</a>')}</section></div>`
     : current === '/app' ? (desk ? today(state, query, owner(state) ? successRail(state, query) : '') : memberHome(state))

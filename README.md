@@ -45,7 +45,11 @@ RER installs the pinned dependencies and Node 22.20.0, builds the app, migrates 
 
 If automatic pnpm or Node acquisition fails in a managed shell, follow the [pinned toolchain fallback](RUN-LOCALLY.md#pinned-toolchain-fallback) and retry from the same checkout.
 
-For your own owner email, run `rer install just-every/run-strap`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Local development sends no external email. The server keeps running in the background after the command returns; stop it with `rer dev --stop`. If you explicitly launch with `--foreground`, Ctrl-C stops that foreground process. If a saved port is occupied, run `rer dev --port 8899` with an available port. Never expose local development publicly.
+For your own owner email, run `rer install just-every/run-strap`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Local development sends no external email. In a non-interactive shell, the server normally stays in the background after the command returns. Use `rer dev --stop` to stop it, or Ctrl-C for a foreground launch. If a saved port is occupied, run `rer dev --port 8899` with an available port. Never expose local development publicly.
+
+## Adapt Strap
+
+Follow [Adapt Strap](docs/ADAPT-STRAP.md) to set the business name and colors, change the customer home copy, and configure inquiry routing and follow-up. The [Fernleaf Field Services example](examples/fernleaf-field-services/README.md) works through the flow in its own checkout.
 
 ## Run your first week
 
@@ -103,6 +107,8 @@ rer verify
 ```
 
 Integration tests use real workerd/D1, native invitations/sessions and public HTTP commands, plus the public archive CLI. Build/deploy never run tests. One sharded Verify workflow runs per push commit; the separate lane runs the stranger journey.
+
+For a quick source check, run `SEED_VERIFY_SHARD=source pnpm run verify:app`. The full plan writes browser evidence under the ignored `logs/proof/` directory.
 
 The mark is a sea-glass stability ball with a plum band (`public/brand/mark.svg`; `mark-dark.svg` for dark grounds; hand-tuned `favicon-16.svg` and `favicon-32.svg`). The run site's look (Playfair Display headings in plum, Figtree text, white and sea-glass grounds) has its tokens in `public/site/theme.css`. The app's tokens are in `public/rer-theme.css` (the faces and the theme tokens rer's reader takes) and `public/fonts/fonts.css` (the rest), Strap's shared app components in `public/brand/strap.css`, which also dresses Base's sign-in and setup frames, and the app layout in `src/strap/ui/style.ts`.
 
