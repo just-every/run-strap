@@ -96,7 +96,7 @@ export async function widgetBrowser(h,week,edge) {
         await page.getByRole('button',{name:'Sign this document',exact:true}).click();
         await page.getByLabel('Movement preference',{exact:true}).fill('New member mat choice');
         await page.getByRole('button',{name:'Save my intake answers',exact:true}).click();
-        await page.getByRole('status').filter({hasText:'No eligible pack currently covers this class.'}).waitFor();
+        await page.getByRole('status').filter({hasText:'Ask the studio to verify your intro eligibility'}).waitFor();
         await h.cmd('intro.preview',{offerId:introOffer.id,selection:joinToken,requestId:'unverified-widget-'+width},signedIn.cookie,409);
         await h.cmd('intro.identity.verify',{personId:newMember.id,householdChecked:true,reason:'Reviewed personal identity and household'});
         const before=await h.state();

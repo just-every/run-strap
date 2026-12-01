@@ -8,7 +8,7 @@ import { intakeMissing, requireIntake } from './intake';
 import { createDeskMember } from './member-records';
 import { classService, insistBookingOpen, windowOpen } from './booking-policy';
 import { packServiceEligible, serviceKey } from './pack-credits';
-import { introExpiresAt, introOfferEligible } from './intro-offers';
+import { introExpiresAt, introIdentityVerified, introOfferEligible } from './intro-offers';
 
 const basis = (entry: RecordData) => sha256(JSON.stringify(entry));
 const tokenHash = (token: unknown) => { insist(typeof token === 'string' && /^[0-9a-f]{64}$/.test(token),'selection_unavailable',410); return sha256(token); };
@@ -132,8 +132,9 @@ const introCoversClass = (offer: RecordData, entry: RecordData, at: string) =>
 export function widgetPrerequisites(state: State, who: Actor, entry: RecordData, previewId: string | null = null) {
   const personId=who.personId!,member=person(state,personId),service=classService(entry),at=now();
   const packs=eligiblePacks(state,personId,entry);
-  const offers=packs.length ? [] : list(state,'introOffer').filter(offer => introCoversClass(offer,entry,at)
-    && windowOpen(state,entry,introBookingTerms(offer)) && introOfferEligible(state,personId,offer,at));
+  const classOffers=packs.length ? [] : list(state,'introOffer').filter(offer => offer.active && introCoversClass(offer,entry,at)
+    && windowOpen(state,entry,introBookingTerms(offer)));
+  const offers=classOffers.filter(offer=>introOfferEligible(state,personId,offer,at));
   const preview=list(state,'introPreview').find(p => p.id===previewId && p.personId===personId && p.createdBy===who.id
     && p.status==='preview' && p.validUntil>at && offers.some(offer=>offer.id===p.offerId));
   const additionalDocuments=preview ? signingMissing(state,personId,preview.eligibleServices) : [];
@@ -143,7 +144,7 @@ export function widgetPrerequisites(state: State, who: Actor, entry: RecordData,
       .map((w): RecordData & {completed: boolean}=>({...w,completed:currentWaiverReceipt(state,personId,w)})),
     forms:intakeMissing(state,personId,preview ? preview.eligibleServices : [service]),
     hasAccess:packs.length>0,
-    offers,preview,
+    offers,preview,introVerificationNeeded:classOffers.length>0 && !introIdentityVerified(state,personId),
     invoices:list(state,'stripeInvoice').filter(i=>i.personId===personId && i.status==='open' && packs.some(p=>p.id===i.packId)).map(i=>({id:i.id,amountCents:i.amountCents})),
   };
 }

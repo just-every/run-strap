@@ -3246,7 +3246,7 @@
       "executable": false
     },
     "src/strap/domain/booking-widget.ts": {
-      "sha256": "e8f669e63abce5752fe481308b5064ced98fe888003f65320e670c5ec62d0b44",
+      "sha256": "4ac90f62f22700b1887e2cb8d99e226048d8f8c0f29a2887ccf38f5f4532da8b",
       "executable": false
     },
     "src/strap/domain/bookings.ts": {
@@ -3410,7 +3410,7 @@
       "executable": false
     },
     "src/strap/domain/intro-offers.ts": {
-      "sha256": "ae7859592ffa02d3fbd332625aaba5e1721f1a0fca7c3cf508648793b725469d",
+      "sha256": "863d80b37cc906f35a98d924ee206783a990df7f742b781c586e07445aa18e1e",
       "executable": false
     },
     "src/strap/domain/inventory.ts": {
@@ -3882,7 +3882,7 @@
       "executable": false
     },
     "src/strap/ui/booking-widget.ts": {
-      "sha256": "07f8a9dc1072c83698d2556c7d7bcdbf3ef131b460dc13255f4a9a68faf20865",
+      "sha256": "0d38b88a1bd0e17e2c6525e162103fdfc50ff0b99ad5de67013c956dfd7d52c0",
       "executable": false
     },
     "src/strap/ui/checkin.ts": {
@@ -4286,7 +4286,7 @@
       "executable": false
     },
     "tests/booking-widget-browser.mjs": {
-      "sha256": "0077882bceb4c68cc851544643920c73f7409012e9664bc474e0c3b4d275bfab",
+      "sha256": "be9e380836f0fa0fcf1de82bb4446d8f6eb9e0f8f37d63fdb70001ec5c203e73",
       "executable": false
     },
     "tests/booking-widget-journey.mjs": {
