@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8c88735a9097486bccdd797835bb823df3d6179703a85a583f8ad0c69dcf6f2c",
+      "sha256": "64816fafd108784f81a93182c600956c9a8baf626f8c14ff2866dba467fd3bb4",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5bf2a98663551c36f5d40c8b5f6d9047862cd2cf172a83129e23ead54b737498",
+      "sha256": "6a96d5115ac54bd9160aee2628c270ade4b2b35d8021475943353e1d279a1b51",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "82905f3645b88b65916d0a8560f080680b4d0ceece40b78c11b5ef704e7b8241",
+      "sha256": "82e6d566778e6e22bc0fd9ba2d49f6cd446f914bb0bd201fee1761c8ff3f524c",
       "executable": false
     },
     "docs/classes.md": {
@@ -398,11 +398,11 @@
       "executable": false
     },
     "docs/MOVE-IN-INTEGRATION.md": {
-      "sha256": "bb8596704895ff1c01f1148af5ef7f4b6fd10a7e0f72273f75fa13e710077a06",
+      "sha256": "42493f8b14ec394dcc340d6b837c80c750076881e25edc9712afd1870419cd51",
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "7dc146e73207b2e702e73455d5afb1145472886db1db10b284d3044bc4d8c673",
+      "sha256": "389800dcd1369f7a51ddbc1ecdc287f367e1264743cba3018551c5e43d8bc9bf",
       "executable": false
     },
     "docs/packs-and-payments.md": {
@@ -910,7 +910,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "d091a54bc841ed36d77771579a1fb8e655755580f388da84b09c04905b8ed6ec",
+      "sha256": "4b3ee826952c9c1993ad37b26a4d621f71f6b3a5e102a5253a468413093dbb65",
       "executable": false
     },
     "RELEASE.json": {
@@ -3678,7 +3678,7 @@
       "executable": false
     },
     "src/strap/movein/index.ts": {
-      "sha256": "592d22418598372892930dc9fa020196d230b44b382db4a03916a12f605fad40",
+      "sha256": "37e96179df53c00f1c5a6012b9b6336c1e293ef45bea055d0111710a7da0221b",
       "executable": false
     },
     "src/strap/movein/snapshots.ts": {
@@ -3690,7 +3690,7 @@
       "executable": false
     },
     "src/strap/movein/vagaro.ts": {
-      "sha256": "18ba39b4cd956bbaec3fd5e39b29e07ceda2d9d560bb019ce3ef1259d05c8f06",
+      "sha256": "1e8e37ab0a7fc706755232e4d5ad68f9db46a648b522b689c9f9e7b6ffe65f75",
       "executable": false
     },
     "src/strap/notice-mail.ts": {
@@ -3978,7 +3978,7 @@
       "executable": false
     },
     "src/strap/ui/import.ts": {
-      "sha256": "0deb39978a3b3c5ac6c1a275d616b41b05b5c12b57c2cd49f6d08631a02e3e8b",
+      "sha256": "d59b5e68673763717a39e6b5ef300c9d49f41df86d0f9cd826cd0b7a467b0a8c",
       "executable": false
     },
     "src/strap/ui/index.ts": {
@@ -4870,7 +4870,7 @@
       "executable": false
     },
     "tests/vagaro-import.mjs": {
-      "sha256": "451693c8930ae51640855808dc78c552dde1de07b1ed30148414fe2ea523dd8b",
+      "sha256": "5568799ea01ae1387a66b2a3d7347c9926c6fd256c36a004d7afe21900dc7d19",
       "executable": false
     },
     "tests/waitlist-browser.mjs": {

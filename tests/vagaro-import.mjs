@@ -25,11 +25,13 @@ export async function vagaroImport(h) {
   assert.ok(fingerprint, html.match(/role="alert"[^>]*>([^<]*)/)?.[1])
   assert.ok(html.includes('Davenport, Riley &quot;RJ&quot;'))
   assert.ok(html.includes('Row 17 skipped: duplicate email'))
+  assert.match(html, /stay in the original workbook.*<li>Amount Paid<\/li>.*<li>Birthdate<\/li>/)
   assert.equal((await h.state()).people.length, 0)
 
   const preview = await h.cmd('import.preview', input)
   assert.equal(preview.fingerprint, fingerprint)
   assert.equal(preview.members.length, 12)
+  assert.deepEqual(preview.unmappedColumns, ['Amount Paid', 'Address', 'Mobile', 'Day', 'Night', 'Birthdate', 'Gender', 'Customer Since', 'Last Visited', 'Employees Seen'])
   assert.deepEqual(preview.members.slice(0, 4).map(({ name, email }) => [name, email]), [
     ['Zoë García', 'zoe@example.test'],
     ['Davenport, Riley "RJ"', 'riley@example.test'],

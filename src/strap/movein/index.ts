@@ -10,7 +10,7 @@ import { vagaro } from './vagaro.ts'
 export { ImportError } from './errors.ts'
 export type ImportActor = { id: string; email: string; role: string }
 
-const mindbody = { namespace, mappingVersion, formatName, source: (input: Record<string, unknown>) => memberSource(input.csv) }
+const mindbody = { namespace, mappingVersion, formatName, source: (input: Record<string, unknown>) => ({ source: memberSource(input.csv) }) }
 const formats = [mindbody, vagaro]
 const jobScope = `destination=? AND principal_id=? AND (${formats.map(() => '(namespace=? AND mapping_version=?)').join(' OR ')})`
 const jobScopeValues = (principalId: string) => [destination, principalId, ...formats.flatMap(f => [f.namespace, f.mappingVersion])]
@@ -50,10 +50,11 @@ export async function importCommand(db: D1Database, actor: ImportActor, name: st
     if (name === 'import.preview' || name === 'import.apply') {
       const format = input.format === 'vagaro' ? vagaro : mindbody
       const context = d1RequestContext(importContext(db, actor, format))
-      const plan = await planD1Import(await format.source(input), { version: format.mappingVersion, map: mapMember }, context)
+      const { source, ...review } = await format.source(input)
+      const plan = await planD1Import(source, { version: format.mappingVersion, map: mapMember }, context)
       const members = memberValues(plan), conflicts = await nativeConflicts(db, members)
       if (name === 'import.preview') return { format: format.formatName, fingerprint: plan.fingerprint,
-        counts: plan.counts, diagnostics: plan.diagnostics, members, conflicts }
+        counts: plan.counts, diagnostics: plan.diagnostics, members, conflicts, ...review }
       if (!members.length) throw new ImportError('no_importable_members', 422, 'This file has no member rows to import')
       const reviewedFingerprint = requiredText(input.fingerprint, 'fingerprint')
       if (reviewedFingerprint !== plan.fingerprint) throw new ImportError('review_fingerprint_mismatch', 409, 'Preview this exact file again before applying')

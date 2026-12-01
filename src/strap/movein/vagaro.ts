@@ -14,7 +14,7 @@ export const vagaro = {
   namespace,
   mappingVersion: 'vagaro-customers-v1',
   formatName: 'Vagaro Customer List',
-  async source(input: Record<string, unknown>): Promise<SourceBundle> {
+  async source(input: Record<string, unknown>) {
     const base64 = requiredText(input.workbook, 'workbook')
     if (base64.length > Math.ceil(maxBytes / 3) * 4) throw workbookTooLarge()
     const bytes = Buffer.from(base64, 'base64')
@@ -31,11 +31,12 @@ export const vagaro = {
     if (nameColumn !== columns.lastIndexOf('name') || emailColumn !== columns.lastIndexOf('email')) {
       throw new ImportError('invalid_vagaro_headers', 422, 'The Vagaro Customer List must have one Name and one Email column')
     }
-    if (rows.length - header - 1 > maxRows) throw new ImportError('invalid_member_count', 422, 'Import up to 1,000 Vagaro customer rows at a time')
+    const customerRows = rows.slice(header + 1)
+    if (customerRows.length > maxRows) throw new ImportError('invalid_member_count', 422, 'Import up to 1,000 Vagaro customer rows at a time')
 
     const artifactHash = sha256(bytes)
     const records: SourceRecord[] = [], diagnostics: Diagnostic[] = [], seen = new Set<string>()
-    for (const [index, row] of rows.slice(header + 1).entries()) {
+    for (const [index, row] of customerRows.entries()) {
       if (row.every(cell => cell === null || cell === '')) continue
       const location = { artifact, row: header + index + 2 }
       const name = text(row[nameColumn]), email = text(row[emailColumn]).toLowerCase()
@@ -53,8 +54,16 @@ export const vagaro = {
       const payload = { id, name, email }
       records.push({ namespace, kind: 'member', sourceId: id, payload, payloadHash: sha256(canonicalJson(payload)), artifactHash, location })
     }
-    return { records, diagnostics, artifacts: [{ name: artifact, sha256: artifactHash, size: bytes.length,
+    const columnCount = Math.max(rows[header].length, ...customerRows.map(row => row.length))
+    const unmappedColumns = Array.from({ length: columnCount }, (_, index) => index).flatMap(index => {
+      if (index === nameColumn || index === emailColumn) return []
+      const label = text(rows[header][index])
+      if (label) return [label]
+      return customerRows.some(row => row[index] != null && row[index] !== '') ? [`Unlabeled column ${index + 1}`] : []
+    })
+    const source: SourceBundle = { records, diagnostics, artifacts: [{ name: artifact, sha256: artifactHash, size: bytes.length,
       original: { status: 'available', base64 } }] }
+    return { source, unmappedColumns }
   },
 }
 

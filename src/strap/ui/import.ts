@@ -17,11 +17,13 @@ function preview(notice: any) {
   }).join('')
   const members = memberRows ? `<div class="table-wrap">${table(columns, memberRows)}</div>` : ''
   const notes = (data.diagnostics ?? []).map((d: any) => `<p class="meta">${h(d.message)}</p>`).join('')
+  const unmapped = data.unmappedColumns?.length
+    ? `<p>These columns stay in the original workbook and are omitted from member records.</p><ul>${data.unmappedColumns.map((column: string) => `<li>${h(column)}</li>`).join('')}</ul>` : ''
   const source = workbook ? hidden('format', 'vagaro') + hidden('workbook', data.workbook) : hidden('csv', data.csv)
   const apply = data.conflicts.length ? '<p class="notice">Resolve the rows marked for review before importing.</p>'
     : !data.members.length ? '<p class="notice">There are no member rows to import.</p>'
     : form('import.apply', '/app/import', source + hidden('fingerprint', data.fingerprint) + `<label class="check"><input type="checkbox" required>I reviewed ${data.members.length === 1 ? 'this' : 'these'} ${quantity(data.members.length, 'member row')} and approve this import.</label>`, 'Import these members')
-  return panel('Review the import', `<div class="panel-body"><p>${quantity(data.members.length, 'member row')} from ${h(data.format)}. Imported people start inactive; activate each in People before inviting them.</p>${notes}</div>${members}${body(apply)}`, { icon: 'upload', id: 'review' })
+  return panel('Review the import', `<div class="panel-body"><p>${quantity(data.members.length, 'member row')} from ${h(data.format)}. Imported people start inactive; activate each in People before inviting them.</p>${unmapped}${notes}</div>${members}${body(apply)}`, { icon: 'upload', id: 'review' })
 }
 
 export function importPage(s: any, notice: any) {

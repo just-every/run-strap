@@ -6,7 +6,7 @@ Owner instructions and the CSV format are in [Move members into Strap](MOVE-IN.m
 
 | Command | Input | Result |
 | --- | --- | --- |
-| `import.preview` | `{ csv }` or `{ format: 'vagaro', workbook }` | `{ format, fingerprint, counts, diagnostics, members, conflicts }` |
+| `import.preview` | `{ csv }` or `{ format: 'vagaro', workbook }` | `{ format, fingerprint, counts, diagnostics, members, conflicts }`, plus `unmappedColumns` for Vagaro |
 | `import.apply` | Same source fields as preview, plus `fingerprint` | `{ job }` |
 | `import.resume` | `{ jobId }` | `{ job }` |
 | `import.undo` | `{ jobId }` | `{ job }` |
