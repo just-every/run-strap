@@ -3718,7 +3718,7 @@
       "executable": false
     },
     "src/strap/privacy-erasure.ts": {
-      "sha256": "b4d24573f9d4ec367fe0b59ea88dd168dca13d87676e13298312756c898d948a",
+      "sha256": "e056b48fe67a59d4e632c8b3096906be70f350271856133ee3149098cf6824b6",
       "executable": false
     },
     "src/strap/privacy-related.ts": {
@@ -4238,7 +4238,7 @@
       "executable": false
     },
     "tests/archive.test.mjs": {
-      "sha256": "915c59b64b9944ba181a5097b6cfc8b469fa2a1a7009beb083f23e4bb579ba0b",
+      "sha256": "57bbe6666636cb155f41b7efa3ffece9743b2b9aba2cab82999d3e4bbcbecea2",
       "executable": false
     },
     "tests/attendance-browser.mjs": {

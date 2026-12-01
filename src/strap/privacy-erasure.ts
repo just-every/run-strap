@@ -123,6 +123,9 @@ export async function eraseUsedMember(db: D1Database, tx: Transaction, request: 
   const put=(kind:string,data:RecordData)=>sql('INSERT INTO st_records(id,kind,data,version) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,version=excluded.version',data.id,kind,JSON.stringify(data),tx.state.version+1);
   sql('INSERT INTO st_assert(value) SELECT CASE WHEN version=? THEN 1 ELSE 0 END FROM st_meta WHERE id=1',tx.state.version);
   sql("INSERT INTO st_assert(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM oa_operators WHERE id=? AND email=? AND status='active' AND role='owner' AND version=?) THEN 1 ELSE 0 END",tx.who.id,tx.who.email,tx.state.operator.version);
+  const reportAbsent = "NOT EXISTS(SELECT 1 FROM ik_originals WHERE kind='artifact' AND name=?)";
+  const withoutReport = await db.prepare(`SELECT 1 WHERE ${reportAbsent}`).bind(reportArtifactName).first();
+  if(withoutReport) sql(`INSERT INTO st_assert(value) SELECT CASE WHEN ${reportAbsent} THEN 1 ELSE 0 END`,reportArtifactName);
   const receipt={id:id(),personId:member.id,requestId:request.id,erasedAt:at,actorId:tx.who.id,actorRole:tx.who.role,right:'privacy',channel:request.channel,
     obligations:review.obligations,balanceBeforeCents:review.balanceCents,balanceAfterCents:review.obligations==='cancel'?0:review.balanceCents,
     retention:review.retention,documents:review.documents,externalCopies:'Not erased: provider accounts and copies outside this installation require separate handling.'};
@@ -192,9 +195,11 @@ export async function eraseUsedMember(db: D1Database, tx: Transaction, request: 
     return row?targets.matches(row,dest,kind,key):{sql:'EXISTS(SELECT 1 FROM st_people WHERE id=? AND erased_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM st_import_people_revisions WHERE person_id=?)',params:[key,key]};
   }};
   try {
-    const emails = new Set(identities.filter(value => value.includes('@')).map(value => value.toLowerCase()));
+    const related = withoutReport ? undefined : {
+      original:(bytes: Uint8Array,artifact: {name:string})=>artifact.name===reportArtifactName && reportContainsMember(bytes,member.id,emails),
+    };
     await retireD1ImportCustody({target:{kind:'member',id:member.id},values:[...new Set(identities)],
-      related:{original:(bytes,artifact)=>artifact.name===reportArtifactName && reportContainsMember(bytes,member.id,emails)}},native,
+      related},native,
       {...context,storage:{...context.storage,targets:privacyTargets}},await checkpoint(db));
   } catch(error) {
     if(/st_assert|CHECK constraint|IMPORT_ATOMIC_GUARD|IMPORT_FINAL_GUARD/.test(String(error)))insist(false,'privacy_review_changed',409);
