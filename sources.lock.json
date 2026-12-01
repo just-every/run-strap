@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "56e9089c86efca1485abb336f8220d4cdc0a7af8867eed61193348efaab6d21e",
+      "sha256": "f673b0733fe00d953a7e6363c4918d07add5a2a4259a029db7f13f8a4940b515",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "331b03bf2d6244c54840e6ed5f2c4176b47af369acd0aa7136ee50372df7539d",
+      "sha256": "438ad0b823e4e2fc9835094d9faff0cd6270ed4f38d0a10b0e4e196c2504fe97",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "49bdf2d5061e6865884659559a3e9ae290c4de73bac4a947baf8a977d5f603ed",
+      "sha256": "5e54a13774e09ceae7e06b75cf3d07359fb17541ca4d897242983945aa3d0280",
       "executable": false
     },
     "docs/classes.md": {
@@ -770,7 +770,7 @@
       "executable": false
     },
     "public/instance/checkin-queue.js": {
-      "sha256": "f34cb3a7c29933a5124a97d1e717c75190f70bdf7232bfeba94f524cf851e69f",
+      "sha256": "3741ef7ab5d588bb6277f8158eaf585820ce0e4d197d88a6c836036f12075426",
       "executable": false
     },
     "public/instance/profile-save.js": {
@@ -3226,7 +3226,7 @@
       "executable": false
     },
     "src/strap/domain/attendance.ts": {
-      "sha256": "57ac9f4d11031e4cb77588e724e0413eb1ee7ccdde1790b41a479904744ad3ab",
+      "sha256": "c7626551857e5db6a3c5431ccf9994056d8541db18735a6b7ab3abb8b27c5038",
       "executable": false
     },
     "src/strap/domain/automation.ts": {
@@ -3406,7 +3406,7 @@
       "executable": false
     },
     "src/strap/domain/index.ts": {
-      "sha256": "0763bbf0f668ad55a5174e0c7ca77a2e7c95a3fee395a43709bd0fdfed6a77aa",
+      "sha256": "b46762005ea53aa526090efa495e7567536e8c1b415662efcbf50f3945e2a173",
       "executable": false
     },
     "src/strap/domain/intake.ts": {
@@ -3558,7 +3558,7 @@
       "executable": false
     },
     "src/strap/domain/staff-snapshot.ts": {
-      "sha256": "4c2f6483784ad8c05c821ba92a92539ed4960e130526d08815fbc25d66a6140c",
+      "sha256": "5bc5a76560f403f4a0921f7e1d572ad1462779acd73b5d18a5d7dd8aa2d85bd8",
       "executable": false
     },
     "src/strap/domain/store.ts": {
@@ -3890,7 +3890,7 @@
       "executable": false
     },
     "src/strap/ui/checkin-queue.ts": {
-      "sha256": "59325553dd661fd35e0901d8eab449707603389c7fe06685db828465fabf53fd",
+      "sha256": "0c3100be2d0b72d70e59fcce1741bfe0405c30c2548dde787c88bc8b3b48e5a4",
       "executable": false
     },
     "src/strap/ui/checkin.ts": {
@@ -4114,7 +4114,7 @@
       "executable": false
     },
     "src/strap/ui/roster.ts": {
-      "sha256": "cb0833221c3c231210b98e75124f383896c25f00782f3edbf20cfdd5bd31ec03",
+      "sha256": "b9c4b7f0062cb38e2f46635a98565d2590a3d97e54717510d18bed4cb07ce5e1",
       "executable": false
     },
     "src/strap/ui/scheduling.ts": {
@@ -4154,7 +4154,7 @@
       "executable": false
     },
     "src/strap/ui/staff-desk.ts": {
-      "sha256": "ea0588f30d189089df3988aee6b88799bc09944431b1e33a466bdf1face63039",
+      "sha256": "35d1b95212592887df06e4bd1f39f685b8ab61de07cb6d392dd468c1c0ce34a4",
       "executable": false
     },
     "src/strap/ui/staff-rights.ts": {
@@ -4574,7 +4574,7 @@
       "executable": false
     },
     "tests/offline-checkin-browser.mjs": {
-      "sha256": "c1fd026a7ab4a22878116e15b70266d432814034df7886c0eab64f21e37579a0",
+      "sha256": "698906bf8719860c8ec97b615f331ea5a3c619d22df21f9f118e6e4ad61bcadb",
       "executable": false
     },
     "tests/pack-credits.test.mjs": {
@@ -4762,7 +4762,7 @@
       "executable": false
     },
     "tests/site/browser-journey.mjs": {
-      "sha256": "1fc7f9609f3990b33c799ce8cbd0dc0736b38653210ed02a7b7a5f6ce18eaa3d",
+      "sha256": "950cef1158f9f4e69a8ae6e5ff1d1c32384dc85ef88ceab06cbc9979106b0e72",
       "executable": false
     },
     "tests/site/site.test.mjs": {
@@ -4786,7 +4786,7 @@
       "executable": false
     },
     "tests/staff-actions-archive.test.mjs": {
-      "sha256": "d958e061cc6c03ad05c84e107d337af4216ac1818e83e7dacdd63b3631de8ddb",
+      "sha256": "a94e7c9b004260e8ba62fe29a053228df7868f4438fa9af07324bd68fcb2a34d",
       "executable": false
     },
     "tests/staff-actions-browser.mjs": {

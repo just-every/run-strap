@@ -57,7 +57,10 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const originalAcknowledgements=(await h.state()).acknowledgements
     assert.equal(originalAcknowledgements[0].actorId,(await h.state(member.cookie)).actor.id,'the booked visit uses the member-owned waiver step')
     const reservation=await h.cmd('booking.book',{classId:visit.id},member.cookie)
-    await h.cmd('attendance.checkin',{id:reservation.id},coach.cookie)
+    const checkin={id:reservation.id,requestId:'archive-offline-checkin',queuedBy:(await h.state(coach.cookie)).actor.id,expectedClassId:visit.id,expectedBookingVersion:'[null,null]'}
+    const checkedIn=await h.cmd('attendance.checkin',checkin,coach.cookie)
+    const checkinAudit=(await h.state()).staffActions.find(a=>a.requestId===checkin.requestId)
+    assert.equal(checkedIn.attendance,'attended');assert.equal(checkinAudit.after.id,reservation.id)
     const originalRecognition=(await h.state()).recognition
     const inquiry={requestId:'archive-inquiry',personId:member.id,ownerId:(await h.state()).actor.id,nextAction:'Call after the first visit',dueAt:new Date(Date.now()+86400000).toISOString(),note:'Member asked about ongoing classes.'}
     const lead=await h.cmd('lead.create',inquiry)
@@ -89,10 +92,16 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const messagePreference=await h.cmd('mail.preference.save',{optedOut:true,requestId:'archive-message-optout'},member.cookie)
     const messagePortable=(await h.send('/api/strap/exit.json',undefined,h.owner)).value
     const originalMessageRecords=messagePortable.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
+    const checkinRecords=rows=>rows.filter(r=>[reservation.id,checkinAudit.id].includes(r.id) || r.kind==='packCreditEvent' && JSON.parse(r.data).bookingId===reservation.id)
+    const originalCheckinRecords=checkinRecords(messagePortable.tables.st_records)
+    assert.ok(originalCheckinRecords.some(r=>r.id===checkinAudit.id && r.kind==='staffAction'))
+    assert.ok(originalCheckinRecords.some(r=>r.id===reservation.id && r.kind==='booking'))
+    assert.ok(originalCheckinRecords.some(r=>r.kind==='packCreditEvent' && JSON.parse(r.data).type==='consume'))
     const identity={auth:h.auth,owner:h.owner};await h.close();h=null
     await archive(source,['export','--output',file]);await archive(restored,['import','--input',file,'--yes'])
     h=await harness({root:restored,...identity})
     assert.equal((await h.send('/api/strap/state',undefined,identity.owner)).status,401)
+    assert.equal((await h.send('/api/strap/command',{name:'attendance.checkin',input:checkin},coach.cookie)).status,401,'the source roster session cannot replay its receipt after restore')
     const owner=await h.signIn(h.auth.OWNER_EMAIL);await setup(h,owner);await h.enroll(owner)
     const memberCookie=await h.signIn(member.email)
     await restoredStudioAudit(h,studioAuditSeed,owner,memberCookie)
@@ -124,7 +133,9 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     assert.deepEqual(before.teachingPay.rows,originalPay.rows,'STAFF-002 pay sources, arithmetic and adjustment history survive native restore')
     assert.equal(before.teachingPay.rows[0].adjustments[0].id,payAdjustment.id)
     assert.deepEqual((await h.state(memberCookie)).messagePreference,messagePreference,'MSG-002 member opt-out and source survive native restore')
-    const restoredMessageRecords=(await h.send('/api/strap/exit.json',undefined,owner)).value.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
+    const restoredRecords=(await h.send('/api/strap/exit.json',undefined,owner)).value.tables.st_records
+    assert.deepEqual(checkinRecords(restoredRecords),originalCheckinRecords,'APP-004 booking, credit events and canonical check-in audit survive native restore')
+    const restoredMessageRecords=restoredRecords.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
     assert.deepEqual(restoredMessageRecords,originalMessageRecords,'MSG-002 templates and immutable member/owner choice provenance survive native restore')
     assert.equal(before.waiverLaunches.length,1);assert.equal(before.staffActions.filter(a=>a.command==='waiver.launch').length,1)
     assert.equal((await h.db.prepare('SELECT count(*) AS n FROM st_waiver_launch_dispatches').first()).n,0,'restore has no dispatch authority')

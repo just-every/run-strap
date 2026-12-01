@@ -38,14 +38,17 @@ function checkinTarget(tx: Transaction, input: Record<string,unknown>) {
   return {booking,entry};
 }
 
-/** Check the current roster before accepting a queued write or returning its receipt. */
-export function authorizeQueuedCheckin(tx: Transaction, input: Record<string,unknown>) {
-  if (input.queuedBy === undefined) return;
-  insist(input.queuedBy === tx.who.id,'checkin_actor_changed',403);
-  text(input.requestId,'requestId',100);
+export const checkinBookingVersion = (booking: RecordData) => JSON.stringify([booking.movedAt ?? null, booking.restoredAt ?? null]);
+
+/** Check the current roster before accepting a write or returning its receipt. */
+export function authorizeCheckin(tx: Transaction, input: Record<string,unknown>) {
+  if (input.queuedBy !== undefined) insist(input.queuedBy === tx.who.id,'checkin_actor_changed',403);
   const {booking,entry} = checkinTarget(tx,input);
+  if (input.queuedBy === undefined) return;
+  text(input.requestId,'requestId',100);
   insist(entry.id === input.expectedClassId,'checkin_booking_moved',409);
   insist(booking.status === 'booked' && entry.status === 'published','confirmed_booking_required',409);
+  insist(checkinBookingVersion(booking) === input.expectedBookingVersion,'checkin_booking_changed',409);
 }
 
 export function checkin(tx: Transaction, input: Record<string,unknown>) {
