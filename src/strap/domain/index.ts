@@ -73,7 +73,7 @@ import { deskBook } from './desk';
 import { checkin, correctAttendance, markNoShow } from './attendance';
 import { closureImpact, dismissNotice } from './closures';
 import { confirmBooking, connectMemberMail, memberMail, type NoticeContext } from './notices';
-import { acceptOffer, promoteAll, saveWaitlistPolicy, waitlistPolicy } from './waitlist';
+import { acceptOffer, offerDeadline, promoteAll, saveWaitlistPolicy, waitlistPolicy } from './waitlist';
 import { checkinAlerts, staffCode, inWindow, kioskCheckin, kioskLookup, memberCheckin, ownCode, rotateCode, scanCheckin, selfCheckin } from './checkin';
 import { adjustPack, approvePack, approveReminder, balance, discardReminder, preparePack, prepareReminder, recordPayment } from './money';
 import { erasePerson, savePerson } from './people';
@@ -520,7 +520,13 @@ async function snapshotFor(state: State, who: Actor, connection?: {connection_id
   // The cancellation effect is shown to the member and to staff, never to an instructor.
   const bookings = list(state,'booking').filter(b=>who.role !== 'agent' || !classOf.get(b.classId)?.privatePersonId).filter(b => owner || b.personId === who.personId || wards.has(b.personId) || (who.role === 'instructor' && assigned.has(b.classId)))
     .map(b => b.status !== 'cancelled' && (owner || b.personId === who.personId || wards.has(b.personId)) && classOf.get(b.classId)?.start > at ? {...b,cancelEffect:cancellationEffect(b,classOf.get(b.classId)!,at)} : b)
-    .map(b => b.moveFromBookingId && b.status === 'offered' ? {...b,moveEffect:state.records.get(b.moveFromBookingId)?.data.status === 'booked' ? cancellationEffect(state.records.get(b.moveFromBookingId)!.data,classOf.get(state.records.get(b.moveFromBookingId)!.data.classId)!,at) : null} : b)
+    .map(b => {
+      if (!b.moveFromBookingId || b.status !== 'offered') return b;
+      const original = state.records.get(b.moveFromBookingId)?.data;
+      const source = original && classOf.get(original.classId);
+      const available = original?.status === 'booked' && !original.attendance && !original.checkedInAt && source?.status === 'published' && source.start > at;
+      return {...b,offer:{...b.offer,expiresAt:offerDeadline(state,b)},moveEffect:available ? cancellationEffect(original,source,at) : null};
+    })
     .map(b => b.status !== 'booked' ? b : {...b,checkinOpen:inWindow(state,classOf.get(b.classId)!),...(who.role === 'owner' || who.role === 'instructor' ? {alerts:checkinAlerts(state,b,who)} : {})});
   const visibleIds = new Set([who.personId,...wards,...(who.role === 'instructor' ? bookings.map(b => b.personId) : [])]);
   const people = state.people.filter(p => !p.erasedAt && (owner || visibleIds.has(p.id))).map(p =>

@@ -48,3 +48,33 @@ export async function householdsBrowser(h, { priya, sam, miaId, noahId, mat, flo
     }
   } finally { await browser.close() }
 }
+
+export async function householdBookingAction(h, cookie, participantId, entry, { target, offer }) {
+  if (process.env.STRAP_PROOF_DIR) await mkdir(process.env.STRAP_PROOF_DIR, { recursive: true })
+  process.env.STRAP_PROOF_PREFIX = 'MEM-002'
+  const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] })
+  try {
+    const width = target ? 1440 : 390
+    const { page } = await session(h, cookie, width, browser)
+    const path = h.origin + '/app/household'
+    await page.goto(path)
+    const row = page.locator(`[data-participant-id="${participantId}"]`).getByRole('row').filter({ hasText: entry.title })
+    if (target) {
+      await row.getByText('Reschedule', { exact: true }).click()
+      assert.ok(await row.getByText('Current move fee: $15.00', { exact: false }).isVisible())
+      await row.getByRole('combobox', { name: 'New class' }).selectOption(target.id)
+    } else {
+      assert.ok(await row.locator(`time[datetime="${offer.offer.expiresAt}"]`).isVisible())
+      assert.ok(await row.getByText('$15.00 fee added', { exact: false }).isVisible())
+    }
+    await shot(page, width, target ? 'guardian-reschedule' : 'guardian-offer', 'Okafor family')
+    const name = target ? 'booking.move' : 'booking.offer.accept'
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes(`name=${name}`)),
+      row.getByRole('button', { name: target ? 'Confirm reschedule' : 'Claim spot', exact: true }).click(),
+    ])
+    assert.equal(response.status(), 303)
+    await page.waitForURL(path)
+    return Object.fromEntries(new URLSearchParams(response.request().postData()))
+  } finally { await browser.close() }
+}

@@ -163,9 +163,15 @@ test('MEM-002: guardians move bookings and claim timed offers from My household'
 
   const preview = await household(guardian.cookie)
   assert.match(preview, /Current move fee: \$15\.00[\s\S]*original seat stays booked/)
-  const move = { ...fieldsFor(preview, 'booking.move', original.id), classId: target.id }
+  let move = { ...fieldsFor(preview, 'booking.move', original.id), classId: target.id }
+  const staleMove = { ...fieldsFor(await household(second.cookie), 'booking.move', original.id), classId: lapses.id }
   await refused(h, 'booking.move', move, payer.cookie, 403, 'forbidden')
-  await submit('booking.move', move, guardian.cookie)
+  await refused(h, 'booking.move', { ...move, terms: 'early|1|0' }, guardian.cookie, 409, 'cancellation_terms_changed')
+  const browserAction = process.env.STRAP_PROOF_DIR || process.env.CI
+    ? (await import('./households-browser.mjs')).householdBookingAction
+    : null
+  if (browserAction) move = await browserAction(h, guardian.cookie, child, source, { target })
+  else await submit('booking.move', move, guardian.cookie)
   let s = await h.state()
   const pending = s.bookings.find(b => b.moveFromBookingId === original.id && b.classId === target.id)
   assert.equal(pending.status, 'waitlisted')
@@ -190,13 +196,15 @@ test('MEM-002: guardians move bookings and claim timed offers from My household'
   const revokedPage = await h.send(back, undefined, guardian.cookie)
   assert.equal(revokedPage.status, 403)
   assert.doesNotMatch(revokedPage.text, /Mia Okafor|booking\.offer\.accept|booking\.move/)
-  await submit('booking.offer.accept', fieldsFor(await household(second.cookie), 'booking.offer.accept', offer.id), second.cookie)
+  if (browserAction) await browserAction(h, second.cookie, child, target, { offer })
+  else await submit('booking.offer.accept', fieldsFor(await household(second.cookie), 'booking.offer.accept', offer.id), second.cookie)
   s = await h.state()
   assertOriginalSeat(s, original, target)
   assert.equal(bookingOf(s, pending.id).cancellation, 'move_completed')
   assert.deepEqual(s.charges.filter(c => c.bookingId === original.id).map(c => [c.reason, c.personId, c.forPersonId, c.amountCents]),
     [['late_move_fee', payer.id, child, 1500]])
   await refused(h, 'booking.offer.accept', claim, second.cookie, 409, 'no_open_offer')
+  await refused(h, 'booking.move', staleMove, second.cookie, 409, 'booking_source_changed')
 
   const waiter = await h.cmd('booking.book', { classId: ordinary.id, participantId: sibling }, second.cookie)
   assert.equal(waiter.status, 'waitlisted')
@@ -211,14 +219,21 @@ test('MEM-002: guardians move bookings and claim timed offers from My household'
 
   const lastMove = { ...fieldsFor(await household(second.cookie), 'booking.move', original.id), classId: lapses.id }
   await submit('booking.move', lastMove, second.cookie)
+  const clock = process.env.STRAP_RECOVERY_CLOCK
+  const advanceTo = async instant => {
+    const offset = Number(await readFile(clock, 'utf8')), elapsed = Date.parse(instant) - Date.now()
+    await writeFile(clock + '.new', String(offset + Math.ceil(elapsed / 1000)))
+    await rename(clock + '.new', clock)
+  }
+  await advanceTo(new Date(Date.parse(target.start) - 5 * minute).toISOString())
   await h.cmd('booking.cancel', { id: occupiedLapses.id }, payer.cookie)
   const expiring = (await h.state()).bookings.find(b => b.moveFromBookingId === original.id && b.classId === lapses.id)
   assert.equal(expiring.status, 'offered')
-  const expiredClaim = fieldsFor(await household(second.cookie), 'booking.offer.accept', expiring.id)
-  const clock = process.env.STRAP_RECOVERY_CLOCK
-  const offset = Number(await readFile(clock, 'utf8')), elapsed = Date.parse(expiring.offer.expiresAt) - Date.now()
-  await writeFile(clock + '.new', String(offset + Math.ceil(elapsed / 1000) + 1))
-  await rename(clock + '.new', clock)
+  assert.equal(expiring.offer.expiresAt, target.start, 'the original class start caps the advertised deadline')
+  const expiringPage = await household(second.cookie)
+  assert.ok(expiringPage.includes(`Claim by <time datetime="${target.start}"`))
+  const expiredClaim = fieldsFor(expiringPage, 'booking.offer.accept', expiring.id)
+  await advanceTo(expiring.offer.expiresAt)
   await refused(h, 'booking.offer.accept', expiredClaim, second.cookie, 409, 'no_open_offer')
   const expiredPage = await household(second.cookie)
   assert.match(expiredPage, /Offer expired/)

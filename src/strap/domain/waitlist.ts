@@ -17,7 +17,7 @@ import { putNotice, reserveMail, titleOf, whenText } from './notices';
 // MSG-004 waitlist offers and expiry. The studio policy says what a vacancy
 // does: 'auto' books the next eligible waiter at once; 'offer' holds the seat
 // for them with a claim offer that ends after claimMinutes (never later than
-// class start). Inside a waiter's late-cancel window (from the cutoff instant
+// either class start for a move). Inside a waiter's late-cancel window (from the cutoff instant
 // their own booking terms carry) lateWindow decides instead: 'promote' follows
 // the policy, 'offer' always sends a claim offer, 'none' promotes no one and
 // leaves the seat open to direct booking. Eligible means active, holding the
@@ -43,10 +43,19 @@ export function saveWaitlistPolicy(tx: Transaction, input: Record<string,unknown
 const fifo = (a: RecordData, b: RecordData) => a.sequence-b.sequence || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
 const lateCutoff = (booking: RecordData, entry: RecordData) => new Date(Date.parse(entry.start)-(booking.cancelTerms?.cutoffHours ?? 0)*3_600_000).toISOString();
 
+/** Older move offers may have a stored deadline after their original class starts. */
+export function offerDeadline(state: State, booking: RecordData): string {
+  const original = state.records.get(booking.moveFromBookingId)?.data;
+  const sourceStart = original && state.records.get(original.classId)?.data.start;
+  return sourceStart && sourceStart < booking.offer.expiresAt ? sourceStart : booking.offer.expiresAt;
+}
+
 function expire(tx: Transaction, entry: RecordData) {
   const at = now();
-  for (const booking of list(tx.state,'booking').filter(b => b.classId === entry.id && b.status === 'offered' && b.offer.expiresAt <= at)) {
-    tx.reached(booking.offer.expiresAt);
+  for (const booking of list(tx.state,'booking').filter(b => b.classId === entry.id && b.status === 'offered')) {
+    const deadline = offerDeadline(tx.state,booking);
+    if (deadline > at) continue;
+    tx.reached(deadline);
     tx.put('booking',{...booking,status:'cancelled',cancelledAt:at,cancelledBy:'system',cancelledByRole:'system',cancellation:'offer_expired',refunded:false,feeCents:0,offer:{...booking.offer,expiredAt:at}});
     putNotice(tx,{id:`notice:expired:${booking.id}`,personId:booking.personId,bookingId:booking.id,classId:entry.id,
       subject:`Offer expired: ${titleOf(entry)}, ${whenText(tx.state,entry.start,entry.timeZone)}`,body:'The spot was not claimed in time, so it went to the next person waiting. You are off the waitlist; no credit was used.'});
@@ -77,7 +86,7 @@ export function promote(tx: Transaction, entry: RecordData) {
     if (late && policy.lateWindow === 'none') continue;
     const title = titleOf(entry), when = whenText(tx.state,entry.start,entry.timeZone);
     if (candidate.moveFromBookingId || (late && policy.lateWindow === 'offer') || policy.mode === 'offer') {
-      const expiresAt = new Date(Math.min(Date.parse(now())+policy.claimMinutes*60_000,Date.parse(entry.start))).toISOString();
+      const expiresAt = new Date(Math.min(Date.parse(now())+policy.claimMinutes*60_000,Date.parse(entry.start),sourceEntry ? Date.parse(sourceEntry.start) : Infinity)).toISOString();
       const offer = {id:id(),sentAt:now(),expiresAt,claimMinutes:policy.claimMinutes,...(source ? {sourceTerms:cancellationEffect(source,sourceEntry!).key} : {}),reason:late && policy.lateWindow === 'offer' ? 'late_window' : 'policy',policyRevision:policy.revision};
       tx.put('booking',{...candidate,status:'offered',offer});
       const body = `A spot opened in ${title} on ${when}. Claim it in Strap by ${whenText(tx.state,expiresAt,entry.timeZone)}; after that it goes to the next person waiting. ${candidate.moveFromBookingId ? source?.packId ? 'Your original seat and credit stay reserved until you confirm the move. Claiming carries that credit; it does not use another.' : 'Your original unpaid visit stays booked until you confirm the move; no credit is used.' : 'A credit is used only when you claim it.'}`;
@@ -114,7 +123,7 @@ export function acceptOffer(tx: Transaction, input: Record<string,unknown>) {
   const current = record(tx.state,booking.id,'booking');
   insist(current.status === 'offered','no_open_offer',409);
   insist(entry.status === 'published' && entry.start > now(),'class_already_started',409);
-  tx.future(current.offer.expiresAt); tx.future(entry.start);
+  tx.future(offerDeadline(tx.state,current)); tx.future(entry.start);
   insist(acknowledged(tx.state,current.personId,entry),'waiver_acknowledgement_required',409);
   if (current.moveFromBookingId) return acceptPendingMove(tx,current,input);
   const pack = eligiblePack(tx.state,current.personId,entry);

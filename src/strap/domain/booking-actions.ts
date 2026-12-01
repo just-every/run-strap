@@ -50,7 +50,7 @@ function target(tx: Transaction, booking: RecordData, entry: RecordData, input: 
  * carries the reserved credit; an assessed monetary penalty is separate. */
 function movePenalty(tx: Transaction, booking: RecordData, entry: RecordData, input: Record<string,unknown>) {
   const effect = cancellationEffect(booking,entry);
-  if (input.terms !== undefined || canManageHouseholdBooking(tx.state,tx.who,booking)) insist(input.terms === effect.key,'cancellation_terms_changed',409);
+  if (input.terms !== undefined) insist(input.terms === effect.key,'cancellation_terms_changed',409);
   if (effect.timing === 'early') tx.future(effect.cutoffAt); else tx.reached(effect.cutoffAt);
   const staff = staffIdentity(tx.state,tx.who) && tx.who.role !== 'instructor';
   if (!staff) insist(input.mode === undefined || input.mode === 'late','fee_waiver_right_required',403);
@@ -79,9 +79,10 @@ export function moveBooking(tx: Transaction, input: Record<string,unknown>) {
 function performMove(tx: Transaction, input: Record<string,unknown>, heldOffer = false) {
   const staff = staffIdentity(tx.state,tx.who) && tx.who.role !== 'instructor';
   const booking = record(tx.state,input.id,'booking');
+  const guardian = canManageHouseholdBooking(tx.state,tx.who,booking);
   if (booking.makeupCreditId) authorizeMakeup(tx,booking.personId);
   if (!staff) insist(['member','instructor'].includes(tx.who.role) && (
-    tx.who.personId === booking.personId || canManageHouseholdBooking(tx.state,tx.who,booking)
+    tx.who.personId === booking.personId || guardian
     || (booking.guestPackId && canManageGuest(tx.state,tx.who,booking))
     || (booking.makeupCreditId && canManageMakeup(tx.state,tx.who,booking.personId))
   ),'forbidden',403);
@@ -89,6 +90,8 @@ function performMove(tx: Transaction, input: Record<string,unknown>, heldOffer =
   insist(booking.status === 'booked' && !booking.attendance && !booking.checkedInAt,'unstarted_confirmed_booking_required',409);
   insist(source.id !== entry.id,'different_class_required');
   if (staff) { requireClassRight(tx,'booking',booking.personId,source); requireClassRight(tx,'booking',booking.personId,entry); staffReason(tx,input); actionChannel(input); }
+  if (guardian && !heldOffer) insist(input.terms === cancellationEffect(booking,source).key,'cancellation_terms_changed',409);
+  if ((guardian && !heldOffer) || input.sourceClassId !== undefined) insist(input.sourceClassId === source.id,'booking_source_changed',409);
   const to = target(tx,booking,entry,input,false,heldOffer);
   if (to.full && !to.override) {
     insist(!list(tx.state,'booking').some(b => b.moveFromBookingId === booking.id && b.classId === entry.id && b.status !== 'cancelled'),'already_waitlisted',409);

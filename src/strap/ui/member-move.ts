@@ -10,6 +10,6 @@ export function memberMove(s: any, current: any, booking: any, back = '/app') {
   if (!targets.length) return ''
   const effect = booking.cancelEffect
   return `<details class="more"><summary>Reschedule</summary><p class="meta">${effect.unpaid ? 'The unpaid visit moves.' : 'The original credit moves with the booking.'} Current move fee: ${money(effect.feeCents)}. For a full class, the original seat stays booked until you claim a vacancy.</p>`
-    + form('booking.move', back, hidden('requestId', crypto.randomUUID()) + hidden('id', booking.id) + hidden('terms', effect.key)
+    + form('booking.move', back, hidden('requestId', crypto.randomUUID()) + hidden('id', booking.id) + hidden('sourceClassId', current.id) + hidden('terms', effect.key)
       + select('classId', 'New class', targets.map((c: any) => [c.id, `${classTitle(c)} · ${dayShort(s, dayOf(s, c.start, c.timeZone))} · ${clock(s, c.start, c.timeZone)}`])), 'Confirm reschedule', 'quiet', 'small') + '</details>'
 }
