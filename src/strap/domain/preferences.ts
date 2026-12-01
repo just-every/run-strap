@@ -62,6 +62,8 @@ function save(tx: Transaction,input: Record<string,unknown>,staff: boolean) {
   if(input.attendanceSharing === true && before.attendanceSharing === false){text(input.consentStatement,'consentStatement',500);if(staff)text(input.sourceReference,'sourceReference',200);}
   if(input.bookingEmail !== undefined){insist(typeof input.bookingEmail === 'boolean','invalid_bookingEmail');saveMessagePreference(tx,{requestId:requestId+':booking',optedOut:!input.bookingEmail});}
   tx.put('memberPreference',after);
+  if (!after.attendanceSharing && before.attendanceSharing) tx.sql.push(tx.statement(
+    "UPDATE st_integration_deliveries SET status='cancelled',payload='{}' WHERE person_id=? AND status IN ('queued','sending','failed')",member.id));
   const event={id:`${after.id}:event:${after.revision}`,personId:member.id,actorId:tx.who.id,actorRole:tx.who.role,staffMade:staff,channel:staff?staffChannel(input):'member-account',source:after.source,
     sourceReference:staff?input.sourceReference ?? null:null,consentStatement:input.consentStatement ?? null,at:after.updatedAt,requestId,requestBasis,before,after:structuredClone(after)};
   tx.put('memberPreferenceEvent',event);

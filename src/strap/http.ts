@@ -44,7 +44,8 @@ import { sendWaiverLaunch, waiverLaunchStatuses } from './waiver-launch'
 import { deskRetailSnapshot, commandCatalogue, command, financeSnapshot, managerSnapshot, snapshot, sweep, type Actor } from './domain'
 import { importCommand } from './movein'
 import { agentKeys, credentialCommand, fail, principal } from './credentials'
-import { inAppOnly, integrationCommand, integrationKeys } from './integrations'
+import { inAppOnly, integrationCommand, integrationKeys, integrationWebhookHistory } from './integrations'
+import { drainWebhooks } from './integration-webhooks'
 import { integrationResponse } from './integration-api'
 import { renderApp } from './ui'
 import { unavailablePage } from './ui/unavailable'
@@ -104,6 +105,9 @@ async function revenueState(env: Bindings, who: Actor) {
 
 async function appState(env: Bindings, who: Actor, target: string) {
   const url = new URL(target,env.AUTH_ORIGIN)
+  if (url.pathname === '/app/integrations' && who.role === 'owner') return {
+    ...await state(env, who), webhookHistory: await integrationWebhookHistory(env, who), localWebhooks: env.AUTH_LOCAL === 'true', demo: env.RER_DEMO === '1',
+  }
   if(url.pathname==='/app/payouts')return {...await state(env,who),payoutReconciliation:await payoutReport(env,who)}
   if (url.pathname === '/app/revenue') {
     const current = await revenueState(env,who)
@@ -189,12 +193,26 @@ async function inputBody(request: Request): Promise<Record<string, unknown>> {
 /** The Cron Trigger: expire unclaimed waitlist offers and move each seat on. */
 export async function strapScheduled(original: Bindings) {
   const env = runtimeBindings(original), context = { mailConfigured: memberMailConfigured(env), origin: env.AUTH_ORIGIN, queued: [] as string[] }
-  await sweep(env.DB, context)
-  await sendNotices(env, context.queued)
-  await reconcileReminderFailures(env.DB)
+  try {
+    await sweep(env.DB, context)
+    await sendNotices(env, context.queued)
+    await reconcileReminderFailures(env.DB)
+  } finally {
+    await drainWebhooks(env)
+  }
 }
 
-export async function strapResponse(request: Request, original: Bindings): Promise<Response | null> {
+export async function strapResponse(request: Request, original: Bindings, execution: ExecutionContext): Promise<Response | null> {
+  const response = await routeStrap(request, original)
+  const path = new URL(request.url).pathname
+  if (response && response.status < 400 && request.method === 'POST'
+    && ['/app/action','/api/strap/command','/kiosk/checkin','/kiosk/scan'].includes(path)) {
+    execution.waitUntil(drainWebhooks(runtimeBindings(original)).catch(() => console.error('Strap webhook queue could not be processed')))
+  }
+  return response
+}
+
+async function routeStrap(request: Request, original: Bindings): Promise<Response | null> {
   const url = new URL(request.url), path = url.pathname
   if(path==='/booking/join') {
     const env=runtimeBindings(original);
@@ -429,7 +447,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
           const target = back.split(/[?#]/)[0] === '/app/security' ? back : `/app/security?returnTo=${encodeURIComponent(back)}`
           return actionResultRedirect(env, who, target, { result })
         }
-        if (['agent.create','integration.create','integration.rotate','kiosk.pair'].includes(name)) return actionResultRedirect(env, who, back, { result })
+        if (['agent.create',...inAppOnly,'kiosk.pair'].includes(name)) return actionResultRedirect(env, who, back, { result })
         if (name === 'person.invite') return actionResultRedirect(env, who, back, { message: (result as { message: string }).message })
         if (name === 'payment.record') return actionResultRedirect(env, who, back, { message: `Payment ${(result as { reference: string }).reference} recorded.` })
         if (name === 'person.erase') return actionResultRedirect(env, who, back, { message: 'Personal data erased.' })

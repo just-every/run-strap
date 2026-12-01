@@ -1,6 +1,9 @@
 import { formResult } from './form-result.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { createHmac } from 'node:crypto'
+import { createServer } from 'node:http'
+import { setTimeout as delay } from 'node:timers/promises'
 import { run } from './harness.mjs'
 
 const minute = 60_000, hour = 60 * minute
@@ -17,7 +20,8 @@ async function inApp(h, name, fields, cookie = h.owner) {
   const response = await h.mf.dispatchFetch(h.origin + `/app/action?name=${name}&returnTo=%2Fapp%2Fintegrations`, { method: 'POST', redirect: 'manual', headers: { origin: h.origin, cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields).toString() })
   const page = await formResult(h, response, cookie)
   const text = await page.text()
-  return { status: page.status, text, token: text.match(/<p class="token">(strap_int_[0-9a-f]{64})<\/p>/)?.[1] ?? null }
+  return { status: page.status, text, token: text.match(/<p class="token">(strap_int_[0-9a-f]{64})<\/p>/)?.[1] ?? null,
+    signingSecret: text.match(/<p class="token" data-webhook-secret>([\w-]{43})<\/p>/)?.[1] ?? null }
 }
 async function createKey(h, fields) {
   const page = await inApp(h, 'integration.create', fields)
@@ -379,3 +383,139 @@ test('Browser credential creation redirects to a private result; refresh neither
     assert.ok(!differentSession.text.includes(value), 'a different session cannot read this result')
   }
 }))
+
+test('INT-008: signed booking and attendance webhooks show real attempts, retain event IDs across retry and honor subscription fences', async () => {
+  const received = []
+  let bookingResponse = 503
+  const receiver = createServer(async (request, response) => {
+    request.setEncoding('utf8')
+    let body = ''
+    for await (const chunk of request) body += chunk
+    received.push({ path: request.url, method: request.method, headers: request.headers, raw: body, event: JSON.parse(body) })
+    response.writeHead(request.url === '/bookings' ? bookingResponse : 204)
+    response.end()
+  })
+  await new Promise(resolve => receiver.listen(0, '127.0.0.1', resolve))
+  const url = 'http://127.0.0.1:' + receiver.address().port
+  try {
+    await run(async h => {
+      await h.confirmSetup(h.owner)
+      await h.cmd('studio.save', { location: 'Main studio', timeZone: 'America/New_York' })
+      const away = await h.cmd('location.save', { name: 'Second studio', timeZone: 'America/New_York' })
+      const coach = await h.person('Training', 'instructor'), member = await h.person('Avery')
+      await h.cmd('person.save', { id: member.id, name: 'Avery Example', email: member.email, role: 'member', active: true })
+      const pack = await h.cmd('pack.prepare', { personId: member.id, credits: 7, amountCents: 8000, eligibleLocations: 'all', expiresAt: '2099-12-31T00:00:00Z' })
+      await h.cmd('pack.approve', { id: pack.id })
+      const publish = async (title, hours, locationId = 'studio') => {
+        const start = new Date(Math.ceil((Date.now() + hours * hour) / (24 * hour)) * 24 * hour + 15 * hour).toISOString()
+        const draft = await h.cmd('classes.prepare', { week: monday(start), locationId,
+          classes: [{ title, start, end: new Date(Date.parse(start) + 45 * minute).toISOString(), capacity: 4, locationId, instructorId: coach.id }] })
+        return (await h.cmd('classes.publish', { id: draft.id })).classes[0]
+      }
+      const first = await publish('Studio class', 30), second = await publish('Second studio class', 54, away.id)
+      const third = await publish('Later studio class', 78), fourth = await publish('Another studio class', 102)
+
+      const booking = await createKey(h, { label: 'Booking receiver', 'sc_roster:read': 'true', location: 'studio', 'ev_booking.changed': 'true' })
+      const attendance = await createKey(h, { label: 'Attendance receiver', 'sc_attendance:read': 'true', location: 'studio', 'ev_attendance.changed': 'true' })
+      assert.equal((await h.send('/api/strap/command', { name: 'integration.webhook.configure', input: { id: booking.id, url } }, h.owner)).value.error, 'integration_secret_in_app_only')
+      assert.equal((await inApp(h, 'integration.webhook.configure', { id: booking.id, url: url + '/bookings' }, member.cookie)).signingSecret, null)
+      assert.equal((await inApp(h, 'integration.webhook.configure', { id: booking.id, url: 'http://192.0.2.1/hooks' })).signingSecret, null)
+      const configure = async (key, path) => {
+        const page = await inApp(h, 'integration.webhook.configure', { id: key.id, url: url + path })
+        assert.ok(page.signingSecret && page.text.includes('Save your webhook signing secret'), 'the app issues a signing secret once')
+        return page.signingSecret
+      }
+      const bookingSecret = await configure(booking, '/bookings'), attendanceSecret = await configure(attendance, '/attendance')
+      const page = async () => (await h.send('/app/integrations', undefined, h.owner)).text
+      assert.ok(!(await page()).includes(bookingSecret))
+      assert.equal((await h.send('/app/integrations', undefined, member.cookie)).status, 403)
+      await h.cmd('integration.events', { id: booking.id, events: ['booking.changed', 'attendance.changed'] }, h.owner, 400)
+
+      const until = async (predicate, message) => {
+        for (let tries = 0; tries < 100; tries++) {
+          const value = await predicate()
+          if (value) return value
+          await delay(50)
+        }
+        assert.fail(message)
+      }
+      const requestFor = (path, bookingId, outcome) => received.find(r => r.path === path && r.event.data.bookingId === bookingId && (!outcome || r.event.data.outcome === outcome))
+      const signatureOf = (request, secret) => 'v1=' + createHmac('sha256', secret).update(request.headers['strap-timestamp'] + '.' + request.raw).digest('hex')
+      const check = (request, secret) => {
+        assert.equal(request.method, 'POST')
+        assert.ok(request.headers['strap-signature'] === signatureOf(request, secret), 'signature verifies against the exact request body')
+        assert.ok(Math.abs(Date.now() / 1000 - Number(request.headers['strap-timestamp'])) < 60)
+        assert.match(request.event.id, /^evt_[0-9a-f]{32}$/)
+        assert.equal(request.event.id, request.headers['strap-event-id'])
+        assert.equal(request.event.schemaVersion, 1)
+        assert.equal(request.event.locationId, 'studio')
+      }
+      const firstSeat = await h.cmd('booking.book', { classId: first.id }, member.cookie)
+      const firstBooking = await until(() => requestFor('/bookings', firstSeat.id), 'the booking receiver gets a POST')
+      const firstAttendance = await until(() => requestFor('/attendance', firstSeat.id, 'booked'), 'the attendance receiver gets a POST')
+      check(firstBooking, bookingSecret)
+      check(firstAttendance, attendanceSecret)
+      assert.equal(firstBooking.event.type, 'booking.changed')
+      assert.deepEqual(firstBooking.event.data, { bookingId: firstSeat.id, status: 'booked' })
+      assert.equal(firstAttendance.event.type, 'attendance.changed')
+      assert.equal(firstAttendance.event.classId, first.id)
+      assert.deepEqual(Object.keys(firstAttendance.event.data).sort(), [
+        'attendee', 'bookingId', 'cancelledAt', 'cancelledBy', 'checkInChannel', 'checkedInAt', 'corrected', 'correctedAt',
+        'correctedFrom', 'memberRef', 'outcome', 'source',
+      ])
+      assert.equal(firstAttendance.event.data.attendee, 'Avery E.')
+      const readable = await api(h, attendance.token, '/api/strap/integration/attendance')
+      assert.equal(firstAttendance.event.data.memberRef, readable.value.data.find(entry => entry.id === first.id).attendance[0].memberRef)
+      await until(async () => (await page()).includes('HTTP 503'), 'the owner can see the failed HTTP attempt')
+      assert.deepEqual((await api(h, booking.token, '/api/strap/integration/key')).value.events, [{ name: 'booking.changed', delivery: 'failed' }])
+
+      await h.setAuth({ WEBHOOK_TEST_RESTART: '1' })
+      const retry = { id: booking.id, deliveryId: firstBooking.event.id }
+      assert.equal((await h.send('/api/strap/command', { name: 'integration.webhook.retry', input: retry }, member.cookie)).status, 403)
+      bookingResponse = 204
+      const retried = await inApp(h, 'integration.webhook.retry', retry)
+      assert.equal(retried.status, 200)
+      await until(async () => (await api(h, booking.token, '/api/strap/integration/key')).value.events[0].delivery === 'delivered', 'the retry is accepted')
+      const bookingAttempts = received.filter(r => r.path === '/bookings')
+      assert.equal(bookingAttempts.length, 2)
+      assert.equal(bookingAttempts[1].raw, firstBooking.raw, 'retry preserves the precise body and event ID after a Worker restart')
+      check(bookingAttempts[1], bookingSecret)
+      assert.equal((await h.send('/api/strap/command', { name: 'integration.webhook.retry', input: retry }, h.owner)).status, 409)
+      const history = await page()
+      assert.ok(history.includes(firstBooking.event.id) && history.includes('HTTP 503') && history.includes('HTTP 204') && history.includes('Webhook and delivery history'))
+      assert.ok(!history.includes(member.email) && !history.includes(attendanceSecret))
+
+      // The existing test clock pattern moves a class into its attendance window.
+      await h.db.prepare("UPDATE st_records SET data=json_set(data,'$.start',?,'$.end',?) WHERE id=?")
+        .bind(new Date(Date.now() - 5 * minute).toISOString(), new Date(Date.now() + 40 * minute).toISOString(), first.id).run()
+      await h.cmd('attendance.checkin', { id: firstSeat.id }, coach.cookie)
+      const checkedIn = await until(() => requestFor('/attendance', firstSeat.id, 'attended'), 'check-in sends an attendance change')
+      check(checkedIn, attendanceSecret)
+      assert.equal(checkedIn.event.data.memberRef, firstAttendance.event.data.memberRef)
+
+      const awaySeat = await h.cmd('booking.book', { classId: second.id }, member.cookie)
+      await h.cmd('integration.events', { id: attendance.id, events: [] })
+      const rotated = await inApp(h, 'integration.rotate', { id: booking.id })
+      assert.ok(rotated.signingSecret && rotated.signingSecret !== bookingSecret)
+      bookingResponse = 503
+      const thirdSeat = await h.cmd('booking.book', { classId: third.id }, member.cookie)
+      const thirdBooking = await until(() => requestFor('/bookings', thirdSeat.id), 'the still-subscribed booking key receives the third class')
+      check(thirdBooking, rotated.signingSecret)
+      assert.ok(thirdBooking.headers['strap-signature'] !== signatureOf(thirdBooking, bookingSecret), 'the old signing secret stopped')
+      await until(async () => (await api(h, rotated.token, '/api/strap/integration/key')).value.events[0].delivery === 'failed', 'the third class delivery fails before revocation')
+      await h.cmd('integration.revoke', { id: booking.id })
+      await h.cmd('integration.events', { id: attendance.id, events: ['attendance.changed'] })
+      const fourthSeat = await h.cmd('booking.book', { classId: fourth.id }, member.cookie)
+      await until(() => requestFor('/attendance', fourthSeat.id, 'booked'), 'the active attendance key still receives events')
+      assert.deepEqual(received.filter(r => r.path === '/bookings').map(r => r.event.data.bookingId), [firstSeat.id, firstSeat.id, thirdSeat.id])
+      assert.deepEqual(received.filter(r => r.path === '/attendance').map(r => r.event.data.bookingId), [firstSeat.id, firstSeat.id, fourthSeat.id])
+      assert.ok(!received.some(r => r.event.data.bookingId === awaySeat.id), 'no subscription includes the second location')
+      assert.equal((await h.send('/api/strap/command', { name: 'integration.webhook.retry', input: { id: booking.id, deliveryId: thirdBooking.event.id } }, h.owner)).value.error, 'integration_revoked')
+      const portable = await h.send('/api/strap/exit.json', undefined, h.owner)
+      assert.equal(portable.status, 200)
+      assert.ok(!portable.text.includes(attendanceSecret) && !portable.text.includes(url) && !portable.text.includes(firstAttendance.event.id))
+    })
+  } finally {
+    await new Promise((resolve, reject) => receiver.close(error => error ? reject(error) : resolve()))
+  }
+})

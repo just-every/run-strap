@@ -4,8 +4,8 @@ import { lobbyResponse } from '../src/base/lobby'
 import { setupStateResponse } from '../src/base/setup-state'
 import { identity } from '../src/identity'
 import { strapResponse, strapScheduled } from '../src/strap/http'
-export default { async fetch(request: Request, env: Bindings) {
-  return await authResponse(request, env) ?? await strapResponse(request, env)
+export default { async fetch(request: Request, env: Bindings, execution: ExecutionContext) {
+  return await authResponse(request, env) ?? await strapResponse(request, env, execution)
     ?? await setupStateResponse(request, runtimeBindings(env))
     ?? await lobbyResponse(request, runtimeBindings(env), identity)
     ?? new Response('Not found', { status: 404 })

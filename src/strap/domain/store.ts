@@ -1,6 +1,7 @@
 import { sha256 } from '../../modules/import-kit/src/d1/index';
 import { DomainError, insist, type Actor, type Person, type RecordData, type State } from './types';
 import type { NoticeContext } from './notices';
+import { webhookEvents } from '../integration-webhook-events';
 
 type Native = State['operator'];
 type PersonRow = Omit<Person, 'active' | 'erasedAt'> & { active: number; erased_at: number | null };
@@ -64,6 +65,7 @@ export async function loadSystem(db: D1Database): Promise<{ state: State; who: A
 }
 export class Transaction {
   sql: D1PreparedStatement[] = [];
+  private bookingChanges = new Map<string, RecordData | undefined>();
   notices: NoticeContext = {};
   constructor(public db: D1Database, public state: State, public who: Actor) {}
   statement(sql: string, ...args: unknown[]) { return this.db.prepare(sql).bind(...args); }
@@ -75,6 +77,7 @@ export class Transaction {
     this.sql.push(this.statement("INSERT INTO st_assert(value) SELECT CASE WHEN julianday(?)<=julianday('now') THEN 1 ELSE 0 END",value));
   }
   put(kind: string, data: RecordData) {
+    if (kind === 'booking' && !this.bookingChanges.has(data.id)) this.bookingChanges.set(data.id, this.state.records.get(data.id)?.data);
     // Erasure replaces private receipt references with one-way fences at every payment door.
     if(kind==='payment' && typeof data.reference==='string') {
       const referenceHash=sha256(data.reference);
@@ -95,7 +98,7 @@ export class Transaction {
     try {
       await this.db.batch([
         this.statement('INSERT INTO st_assert(value) SELECT CASE WHEN version=? THEN 1 ELSE 0 END FROM st_meta WHERE id=1',state.version),
-        authorization,...this.sql,
+        authorization,...this.sql,...webhookEvents(this.db,state,this.bookingChanges),
         this.statement('UPDATE st_meta SET version=version+1 WHERE id=1'),this.statement('DELETE FROM st_assert'),
       ]);
     } catch (error) {

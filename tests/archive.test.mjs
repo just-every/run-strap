@@ -115,11 +115,12 @@ async function archiveCopyTablet(h,owner,waiver,suffix) {
 }
 const integrationKey = async h => (await (await formResult(h, await h.mf.dispatchFetch(h.origin + '/app/action?name=integration.create&returnTo=%2Fapp%2Fintegrations', { method: 'POST', redirect: 'manual', headers: { origin: h.origin, cookie: h.owner, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ label: 'Excluded integration', 'sc_roster:read': 'true', 'sc_attendance:read': 'true', location: 'studio', 'ev_booking.changed': 'true', 'ev_attendance.changed': 'true' }).toString() }))).text()).match(/<p class="token">(strap_int_[0-9a-f]{64})<\/p>/)[1]
 const integrationRead = (h, token, resource = 'roster') => h.mf.dispatchFetch(h.origin + '/api/strap/integration/' + resource, { headers: { host: new URL(h.origin).host, authorization: `Bearer ${token}`, 'strap-schema-version': '1' } })
-test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API-002 / API-003 / RPT-007: portable exit reconstruction and public CLI archive round trip refuses damaged or populated stores and respects erasure, including a member’s emergency contact and its history', { timeout: 240_000 }, async () => {
+test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API-002 / API-003 / INT-008 / RPT-007: portable exit reconstruction and public CLI archive round trip refuses damaged or populated stores and respects erasure, including a member’s emergency contact and its history', { timeout: 240_000 }, async () => {
   const temporary = await mkdtemp(join(tmpdir(),'strap-archive-')), source=join(temporary,'source'), restored=join(temporary,'restored'), erased=join(temporary,'erased')
   let h
   const paymentEdge=billingEdge(),copyEdge=evidenceCopyMailEdge(),taxProvider=taxEdge(),billingAuth={STRIPE_BILLING_TEST_KEY:'synthetic-strap-999',STRIPE_TAX_TEST_KEY:'synthetic-strap-998'};
-  const outbound=request=>{const origin=new URL(request.url).origin;assert.ok(['https://api.sendgrid.com','https://api.stripe.com'].includes(origin),'only the mail and billing provider edges are simulated');return origin==='https://api.sendgrid.com' ? copyEdge.outbound(request) : new URL(request.url).pathname.startsWith('/v1/tax/') ? taxProvider.outbound(request) : paymentEdge.outbound(request)}
+  const webhookUrl = 'http://127.0.0.1:1/archive-hook', webhookTables = ['st_integration_webhooks','st_integration_deliveries','st_integration_attempts']
+  const outbound=request=>{if(request.url===webhookUrl)return new Response(null,{status:503});const origin=new URL(request.url).origin;assert.ok(['https://api.sendgrid.com','https://api.stripe.com'].includes(origin),'only declared provider edges are simulated');return origin==='https://api.sendgrid.com' ? copyEdge.outbound(request) : new URL(request.url).pathname.startsWith('/v1/tax/') ? taxProvider.outbound(request) : paymentEdge.outbound(request)}
   try {
     for (const path of [source,restored,erased]) await checkout(path)
     await exec(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'),'d1','migrations','apply','foundation','--local'], { cwd:source, env:{...process.env,CI:'true',WRANGLER_SEND_METRICS:'false'}, maxBuffer:2e6 })
@@ -148,6 +149,14 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     await h.cmd('waiver.publish',{text:'Earlier studio waiver.'})
     const waiver=await h.cmd('waiver.publish',{text:'Studio waiver, "current"\nKeep your own limits.'})
     await h.cmd('waiver.acknowledge',{id:waiver.id},member.cookie)
+    const integration={token:await integrationKey(h)}
+    const integrationId=(await (await integrationRead(h,integration.token,'key')).json()).id
+    const webhookPage=await formResult(h,await h.mf.dispatchFetch(h.origin+'/app/action?name=integration.webhook.configure&returnTo=%2Fapp%2Fintegrations',{
+      method:'POST',redirect:'manual',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},
+      body:new URLSearchParams({id:integrationId,url:webhookUrl}).toString(),
+    }))
+    const signingSecret=(await webhookPage.text()).match(/data-webhook-secret>([\w-]{43})<\/p>/)?.[1]
+    assert.ok(signingSecret,'the source installation has a configured signing secret')
     await h.cmd('booking.book',{classId:(await h.state()).classes[0].id},member.cookie)
     const repeating=await h.cmd('series.publish',{id:(await h.cmd('series.prepare',{startDate:'2099-11-03',endDate:'2099-11-10',time:'09:00',minutes:50,title:'Restored weekly mobility',service:'Mobility',room:'Movement',capacity:2,instructorId:coach.id})).id})
     const closedOccurrence=await h.cmd('series.cancel.prepare',{classId:repeating.classes[1].id,scope:'this',reason:'Holiday closure'})
@@ -163,7 +172,6 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const factorMaterial = (await h.db.prepare('SELECT sealed_secret,credential_id,public_key FROM st_mfa_factors').all()).results.flatMap(Object.values).filter(Boolean)
     factorMaterial.push(...(await h.db.prepare('SELECT code_hash FROM st_mfa_recovery').all()).results.map(r => r.code_hash))
     const key=await h.cmd('agent.create',{label:'Excluded secret'})
-    const integration={token:await integrationKey(h)}
     assert.equal((await integrationRead(h,integration.token)).status,200)
     assert.equal((await integrationRead(h,integration.token,'attendance')).status,200,'API-002 explicitly granted attendance scope reads before archive')
     await h.cmd('mail.connect',{})
@@ -242,7 +250,9 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const guardianHtmlBefore=await h.send('/api/strap/waiver-evidence.html?id='+guardianEvidence.id,undefined,h.owner);
     assert.equal(guardianHtmlBefore.status,200);assert.equal(guardianHtmlBefore.text,portable.files[guardianCopy.path]);
     assert.equal((await h.send('/api/strap/waiver-evidence.html?id='+guardianEvidence.id,undefined,signingGuardian.cookie)).status,404,'ended guardians cannot download historical human-readable copies');
-    for(const value of [key.token,integration.token,'Excluded integration',h.auth.SESSION_SECRET,h.auth.SETUP_TOKEN,h.owner,...(h.mfaOwner ? [h.mfaOwner.secret,h.mfaOwner.recoveryCodes[0]] : [])]) assert.ok(!download.text.includes(value))
+    const webhookEvent=await h.db.prepare("SELECT delivery_id FROM st_integration_attempts WHERE http_status=503 LIMIT 1").first()
+    assert.ok(webhookEvent,'the source installation holds a failed delivery attempt')
+    for(const value of [key.token,integration.token,'Excluded integration',webhookUrl,signingSecret,webhookEvent.delivery_id,h.auth.SESSION_SECRET,h.auth.SETUP_TOKEN,h.owner,...(h.mfaOwner ? [h.mfaOwner.secret,h.mfaOwner.recoveryCodes[0]] : [])]) assert.ok(!download.text.includes(value))
     assert.ok(Object.keys(portable.tables).every(name=>!name.startsWith('oa_')&&!name.includes('outbox')&&!name.includes('agent_keys')&&!name.includes('integration')),'API-002 integration keys stay out of the portable exit')
     if(process.env.STRAP_PROOF_DIR) await (await import('./exit-browser.mjs')).exitBrowser(h,portable)
     const identity={auth:h.auth,owner:h.owner,factor:h.mfaOwner,outbound};
@@ -254,6 +264,8 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.ok(!bytes.includes(billingAuth.STRIPE_TAX_TEST_KEY),'native archive excludes the tax provider credential');
     assert.ok(!bytes.includes(billingAuth.STRIPE_BILLING_TEST_KEY),'native archive excludes billing provider credentials');
     const archived = bytes.split('\n').filter(Boolean).map(JSON.parse)
+    for (const value of [webhookUrl,signingSecret,webhookEvent.delivery_id]) assert.ok(!bytes.includes(value),'native archive omits webhook authority and delivery data')
+    assert.ok(!archived.find(r=>r.kind==='manifest').tables.some(t=>webhookTables.includes(t.name)),'native archive omits webhook storage')
     for(const table of ['st_evidence_copies','st_evidence_copy_mail']) {
       assert.ok(!archived.find(row=>row.kind==='manifest').tables.some(entry=>entry.name===table),'native archive inventory excludes initialized personal-copy authority')
       assert.ok(!archived.filter(row=>row.kind==='part').flatMap(row=>row.items).some(row=>row.kind==='row'&&row.table===table),'native archive payload excludes initialized personal-copy authority')
@@ -291,6 +303,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.equal((await integrationRead(h,integration.token)).status,401,'API-002 a restored studio refuses the old integration secret')
     assert.equal((await integrationRead(h,integration.token,'attendance')).status,401,'API-002 restored attendance scope is refused too')
     assert.deepEqual((await h.state(restoredOwner)).integrations,[],'API-002 integration keys never restore')
+    for(const table of webhookTables)assert.equal((await h.db.prepare('SELECT COUNT(*) AS n FROM '+table).first()).n,0,'restored webhook storage is empty');
     const restoredDownload=await h.send('/api/strap/exit.json',undefined,restoredOwner)
     assert.equal(restoredDownload.status,200)
     assert.deepEqual(restoredDownload.value.tables,portable.tables)

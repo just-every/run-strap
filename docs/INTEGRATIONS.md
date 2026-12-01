@@ -109,7 +109,7 @@ Strap checks a request in this order: secret, rate limit, method, schema version
 
 ## Rotate or revoke a key
 
-**Rotate secret** issues a new secret, and the old one stops working at the same moment. **Revoke** stops every secret of the key at once. A revoked key cannot be rotated or changed; create a new key instead.
+**Rotate secret** issues a new API secret and, if a webhook is configured, a new webhook signing secret. Update the receiver with the new signing secret shown in Integrations. **Revoke** stops the key and cancels its remaining webhook deliveries. A revoked key cannot be rotated or changed; create a new key instead.
 
 ## Usage and failures
 
@@ -117,8 +117,18 @@ Under each key, **Usage and failures** lists its newest 100 requests with the ti
 
 ## Event subscriptions
 
-A key may subscribe to the events its scopes allow. `roster:read` allows `class.changed` and `booking.changed`; `attendance:read` allows `attendance.changed`. Strap records your choice but does not deliver events yet: each subscription is labelled not delivered until signed event delivery (INT-008) ships.
+A key may subscribe to the events its scopes allow. `roster:read` allows `booking.changed` and `class.changed`. `attendance:read` allows `attendance.changed`. Strap sends booking and attendance events for the key's locations. `class.changed` is recorded for future delivery. Older attendance keys that read booleans need to be replaced with a new key with explicit attendance scope to send outcome events.
+
+In **Integrations**, select a key's event subscriptions, then open **Webhook and delivery history** and save the receiver URL. Hosted installs use public HTTPS. Local development supports HTTP receivers on `127.0.0.1`. Save the separate signing secret shown once and use it as a UTF-8 string in your receiver. Do not use the key's API secret for webhook verification.
+
+Strap sends a JSON `POST` with `id`, `type`, `schemaVersion` (`1`), `occurredAt` (UTC), `locationId`, `classId` and `data`. Booking events include the seat's `bookingId` and `status` when the seat is created or changes class or status. Attendance events use the seat fields in the attendance resource below the class, with the same per-key `memberRef`. An attendance event is queued when a shareable outcome is added or changes. Private appointments and members who opt out of sharing are excluded.
+
+1. Read `strap-timestamp` (Unix seconds), `strap-event-id` and `strap-signature`. Reject a timestamp outside the freshness window you allow, such as five minutes.
+2. Compute HMAC-SHA-256 using the signing secret over the UTF-8 timestamp, a period and the exact raw request body bytes. Lowercase-hex encode the digest and prepend `v1=`. Compare it with `strap-signature` in constant time before trusting any of the fields. Check that the signed body's `id` matches `strap-event-id`.
+3. Deduplicate processing by event `id`. A retry uses the same ID and body with a fresh signature timestamp. Return a 2xx status once the event has been accepted, including for a recognized duplicate.
+
+Strap queues future changes once the endpoint is configured. The Integrations page shows the latest 30 deliveries per key, older failures, and their attempt times and outcomes. **Retry delivery** requeues a failure. Non-2xx responses (including redirects), connection failures and interrupted attempts remain available to retry. Strap does not follow redirects or store receiver response bodies. An HTTP 2xx records receiver acceptance. Events can arrive out of order. Removing a subscription, disconnecting, or changing the destination cancels affected pending and failed deliveries. Requests already in flight may still arrive.
 
 ## Backups, restores and exits
 
-Integration keys stay with the installation where you created them. Native backups and the portable exit leave out the keys, their secrets, subscriptions, logs and rate counts. A restored studio therefore has no integration keys and refuses every old secret. Create new keys after a restore.
+Integration keys stay with the installation where you created them. Native backups and the portable exit leave out keys, webhook URLs and signing secrets, subscriptions, delivery queues and attempt history, request logs and rate counts. A restored studio has no connected webhooks. Create new keys and explicitly configure the receivers after restore.

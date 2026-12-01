@@ -314,7 +314,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8c88735a9097486bccdd797835bb823df3d6179703a85a583f8ad0c69dcf6f2c",
+      "sha256": "17007e62e2c7f3c6277fc178a515a9f1f3c87b8f41bfcac95fb885d42150e70c",
       "executable": false
     },
     "AGENTS.md": {
@@ -334,7 +334,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5bf2a98663551c36f5d40c8b5f6d9047862cd2cf172a83129e23ead54b737498",
+      "sha256": "194f96f26a771575327d4082d6fc24e263331f0c5c78e8a061ab27063add9f9d",
       "executable": false
     },
     "DEMO.md": {
@@ -370,7 +370,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "82905f3645b88b65916d0a8560f080680b4d0ceece40b78c11b5ef704e7b8241",
+      "sha256": "d5c87c0677439bf6324f0e022fb39667add9b844da8a85723ab9721fcd1b1ac7",
       "executable": false
     },
     "docs/classes.md": {
@@ -390,7 +390,7 @@
       "executable": false
     },
     "docs/INTEGRATIONS.md": {
-      "sha256": "2757e6ac6bd017bc384f9014950de966ded2000c61951c7e6fdddbc499c6374a",
+      "sha256": "929d8812197888a5196104744a74f361c34a74fe533a8e4be2c995046dada932",
       "executable": false
     },
     "docs/LEAD-FUNNEL.md": {
@@ -635,6 +635,10 @@
     },
     "migrations/core/0045_widget-signup.sql": {
       "sha256": "09d37fd07e65748556fdbed6ca0625dd0b063f022504bd5af118ea6b569c875a",
+      "executable": false
+    },
+    "migrations/core/0046_integration-webhooks.sql": {
+      "sha256": "d9fd8c3273980dfb2ddb8b598692f1a0a5b7320b96aa6e54fab56ff81eeda966",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -3014,7 +3018,7 @@
       "executable": false
     },
     "src/server.ts": {
-      "sha256": "52da1fdfe9ce4693276d2950e47130b33aba867ed5fbfd842b32f5c4f64617de",
+      "sha256": "434992cb157bcff69be0ee7baeeeb6d3f66ecf72b13e577014ad96b502463c0f",
       "executable": false
     },
     "src/site/docs/content.ts": {
@@ -3122,7 +3126,7 @@
       "executable": false
     },
     "src/strap/archive-policy.mjs": {
-      "sha256": "111c2a6e21d1b15985b8f1a0b52df288d1e514d62f0043d83ac2b8b94b61a15f",
+      "sha256": "3c0f7310de439eb92759e5218dd775ecedacb1a17d5e4fde1ec15d58a108a495",
       "executable": false
     },
     "src/strap/attendance-report.ts": {
@@ -3470,7 +3474,7 @@
       "executable": false
     },
     "src/strap/domain/preferences.ts": {
-      "sha256": "c64a37256755532eaf8d409e334c221f9d4302168ecd919bdfe412192386b136",
+      "sha256": "c7dc2f20586c3aef390d02a208c7c3a2088e32f440d9894eb8a3946d201390c3",
       "executable": false
     },
     "src/strap/domain/product-catalog.ts": {
@@ -3558,7 +3562,7 @@
       "executable": false
     },
     "src/strap/domain/store.ts": {
-      "sha256": "4ceeb9e0fc1df5d298730090972579b25429741a7e99d73f1d7a65cfe7f8d28e",
+      "sha256": "2810cc9e6401c658da09155d391bd07dc808cc57fecca3f443808f0132baad15",
       "executable": false
     },
     "src/strap/domain/studio-profile.ts": {
@@ -3630,7 +3634,7 @@
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "0277a630ef7bce0a0e812432dd2bbcfbcdc02541870b255a1226bb32ecfaa39c",
+      "sha256": "f301381b0878fa4700dc46844bf03a2fcc02fb24b44dd98172b5778686b56b08",
       "executable": false
     },
     "src/strap/intake-tablet.ts": {
@@ -3638,15 +3642,23 @@
       "executable": false
     },
     "src/strap/integration-api.ts": {
-      "sha256": "41167a9f1fe8f6788a7a49a93b89fb1513e9ecb6f9a0330b95d9103917160db9",
+      "sha256": "8dd883d9d09cfc4ac89f4df535997bd68c55ef02f0b8b581ba7d7064c0a8738d",
       "executable": false
     },
     "src/strap/integration-attendance.ts": {
-      "sha256": "001158e1dd61c2b1ed25cea7f7b02c32a92572d4d13285934bc19f0e3e48f06e",
+      "sha256": "5c7326acdf818bd22a299faad6b8a7b28f4761ca335236e44913fbb61f8f3815",
+      "executable": false
+    },
+    "src/strap/integration-webhook-events.ts": {
+      "sha256": "10481d56ad45287e65f3615935f1143d2427f4d6ea680bb4dee8ed7ecc441711",
+      "executable": false
+    },
+    "src/strap/integration-webhooks.ts": {
+      "sha256": "7efdbe0fec5622a63cc0896fb05bf7b797cda1b8b96975ae269ad53efcc0e2fd",
       "executable": false
     },
     "src/strap/integrations.ts": {
-      "sha256": "7dc590781a4323c746d7505873569fd51d2f456fdd70af6a9d5411059060a71a",
+      "sha256": "80fd0bad16531d49f28bb180c563e3c49de8c1b28e3ebdb4754dc429c5ac03d7",
       "executable": false
     },
     "src/strap/kiosk/devices.ts": {
@@ -3714,7 +3726,7 @@
       "executable": false
     },
     "src/strap/privacy-erasure.ts": {
-      "sha256": "156eed207de13362a19b1256ab589c582b1a85b20dde10391d991b175a5508bf",
+      "sha256": "9a5c332459d47b3cdb642a0a2732b8b60d159b9ab8ea66e160b6a85e1c76adc8",
       "executable": false
     },
     "src/strap/privacy-related.ts": {
@@ -3986,7 +3998,7 @@
       "executable": false
     },
     "src/strap/ui/integrations.ts": {
-      "sha256": "a7f5bda0d6391179430186cc849febc084d28ee7b1dfe867b999ed01cc6defec",
+      "sha256": "b94a71a33cd3d697d83fa0770e3c887d338b0901736acc2f8d1db53d587cf07f",
       "executable": false
     },
     "src/strap/ui/intro-offers.ts": {
@@ -4234,7 +4246,7 @@
       "executable": false
     },
     "tests/archive.test.mjs": {
-      "sha256": "eb7f6e0906f7383726cb815d245972b019508bf93034d14f554b94381bc19daf",
+      "sha256": "99a05999a74e9fc8ec0c5cee5e579fa2f0a7ae2128c6e12bf38d071651aa3781",
       "executable": false
     },
     "tests/attendance-browser.mjs": {
@@ -4510,7 +4522,7 @@
       "executable": false
     },
     "tests/integrations.test.mjs": {
-      "sha256": "e9b77fa1d7cd5bfb0afc7ae1b5c41a956079de6531d70e7848e5f0328179a699",
+      "sha256": "739c4ed978c398d73d4f9b717ecd1994dfcd28625e1d446b0f4f3744addf4348",
       "executable": false
     },
     "tests/intro-offers-browser.mjs": {
@@ -4870,7 +4882,7 @@
       "executable": false
     },
     "tests/worker.ts": {
-      "sha256": "3fec369166bf05747f19b607efce5b00001aa91fec28a759c10be933be01b179",
+      "sha256": "c289999985cc5d77e4b23930117d4247873a59fb470769636c038b2ecb2855ab",
       "executable": false
     },
     "tsconfig.json": {

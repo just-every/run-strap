@@ -180,6 +180,7 @@ export async function eraseUsedMember(db: D1Database, tx: Transaction, request: 
     sql("UPDATE oa_operators SET email=?,display_name='Erased person',status='inactive',version=version+1 WHERE id=?", 'erased-'+operator.id+String.fromCharCode(64)+'invalid.local',operator.id);
   }
   sql("UPDATE st_people SET name='Erased person',email=?,active=0,version=version+1,erased_at=? WHERE id=?", 'erased-'+member.id+String.fromCharCode(64)+'invalid.local',erasedAt,member.id);
+  sql('DELETE FROM st_integration_deliveries WHERE person_id=?',member.id);
   for(const entry of list(tx.state,'privacyRequest').filter(row=>row.personId===member.id))put('privacyRequest',{...entry,requestId:null,identityBasis:null,status:'erased',erasedAt:at,receiptId:receipt.id});
   put('privacyReceipt',receipt);
   put('staffAction',{id:id(),action:'privacy.erase.confirm',command:'privacy.erase.confirm',personId:member.id,actorId:tx.who.id,actorRole:tx.who.role,staffMade:true,right:'privacy',channel:request.channel,at,

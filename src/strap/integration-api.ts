@@ -6,7 +6,8 @@ import { loadSystem } from './domain/store'
 import { list, shortName } from './domain/types'
 import { studioSettings } from './domain/studio'
 import { hash } from './credentials'
-import { booleanAttendanceReads, eventDelivery, keyLocations, scopeCatalogue } from './integrations'
+import { booleanAttendanceReads, keyLocations, scopeCatalogue } from './integrations'
+import { integrationSubscriptions } from './integration-webhooks'
 import { locations as allLocations } from './domain/locations'
 import { attendanceRows, memberRefs } from './integration-attendance'
 
@@ -101,7 +102,7 @@ export async function integrationResponse(request: Request, env: Bindings): Prom
     if (url.pathname === '/api/strap/integration/key') return await respond(200, {
       schemaVersion: version, id: key.id, label: key.label, location: key.location, locations: keyLocations(key), rateLimit,
       scopes: scopes.map(scope => ({ name: scope, ...scopeCatalogue[scope as keyof typeof scopeCatalogue], ...(scope === 'attendance:read' && !key.member_ref_key ? { reads: booleanAttendanceReads } : {}) })),
-      events: JSON.parse(key.events).map((name: string) => ({ name, delivery: eventDelivery })),
+      events: await integrationSubscriptions(env, key.id, JSON.parse(key.events)),
     })
     if (url.pathname === '/api/strap/integration/roster' && scopes.includes('roster:read')) return await respond(200, { schemaVersion: version, scope: 'roster:read', ...await classPage(env, url, keyLocations(key)) })
     if (url.pathname === '/api/strap/integration/attendance' && scopes.includes('attendance:read')) return await respond(200, { schemaVersion: version, scope: 'attendance:read', ...await classPage(env, url, keyLocations(key), key.member_ref_key ? 'outcomes' : 'boolean', key.member_ref_key) })

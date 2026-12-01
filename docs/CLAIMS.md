@@ -7,8 +7,8 @@ Judged from the code and tests at commit `ea298d25a1e5460f4c9d3ef4212c162f83ddec
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 14 | 0 | 0 | 14 |
-| Target and push further | 49 | 41 | 47 | 137 |
-| All | 63 | 41 | 47 | 151 |
+| Target and push further | 49 | 42 | 46 | 137 |
+| All | 63 | 42 | 46 | 151 |
 
 | Clause | Status | Evidence | Gap |
 | --- | --- | --- | --- |
@@ -130,7 +130,7 @@ Judged from the code and tests at commit `ea298d25a1e5460f4c9d3ef4212c162f83ddec
 | `INT-005` | missing |  | No implemented mailchimp consent-aware audiences workflow or public-door acceptance coverage. |
 | `INT-006` | missing |  | No implemented meta lead ads and conversion tracking workflow or public-door acceptance coverage. |
 | `INT-007` | missing |  | No implemented google analytics booking attribution workflow or public-door acceptance coverage. |
-| `INT-008` | missing |  | No implemented zapier and signed outbound events workflow or public-door acceptance coverage. |
+| `INT-008` | partial | `src/strap/integrations.ts`; `src/strap/integration-webhook-events.ts`; `src/strap/integration-webhooks.ts`; `src/strap/ui/integrations.ts`; `migrations/core/0046_integration-webhooks.sql`; `docs/INTEGRATIONS.md`; `tests/integrations.test.mjs`; `tests/archive.test.mjs` — owner configuration, booking and attendance signatures verified by a local HTTP receiver, durable retry with the same event ID, scoped delivery and restore fences. | Zapier triggers and actions, lead, class, membership and payment deliveries, and the controlled Zapier journey remain. |
 | `INT-009` | missing |  | No Google Business Profile link attribution or Reserve with Google feed exists. |
 | `API-001` | done | `src/strap/http.ts`; `src/strap/credentials.ts`; `tests/strap.test.mjs` |  |
 | `API-002` | done | `src/strap/integrations.ts`; `src/strap/integration-api.ts`; `src/strap/ui/integrations.ts`; `src/strap/http.ts`; `src/strap/archive-policy.mjs`; `migrations/core/0025_integrations.sql`; `docs/INTEGRATIONS.md`; `tests/integrations.test.mjs`; `tests/integrations-browser.mjs`; `tests/archive.test.mjs` |  |
