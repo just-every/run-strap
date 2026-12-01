@@ -7,8 +7,8 @@ Judged from the code and tests at commit `ea298d25a1e5460f4c9d3ef4212c162f83ddec
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 14 | 0 | 0 | 14 |
-| Target and push further | 49 | 41 | 47 | 137 |
-| All | 63 | 41 | 47 | 151 |
+| Target and push further | 49 | 42 | 46 | 137 |
+| All | 63 | 42 | 46 | 151 |
 
 | Clause | Status | Evidence | Gap |
 | --- | --- | --- | --- |
@@ -137,7 +137,7 @@ Judged from the code and tests at commit `ea298d25a1e5460f4c9d3ef4212c162f83ddec
 | `API-003` | done | `src/strap/integration-attendance.ts`; `src/strap/integration-api.ts`; `src/strap/integrations.ts`; `src/strap/ui/integrations.ts`; `migrations/core/0026_integration-attendance-ref.sql`; `docs/INTEGRATIONS.md`; `tests/integrations.test.mjs`; `tests/integrations-browser.mjs`; `tests/archive.test.mjs` |  |
 | `MOVE-001` | partial | `src/strap/movein/csv.ts`; `src/strap/movein/index.ts`; `tests/strap.test.mjs` | Only a synthetic four-column member CSV is supported; actual Mindbody exports, billing, balances, bookings, waiver files and shadow renewal are unverified or absent. |
 | `MOVE-002` | missing |  | No implemented wellnessliving studio migration workflow or public-door acceptance coverage. |
-| `MOVE-003` | missing |  | No implemented vagaro studio migration workflow or public-door acceptance coverage. |
+| `MOVE-003` | partial | `src/strap/movein/vagaro.ts`; `src/strap/ui/import.ts`; `tests/vagaro-import.mjs`; `docs/MOVE-IN.md` | Customer List workbook preview, inactive member import and reversal are covered with a synthetic workbook based on the documented report. A sanitized real export set, source reconciliation, calendar and attendance, packages and recurring terms, payments, family rights and signed forms remain open. |
 | `MOVE-004` | missing |  | No implemented momence studio migration workflow or public-door acceptance coverage. |
 | `MOVE-005` | missing |  | No implemented arketa studio migration workflow or public-door acceptance coverage. |
 | `MOVE-006` | missing |  | No implemented pushpress studio migration workflow or public-door acceptance coverage. |

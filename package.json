@@ -57,6 +57,7 @@
     "marked": "18.0.14",
     "miniflare": "5.20260907.0-alpha",
     "read-excel-file": "9.3.12",
+    "saxen": "11.2.0",
     "typescript": "5.9.3",
     "vite": "8.2.2",
     "wrangler": "4.129.1"

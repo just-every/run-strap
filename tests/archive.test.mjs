@@ -436,6 +436,53 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
 })
 
 
+test('MOVE-003 / ARCHIVE-001: the Vagaro workbook and import journal survive native restore', { timeout: 180_000 }, async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'strap-vagaro-archive-'))
+  const source = join(temporary, 'source'), restored = join(temporary, 'restored')
+  const archive = join(temporary, 'vagaro.rer')
+  const workbook = await readFile('tests/fixtures/vagaro-customer-list.xlsx')
+  const input = { format: 'vagaro', workbook: workbook.toString('base64') }
+  let h
+  try {
+    await checkout(source)
+    await checkout(restored)
+    await exec(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'), 'd1', 'migrations', 'apply', 'foundation', '--local'],
+      { cwd: source, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, maxBuffer: 2e6 })
+    h = await harness({ root: source })
+    assert.equal((await h.confirmSetup(h.owner)).status, 303)
+    const preview = await h.cmd('import.preview', input)
+    const applied = await h.cmd('import.apply', { ...input, fingerprint: preview.fingerprint })
+    const { job } = await h.cmd('import.resume', { jobId: applied.job.id })
+    assert.equal(job.state, 'completed')
+    const exit = await h.send('/api/strap/exit.json', undefined, h.owner)
+    assert.equal(exit.status, 200)
+    const [original] = exit.value.tables.ik_originals
+    assert.equal(original.name, 'vagaro-customer-list.xlsx')
+    assert.equal(original.size, workbook.length)
+    assert.equal(original.sha256, createHash('sha256').update(workbook).digest('hex'))
+    const identity = { auth: h.auth, owner: h.owner }
+    await h.close()
+    h = undefined
+
+    await command(source, ['export', '--output', archive, '--no-queue'])
+    await command(restored, ['import', '--input', archive, '--yes', '--no-queue'])
+    h = await harness({ root: restored, ...identity })
+    await h.state(identity.owner, 401)
+    const owner = await h.signIn(h.auth.OWNER_EMAIL)
+    await h.enroll(owner)
+    const journal = await h.cmd('import.journal', { jobId: job.id }, owner)
+    assert.equal(journal.job.fingerprint, preview.fingerprint)
+    assert.equal(journal.job.checkpoint, 12)
+    assert.equal(journal.job.state, 'completed')
+    assert.equal(journal.originals[0].name, original.name)
+    assert.deepEqual(Buffer.from(journal.originals[0].original.base64, 'base64'), workbook)
+    assert.equal((await h.state(owner)).people.length, 12)
+  } finally {
+    if (h) await h.close()
+    await rm(temporary, { recursive: true, force: true })
+  }
+})
+
 // Same origin is deliberate: restored owner IDs and an unchanged hostname are
 // insufficient authority to restart billing. Only the excluded live epoch is.
 test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring invoice authority disconnected', { timeout: 180_000 }, async () => {

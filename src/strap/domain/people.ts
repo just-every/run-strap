@@ -7,6 +7,7 @@ import { humanOwner, id, insist, integer, person, text } from './types';
 import { phoneDigits, savePhone } from './checkin';
 import { profileOf, recordProfileChange } from './profiles';
 import { staffChannel } from './staff-actions';
+import { unusedWorkbookIdentity } from '../movein';
 import type { Transaction } from './store';
 
 async function hash(value: string) {
@@ -56,7 +57,11 @@ export async function erasePerson(tx: Transaction, input: Record<string,unknown>
   const args = [previous.id,previous.email,previous.id,previous.id,previous.id];
   const row = await tx.db.prepare(`SELECT CASE WHEN (${unused}) THEN 1 ELSE 0 END AS ok`).bind(...args).first<{ok:number}>();
   insist(row?.ok === 1,'only_unused_uninvited_nonimported_people_can_be_erased',409);
+  const identityHash = await hash(previous.email!.toLowerCase());
+  const workbook = await unusedWorkbookIdentity(tx.db,tx.who,identityHash);
+  insist(workbook,'member_email_in_retained_workbook_use_verified_privacy_erasure',409);
   tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN (${unused}) THEN 1 ELSE 0 END`,...args));
+  tx.sql.push(tx.statement(`INSERT INTO st_assert(value) SELECT CASE WHEN (${workbook.sql}) THEN 1 ELSE 0 END`,...workbook.params));
   const portability = await createPortability({db:tx.db,policy:archivePolicy});
   tx.sql.push(...await portability.redactionStatements(),...await portability.invalidateTransfersStatements());
   tx.sql.push(tx.statement("DELETE FROM st_records WHERE (kind='memberCheckin' AND id=?) OR (kind='memberProfile' AND id=?)",`member-checkin:${previous.id}`,`member-profile:${previous.id}`));
@@ -64,7 +69,7 @@ export async function erasePerson(tx: Transaction, input: Record<string,unknown>
   tx.sql.push(tx.statement("UPDATE st_records SET data=json_set(json_remove(data,'$.before','$.after','$.result','$.requestBasis'),'$.erased',json('true')),version=? WHERE kind='profileChange' AND json_extract(data,'$.personId')=?",tx.state.version+1,previous.id));
   const erasedAt = Date.now();
   tx.sql.push(tx.statement('DELETE FROM st_widget_signup_requests WHERE person_id=? OR lower(email)=lower(?)',previous.id,previous.email));
-  tx.sql.push(tx.statement('INSERT INTO st_erasure_journal(identity_hash,erased_at) VALUES(?,?)',await hash(previous.email!.toLowerCase()),erasedAt));
+  tx.sql.push(tx.statement('INSERT INTO st_erasure_journal(identity_hash,erased_at) VALUES(?,?)',identityHash,erasedAt));
   tx.sql.push(tx.statement("UPDATE st_people SET name='Erased person',email=?,active=0,role='member',version=version+1,erased_at=? WHERE id=?",`erased-${previous.id}@invalid.local`,erasedAt,previous.id));
   return {id:previous.id,erased:true};
 }

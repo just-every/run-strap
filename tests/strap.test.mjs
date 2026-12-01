@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { run } from './harness.mjs'
 import { privacyJourney } from './privacy-journey.mjs'
+import { vagaroImport } from './vagaro-import.mjs'
 
 // Future ISO week keeps the actual time-bound booking rules meaningful.
 export function week() {
@@ -251,6 +252,8 @@ test('Mindbody documented-shape CSV previews, journals originals, applies exact 
   assert.ok(report.includes('Edited by owner') || report.includes(people[0].id))
   assert.ok(report.includes('originalCsv0'))
 }))
+
+test('Vagaro Customer List imports reviewed member rows once in the owner’s studio', () => run(vagaroImport))
 
 test('unused identity erasure clears PII and blocks recreation or CSV reimport', () => run(async h => {
   const p = { name: 'Never joined', email: 'unused@studio.example', role: 'member', active: false }
