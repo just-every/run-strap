@@ -670,7 +670,7 @@
       "executable": false
     },
     "public/brand/app/pages.css": {
-      "sha256": "9e7347fb4faa53eb98b13f6b3f8b63c45b1953d8778260c1f4227fa35900cbdd",
+      "sha256": "15429432b779e2b2824b913ac668aed05fa56cc403240af51e2f4f1c7a7c9729",
       "executable": false
     },
     "public/brand/app/security.js": {
@@ -4002,7 +4002,7 @@
       "executable": false
     },
     "src/strap/ui/leads.ts": {
-      "sha256": "af0832f068bfd2fb8c942418222274b85c4560472124d5dd60846d642ffeab6e",
+      "sha256": "a5e07cb79a389e491a84ca468782c14d3f308adfc94226d981dbada6e8990a04",
       "executable": false
     },
     "src/strap/ui/locations.ts": {
@@ -4046,7 +4046,7 @@
       "executable": false
     },
     "src/strap/ui/people.ts": {
-      "sha256": "4d1be17baf05163eae76f43b2a9e9d73471f6d7c277a78e2e4092e70585460b7",
+      "sha256": "cdc084e770473c108fe191c8baa4641c9e7b9261fb214a5870623087148e4fdf",
       "executable": false
     },
     "src/strap/ui/plan-changes.ts": {
@@ -4522,7 +4522,7 @@
       "executable": false
     },
     "tests/leads-browser.mjs": {
-      "sha256": "d6e121e9e8affc2559981aee040029b492e1e8e5bd4f455ccc3a14e098526d7d",
+      "sha256": "7f8874f4e4783efe12a0ad049ee4d0fa858095f4472af7578e03b933a8cc74cf",
       "executable": false
     },
     "tests/leads-clock.mjs": {

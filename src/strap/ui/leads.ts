@@ -51,7 +51,7 @@ function inquiryReviewPanel(s: any) {
   }).join('');
   return panel('Inquiries to review',body(`<p>Link <a href="${h(url)}">${h(url)}</a> from your studio website.</p>`
     +'<p>Check the submitted email and source history. Approval reuses a matching member profile or creates one. Send any account invitation separately.</p>'
-    +(pending || '<p>No inquiries awaiting review.</p>')));
+    +(pending || '<p>No inquiries awaiting review.</p>')),{className:'inquiry-details'});
 }
 function taskFields(s: any,lead?: any) {
   return select('ownerId','Assigned owner',s.leadOwners.map((o: any)=>[o.id,o.name]),lead?.ownerId ?? s.actor.id)
@@ -85,7 +85,7 @@ export function leadsPage(s: any,query: URLSearchParams) {
         +field('externalMembershipReference','External membership reference',l.externalMembershipReference ?? '')+field('lostReason','Lost reason',l.lostReason ?? '')+textarea('note','Change note','','maxlength="2000"'),'Save follow-up')
       +'<p>Membership records an external outcome with your reference and note. It creates no plan, charge, payment authorization or message.</p>'
       +form('lead.note',back,hidden('id',l.id)+hidden('version',l.version)+request()+textarea('note','Conversation note','','required maxlength="2000"'),'Record conversation','quiet')
-      +`<ol>${history}</ol>`),{id:'lead'})
+      +`<ol>${history}</ol>`),{id:'lead',className:'inquiry-details'})
   }
   return `<div class="page"><div class="page-main"><div class="page-title"><h1>Lead follow-up</h1><p>Assigned next actions and a retained history from inquiry to membership.</p></div>`
     +inquiryReviewPanel(s)
