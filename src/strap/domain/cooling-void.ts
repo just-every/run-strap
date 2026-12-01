@@ -17,7 +17,7 @@ export function voidUnpaidCoolingInvoices(tx:Transaction,c:RecordData){
     tx.put('charge',reversal);voids.push(reversal);
   }
   for(const invoice of list(tx.state,'recurringInvoice').filter(i=>packIds.has(i.packId)&&i.recurringTermsId===c.termsId)){
-    const voidedUnpaidCents=list(tx.state,'charge').filter(r=>r.packId===invoice.packId&&r.reason==='cooling_off_unpaid_void'&&r.cancellationId===c.id).reduce((n,r)=>n-r.amountCents,0);
+    const voidedUnpaidCents=voids.filter(r=>r.reversesChargeId===invoice.chargeId).reduce((n,r)=>n-r.amountCents,0);
     if(voidedUnpaidCents)tx.put('recurringInvoice',{...invoice,status:'void',voidedUnpaidCents,cancellationId:c.id,voidedAt:now()});
   }
   return voids;

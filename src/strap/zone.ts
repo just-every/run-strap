@@ -53,5 +53,11 @@ export const usZones: [string, string][] = [
   ['Pacific/Honolulu', 'Hawaii (Honolulu)'],
 ]
 
+export function timeZoneChoices(...extra: unknown[]): [string, string][] {
+  const known = new Set(usZones.map(([zone]) => zone))
+  const additional = [...new Set(extra.filter(isZone))].filter(zone => !known.has(zone))
+  return [...usZones, ...additional.map((zone): [string, string] => [zone, zoneName(zone)])]
+}
+
 /** "Central time" for America/Chicago; other zones by their IANA name. */
 export const zoneName = (zone: string) => { const known = usZones.find(([id]) => id === zone)?.[1]; return known ? `${known.split(' ')[0].replace(',', '')} time` : zone.replace(/_/g, ' ') }

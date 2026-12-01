@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url'
 
 // Re-execute only this case with one native wall clock for Node, workerd and
 // SQLite's commit fences. Monotonic timers and the host clock are untouched.
-export async function fixedClock(t, file, instant, journey) {
+export async function fixedClock(t, file, instant, journey, { startupToleranceMs = 5000 } = {}) {
   const start = Date.parse(instant), identity = file + '#' + t.name
   if (process.env.STRAP_FIXED_CLOCK_TEST === identity) {
-    assert.ok(Math.abs(Date.now() - start) < 5000, 'test-owned native clock is loaded')
+    assert.ok(Math.abs(Date.now() - start) < startupToleranceMs, 'test-owned native clock is loaded')
     return journey()
   }
   const dir = await mkdtemp(join(tmpdir(), 'strap-fixed-clock-'))

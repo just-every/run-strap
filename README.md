@@ -31,7 +31,9 @@ Strap's run site is live at https://run-strap.com. To run it locally, install Gi
    rer dev just-every/run-strap
    ```
 
-To start it again later, run `cd run-strap && rer dev`.
+From an existing checkout, including a branch you are adapting, run `rer dev` from its root. To start a fresh clone again later, run `cd run-strap && rer dev`.
+
+If you already cloned the repository (for example, to work on a branch), run `rer dev` from that checkout. The repository shorthand above is for a new checkout.
 
 For people who already have Node 22 or later, this is an alternative:
 
@@ -39,9 +41,17 @@ For people who already have Node 22 or later, this is an alternative:
 npx -y @runeditrun/rer dev just-every/run-strap
 ```
 
-RER installs the pinned dependencies and Node 22.20.0, builds the app, migrates local D1 and prepares an owner. First launch can take several minutes. Open the private `RER_OPEN` link printed in the terminal, confirm the owner and click **Finish setup**. Keep that link private. `RER_READY` is the ordinary app address. A repeated `rer dev` resumes or reuses the running app. On a busy Mac, RER may refuse when its 15-second process-ownership inspection times out; retry the same command. This is a launcher limitation, not a completed launch.
+RER installs the pinned dependencies and Node 22.20.0, builds the app, migrates local D1 and prepares a local owner (`owner@run-strap.test` in a checkout named `run-strap`). First launch can take several minutes. Open the private `RER_OPEN` link printed in the terminal. If **Finish setup** appears, tick **I confirm this owner account is ready to use** and submit the form. Keep the link private. `RER_READY` is the ordinary app address. A repeated `rer dev` resumes or reuses the running app. See [Local launch recovery](RUN-LOCALLY.md#local-launch-recovery) if a runtime download fails or the launcher exits before printing `RER_READY`.
 
-For your own owner email, run `rer install just-every/run-strap`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Local development sends no external email. The server keeps running in the background after the command returns; stop it with `rer dev --stop`. If you explicitly launch with `--foreground`, Ctrl-C stops that foreground process. If a saved port is occupied, run `rer dev --port 8899` with an available port. Never expose local development publicly.
+If automatic pnpm or Node acquisition fails in a managed shell, follow the [pinned toolchain fallback](RUN-LOCALLY.md#pinned-toolchain-fallback) and retry from the same checkout.
+
+For your own owner email, run `rer install just-every/run-strap`, then from the checkout `rer setup --owner-email you@example.com` and `rer dev`. Local development sends no external email. In a non-interactive shell, the server normally stays in the background after the command returns. Use `rer dev --stop` to stop it, or Ctrl-C for a foreground launch. If a saved port is occupied, run `rer dev --port 8899` with an available port. Never expose local development publicly.
+
+## Adapt Strap
+
+Follow [Adapt Strap](docs/ADAPT-STRAP.md) to set the business name and colors, change the customer home copy, and configure inquiry routing and follow-up. The [Fernleaf Field Services example](examples/fernleaf-field-services/README.md) works through the flow in its own checkout.
+
+For a build-time profile that changes schedule terminology and categories, follow [Adapting Strap](docs/ADAPTING.md) and run the [Juniper Legal workshop example](examples/juniper-legal/README.md).
 
 ## Run your first week
 
@@ -50,7 +60,9 @@ For your own owner email, run `rer install just-every/run-strap`, then from the 
 3. Open **Classes**. Prepare a Monday-starting week, one row per class: name, room, day, start time on the studio's clock, minutes, spots and instructor. Review the exact draft, then publish it. Times show in the studio's time zone, the US way ("Tue, Oct 20 · 6:00 am"). For a recurring timetable, open **Repeating timetable → Prepare repeating classes**, then choose its date range and repeat interval. Review and publish the exact occurrences before members can book; publication does not create an endless schedule. A published class cannot be silently edited.
 4. Sign in as a member. Acknowledge the current waiver if the owner has published one, then book a class. A full class adds the member to its waitlist without spending a credit. Cancellation before start returns the booked credit once and promotes the first eligible waiting member with a valid credit. Members see their own balances and bookings. An assigned instructor opens **Today** and checks attendees in from the class roster.
 5. An owner can prepare a balance reminder and review its exact wording and balance before approving the text export. Balance reminders remain reviewed text exports. Owners can configure class reminder email timing in **Studio**; member opt-out keeps in-app notices, and failed or unavailable email creates a private follow-up task. SMS and push reminders are not available. Strap does not collect payments. [Agent commands](docs/AGENT-COMMANDS.md) can prepare drafts, while native human owner sessions approve them.
-6. **Import** accepts the [documented Mindbody member CSV shape](docs/MOVE-IN.md). Paste the [synthetic fixture](tests/fixtures/members.csv), preview, review and apply the unchanged CSV. Imports start inactive with no credits or charges. The journal retains original source and supports resume and conflict-preserving undo.
+6. **Import** accepts Mindbody Sales List `.xls`, WellnessLiving All Clients CSV, Vagaro Customer List `.xlsx` and the documented member CSV shape. Preview the file, review the member rows and apply. Imports start inactive with no credits or charges. The journal retains the original source and supports resume and conflict-preserving undo. [Member import guide](docs/MOVE-IN.md)
+7. Open **Leads** and copy the inquiry link to your studio website. Front-desk staff with the member-record creation right can also record an inquiry in **Member records**. In **Leads**, review submissions grouped by email and approve them to link or create the member profile. The profile and reviewed lead show class interest, each source's permission to email about the inquiry, and any linked intro purchase. If the person needs to sign in, send their invitation from **People**.
+8. Create a **Member replies** key in **Agent access**. Members can ask about credits or class times in **My profile → Studio conversation**. Review the cited draft or answer a staff request under **People → Member replies**.
 
 Deactivate a person in **People** to revoke studio access immediately. Revoke preparation keys in **Agent access** and integration keys in **Integrations**. Waiver acknowledgement records receipt of the exact version; it is not a legal signature. The unused-identity erasure shortcut and verified owner privacy requests are documented in [People and access](docs/people.md). Supported used and imported member records can be redacted with explicit financial and document retention decisions. Unsupported related work is refused. Erasure blocks the same identity from being recreated or imported.
 
@@ -89,7 +101,7 @@ Stop local development before deploying: it owns the local state while it runs. 
 
 ## Develop
 
-Package mode pins `@runeditrun/rer@0.2.80`. The committed Base foundation was `c7cb0613120074c5ffca63f610533802afbda6bd`. [Source adaptation](docs/SOURCES.md), [operations](RUN-LOCALLY.md), [agent guide](AGENTS.md).
+The checkout pins its project RER version in [package.json](package.json). The launcher installed above selects that version for project commands. The committed Base foundation was `c7cb0613120074c5ffca63f610533802afbda6bd`. [Source adaptation](docs/SOURCES.md), [operations](RUN-LOCALLY.md), [agent guide](AGENTS.md).
 
 ```sh
 pnpm run test:strap
@@ -99,6 +111,8 @@ rer verify
 ```
 
 Integration tests use real workerd/D1, native invitations/sessions and public HTTP commands, plus the public archive CLI. Build/deploy never run tests. One sharded Verify workflow runs per push commit; the separate lane runs the stranger journey.
+
+For a quick source check, run `SEED_VERIFY_SHARD=source pnpm run verify:app`. The full plan writes browser evidence under the ignored `logs/proof/` directory.
 
 The mark is a sea-glass stability ball with a plum band (`public/brand/mark.svg`; `mark-dark.svg` for dark grounds; hand-tuned `favicon-16.svg` and `favicon-32.svg`). The run site's look (Playfair Display headings in plum, Figtree text, white and sea-glass grounds) has its tokens in `public/site/theme.css`. The app's tokens are in `public/rer-theme.css` (the faces and the theme tokens rer's reader takes) and `public/fonts/fonts.css` (the rest), Strap's shared app components in `public/brand/strap.css`, which also dresses Base's sign-in and setup frames, and the app layout in `src/strap/ui/style.ts`.
 

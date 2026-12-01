@@ -1,0 +1,18 @@
+{
+  "brand": {
+    "name": "Juniper Legal",
+    "primaryColor": "#205647",
+    "purpose": "{deployment} runs practical workplace training for Ontario employers and HR teams."
+  },
+  "schedule": {
+    "title": "Workshops",
+    "item": "Workshop",
+    "book": "Reserve a workshop",
+    "introduction": "Browse workplace training for HR teams and managers. A confirmed reservation uses one training credit."
+  },
+  "classCategory": {
+    "label": "Training topic",
+    "options": ["Workplace investigations", "Respectful workplaces", "Accommodation and return to work"]
+  },
+  "timeZone": "America/Toronto"
+}

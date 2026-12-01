@@ -2,17 +2,17 @@ import { addDays, localDate } from '../zone';
 import { humanOwner, id, insist, integer, now, preparer, record, text, type RecordData } from './types';
 import type { Transaction } from './store';
 import { approveDraft } from './drafts';
-import { checkAllocations, classFields } from './classes';
+import { checkAllocations, classCategory, classFields } from './classes';
 import { classWeek, civilDate, mailBasis, recurrence, seriesBasis, seriesSelection, wallStart } from './series-model';
 import { applyChangeNotices, changeImpact } from './series-effects';
 import { mailNotConfigured, type NoticeContext } from './notices';
 
 export async function prepareSeries(tx: Transaction, input: Record<string,unknown>) {
   preparer(tx.who);
-  const rule = recurrence(tx.state,input), seriesId = id();
+  const rule = recurrence(tx.state,input), seriesId = id(), category = classCategory(input.category);
   const classes = rule.dates.map((date,seriesIndex) => {
     const start = wallStart(date,rule.time,rule.timeZone);
-    return {...classFields(tx,{...input,start,end:new Date(Date.parse(start)+rule.minutes*60_000).toISOString()}),seriesId,seriesIndex,occurrenceDate:date,localDate:date,week:classWeek(date),location:rule.location,timeZone:rule.timeZone};
+    return {...classFields(tx,{...input,start,end:new Date(Date.parse(start)+rule.minutes*60_000).toISOString()}),...category,seriesId,seriesIndex,occurrenceDate:date,localDate:date,week:classWeek(date),location:rule.location,timeZone:rule.timeZone};
   });
   checkAllocations(tx,classes);
   const draft = {id:id(),type:'series',status:'draft',seriesId,rule,classes,basis:(await seriesBasis(tx.state)),createdAt:now(),createdBy:tx.who.id,createdByRole:tx.who.role};

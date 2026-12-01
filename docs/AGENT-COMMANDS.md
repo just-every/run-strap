@@ -24,6 +24,16 @@ Only native human owners manage unavailable intervals, using `scheduling.unavail
 
 `pack.adjust` requires the native human owner session, the pack `id`, whole `creditsDelta` (zero for expiry-only changes), a `reason`, pack-scoped unique `requestId` and current `revision` (`pack.summary.revision`). An optional ISO `expiresAt` changes unused-credit expiration and may explicitly expire it now. A replay of the same request returns its recorded adjustment; a changed request or stale revision is refused. Original purchase terms and money owed remain unchanged. Members read their own `packCreditEvents` and `packs[].summary` in studio state; the owner reads all.
 
+## SUCCESS-008 member replies
+
+In **Agent access**, create a key with the **Member replies** scope. Members use **My profile → Studio conversation** to ask about their credits or a published class time. A free-text message, including a refund or freeze request, goes to the studio staff queue.
+
+- `GET /api/strap/agent/context` returns `{ "inquiries": [{ "id": "INQUIRY_ID", "topic": "credits" }] }` for routine questions that need a draft. The reply key gets this inbox view with eligible inquiry IDs and topics.
+- Post `member.reply.prepare` to `/api/strap/agent/command` with `{ "id": "INQUIRY_ID" }` as input. Strap composes the draft from that member’s unexpired credit packs or the selected published class. The response includes the proposed text and the source record IDs and values. A missing class goes to staff. Use `member.reply.handoff` with the same input to hand an inquiry to staff.
+- The signed-in owner goes to **People → Member replies**, reviews the exact wording and citations, and selects **Send reviewed reply**. If a cited record changes, the inquiry reappears in the agent’s work list and the owner reviews the replacement. Use **Reply as staff** for a manual response. The member sees the sent reply in their studio conversation.
+
+Through the human command route, `member.reply.send` takes the inquiry `id`, a unique `requestId`, and the review `key` from the owner’s queue or a staff-authored `text`. It writes one in-app message. Other studio preparation commands require a Studio preparations key.
+
 ## SCHED-014 booking-change drafts
 
 `booking.change.prepare` accepts `action` (`cancel` or `move`), the booking `id`, target `classId` for a move, `cancelReason` from the studio reason list, the displayed cancellation `terms` key, `mode` (`early` or `late`), a waiver `reason` when needed, and request `channel` (`desk`, `phone`, `inbox`). An optional capacity `override` needs a reason. Courtesy early cancellation may explicitly `suppressNotice` with `suppressionReason`. Preparing changes no booking, credit, fee or notice. The native owner reviews the exact draft under People and approves it once with `booking.change.approve` (`id` = draft id). Changed booking, waiver, capacity, pack, people or policy facts require a fresh draft. Agents cannot approve or execute the change.
@@ -38,7 +48,13 @@ The agent context includes `demand.classes`: source class and booking IDs, usabl
 
 `recommendation.prepare` accepts `action` (`additional`, `retime`, `coverage`), `sourceClassIds` (1–100 published classes, including the target for changes), `reason`, and `proposal`. An additional proposal has the ordinary class fields; a retime names the target `classId` and only new ISO `start`/`end`; coverage names `classId` and only the new `instructorId`, with a current studio service qualification. At least one cited source has the target service. Existing buffers, rooms, spots, closures, booked credits and offer deadlines are checked. Preparation publishes nothing and sends nothing.
 
-The recommendation appears in Prepared class weeks with the cited counts, exact class and member notification. Only the native owner approves with `recommendation.approve`, supplying its `id`, exact `impact` key and displayed `notification` (`in-app-and-email` for affected reservations, otherwise `no-affected-reservations`). No suppression choice is offered. Provider/origin changes or any source, booking, availability or qualification change require a fresh recommendation. Repeating the same approval repeats no publication or notice. The ordinary `classes.publish` command refuses recommendation drafts.
+The recommendation appears in **Prepared class weeks** with the cited counts, exact class and member notification. Only the native owner approves with `recommendation.approve`, supplying its `id`, exact `impact` key and displayed `notification`.
+
+- `in-app-waitlist` publishes an added class and sends each eligible member on the cited waitlists one in-app notice with a booking link. The owner can review the recipients and message before approval.
+- `in-app-and-email` notifies affected reservations about a retiming or coverage change through the app and configured email.
+- `no-affected-reservations` applies when the audience is empty.
+
+Changes to the audience, provider, origin, sources, bookings, availability or qualifications require a fresh recommendation. Repeating an approval leaves the original publication and notices in place. The ordinary `classes.publish` command refuses recommendation drafts.
 
 ## SCHED-005 recurring class reservations
 

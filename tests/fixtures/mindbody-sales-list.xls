@@ -1,0 +1,28 @@
+<!doctype html>
+<html xmlns:x="urn:schemas-microsoft-com:office:excel">
+<head><meta charset="utf-8"><title>Mailing Lists</title></head>
+<body>
+<table>
+<tr><td colspan="7">Mailing Lists — Sales List</td></tr>
+<tr><td><b>Last Name</b></td><td><b>First Name</b></td><td><b>ID</b></td><td><b>Email</b></td><td>Mobile Phone</td><td>Creation Date</td><td>Last Contact Date</td></tr>
+<tr><td>Ríos</td><td>María</td><td style="mso-number-format:'\@'">00042</td><td>MARIA.RIOS@example.test</td><td>(615) 555-0101</td><td>9/3/2024</td><td>11/30/2026</td></tr>
+<tr><td>Cheng, Jr.</td><td>William &quot;Will&quot;</td><td>00043</td><td>will.cheng@example.test</td><td>(615) 555-0102</td><td>10/21/2024</td><td>&nbsp;</td></tr>
+<tr><td>O&rsquo;Connor</td><td>Siobhán</td><td>00044</td><td>siobhan.oconnor@example.test</td><td></td><td>11/1/2024</td><td>10/23/2026</td></tr>
+<tr><td>Nguyễn</td><td>An</td><td>00045</td><td>an.nguyen@example.test</td><td>(615) 555-0103</td><td>12/9/2024</td><td></td></tr>
+<tr><td>古川</td><td>澪</td><td>00046</td><td>mio.furukawa@example.test</td><td></td><td>1/19/2025</td><td>9/25/2026</td></tr>
+<tr><td></td><td>Amara</td><td>00047</td><td>amara@example.test</td><td>(615) 555-0104</td><td>2/4/2025</td><td></td></tr>
+<tr><td>Ben-David</td><td>Noa</td><td>00048</td><td>noa.bendavid@example.test</td><td>(615) 555-0105</td><td>2/17/2025</td><td>11/2/2026</td></tr>
+<tr><td>Vos</td><td>Renée</td><td>00049</td><td>renee.vos@example.test</td><td></td><td>3/10/2025</td><td></td></tr>
+<tr><td>James</td><td>Sam</td><td>00050</td><td>sam.james@example.test</td><td>(615) 555-0106</td><td>5/5/2025</td><td>11/4/2026</td></tr>
+<tr><td>Mercado</td><td>Jules</td><td>00051</td><td>jules.mercado@example.test</td><td>(615) 555-0107</td><td>7/6/2025</td><td></td></tr>
+<tr><td>Hassan</td><td>Leila</td><td>00052</td><td>leila.hassan@example.test</td><td></td><td>8/16/2025</td><td>10/1/2026</td></tr>
+<tr><td>Fox</td><td>Casey</td><td>00053</td><td>casey.fox@example.test</td><td>(615) 555-0108</td><td>9/25/2025</td><td></td></tr>
+<tr><td>Fox</td><td>Casey</td><td>00053</td><td>casey.fox@example.test</td><td>(615) 555-0108</td><td>9/25/2025</td><td></td></tr>
+<tr><td>Park</td><td>Min</td><td>00054</td><td>&nbsp;</td><td>(615) 555-0109</td><td>1/20/2026</td><td></td></tr>
+<tr><td>Patel</td><td>Asha</td><td>00055</td><td>household@example.test</td><td></td><td>2/18/2026</td><td></td></tr>
+<tr><td>Patel</td><td>Ravi</td><td>00056</td><td>household@example.test</td><td></td><td>2/18/2026</td><td></td></tr>
+<tr><td>Steele</td><td>Kai</td><td>00057</td><td>kai.steele@example.test</td><td></td><td>3/10/2026</td><td></td></tr>
+<tr><td>Steel</td><td>Sky</td><td>00057</td><td>sky.steel@example.test</td><td></td><td>4/23/2026</td><td></td></tr>
+</table>
+</body>
+</html>

@@ -84,8 +84,9 @@ export async function coolingRefundCases(h) {
   const ny=await agreement()
   // An issued but unpaid future installment is retained historical invoice evidence.
   // Its debt is created through the ordinary pack sale, never invented as a test balance.
-  const futureSale=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:ny.member.id,credits:10,amountCents:5900,expiresAt:'2099-02-05T07:00:00.000Z'})).id})
-  let state=await h.state(),futurePack=state.packs.find(p=>p.id===futureSale.id),futureCharge=state.charges.find(c=>c.packId===futurePack.id)
+  const futureSale=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:ny.member.id,credits:10,amountCents:5900,initiationFeeCents:1000,expiresAt:'2099-02-05T07:00:00.000Z'})).id})
+  let state=await h.state(),futurePack=state.packs.find(p=>p.id===futureSale.id),futureCharge=state.charges.find(c=>c.packId===futurePack.id&&c.reason!=='initiation_fee')
+  const separateFee=state.charges.find(c=>c.packId===futurePack.id&&c.reason==='initiation_fee')
   const invoiceId=key(),dueAt=plus(start,10)
   await save('pack',{...futurePack,termStartAt:dueAt,createdAt:dueAt,expiresAt:plus(dueAt,30),recurringTermsId:ny.terms.id,invoiceId})
   await save('charge',{...futureCharge,invoiceId,recurringTermsId:ny.terms.id,kind:'recurring-invoice'})
@@ -94,8 +95,11 @@ export async function coolingRefundCases(h) {
   assert.equal(ended.refund.amountCents,25800,'NY cooling-off returns the receipt-backed $199 initiation fee and $59 membership in full')
   const voided=ended.state.recurring.invoices.find(i=>i.id===invoiceId)
   assert.equal(voided.status,'void');assert.equal(voided.voidedUnpaidCents,5900)
+  assert.deepEqual([voided.voidedCents,voided.outstandingCents],[5900,0],'separate fees cannot inflate the invoice void')
+  assert.equal(ended.state.recurring.collectionDays.find(d=>d.day===voided.renewalDay).voidedCents,5900)
   const reversals=ended.state.charges.filter(c=>c.reversesChargeId===futureCharge.id)
   assert.equal(reversals.length,1);assert.equal(reversals[0].amountCents,-5900)
+  assert.equal(ended.state.charges.find(c=>c.reversesChargeId===separateFee.id).amountCents,-1000)
   assert.equal(ended.state.balances.find(b=>b.personId===ny.member.id).balanceCents,0,'the future unpaid debt is void while the paid sale waits for external refund settlement')
 
   for(const region of ['GA','FL','CA']){

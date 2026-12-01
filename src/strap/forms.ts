@@ -28,8 +28,10 @@ function classRow(input: Record<string, unknown>, i: number, week: string, zoneA
   if (!clock.test(get('time'))) fail(`Choose a start time for class ${i + 1}`)
   if (!Number.isInteger(minutes) || minutes < 5 || minutes > 600) fail(`Enter a length in minutes for class ${i + 1}`)
   const locationId = get('locationId'), start = localInstant(addDays(week, day), get('time'), zoneAt(locationId))
+  const category = get('category')
   return {
     ...(locationId ? { locationId } : {}), title: get('title'), service: get('service') || get('title'), room: get('room'), equipment: get('equipment').split(/\r?\n/).map(value => value.trim()).filter(Boolean),
+    ...(category ? { category } : {}),
     bufferBeforeMinutes: Number(get('bufferBeforeMinutes')), bufferAfterMinutes: Number(get('bufferAfterMinutes')),
     start, end: new Date(Date.parse(start) + minutes * 60_000).toISOString(),
     capacity: Number(get('capacity')), ...(get('onlineCapacity') ? { onlineCapacity: Number(get('onlineCapacity')) } : {}), instructorId: get('instructorId'),
@@ -120,6 +122,17 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
     if(name==='retail.return') input.restock=input.restock==='true';
     if(name==='drawer.close') {input.denominations=Object.keys(input).filter(k=>k.startsWith('denom_')).map(k=>({cents:Number(k.slice(6)),count:Number(input[k])}));for(const k of Object.keys(input))if(k.startsWith('denom_'))delete input[k];}
     if(input.sessionId==='') delete input.sessionId;
+  }
+  if (name === 'retail.cart.preview' || name === 'retail.cart.checkout') {
+    const items = Object.entries(input).filter(([key]) => key.startsWith('qty_'));
+    input.items = items.filter(([,quantity]) => quantity !== '' && Number(quantity) !== 0)
+      .map(([key,quantity]) => ({skuId:key.slice(4),quantity:Number(quantity)}));
+    for (const [key] of items) delete input[key];
+    if (!input.catalogVersionId) delete input.catalogVersionId;
+    if (input.dropInPrice) input.dropInCents = cents(input.dropInPrice,'drop-in price');
+    delete input.dropInPrice;
+    if (name === 'retail.cart.checkout') input.expectedCents = Number(input.expectedCents);
+    return input;
   }
   if(name === 'intake.form.publish') {
     input.required=input.required === 'true';
@@ -242,6 +255,7 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
   if (name === 'lead.success.rule.save') {input.maxPer30Days=Number(input.maxPer30Days);input.version=Number(input.version);input.enabled=input.enabled === 'true';}
   if (name === 'lead.recovery.rule.save') { for(const key of ['minVisits','missedWeeks','lookbackWeeks'])input[key]=Number(input[key]);input.enabled=input.enabled === 'true'; }
   if (name.startsWith('lead.')) {
+    if (name==='lead.capture.desk' && ['true','false'].includes(String(input.contactAllowed))) input.contactAllowed=input.contactAllowed==='true';
     if ('version' in input) input.version=Number(input.version)
     if (input.dueAt) input.dueAt=String(input.dueAt)+'Z'
     for (const key of ['bookingId','externalMembershipReference','lostReason','note']) if (input[key]==='') delete input[key]
@@ -259,6 +273,14 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
     const mode = String(input.mode), cancellation = {treatment:String(input.cancellation),...(input.cancellation === 'flat' ? {amountCents:cents(input.cancellationAmount,'canceled-class pay')} : {})}
     const rate = mode === 'tiered' ? {tiers:String(input.tiers ?? '').split(/\r?\n/).filter(line=>line.trim()).map(line=>{const [limit,amount,...extra]=line.split(',');if(extra.length || !amount) fail('Enter one inclusive limit and USD amount per tier'); return {upTo:limit.trim()==='*'?null:Number(limit.trim()),rateCents:cents(amount,'the tier rate')}})} : {rateCents:cents(input.rate,'the teaching rate')}
     return {instructorId:input.instructorId,service:input.service,effectiveAt:String(input.effectiveAt)+'Z',mode,...rate,minimumCents:cents(input.minimum,'the guaranteed minimum'),cancellation,...(String(input.substituteRate ?? '').trim() ? {substitute:{mode:'flat-class',rateCents:cents(input.substituteRate,'the substitute rate'),minimumCents:0}} : {})}
+  }
+  if (name === 'pay.commission.rule.save') {
+    const { skuId, mode } = input, effectiveAt = String(input.effectiveAt) + 'Z';
+    if (mode === 'flat') return { skuId, mode, effectiveAt, amountCents: cents(input.rate, 'the flat commission') };
+    const rate = String(input.rate ?? '').trim();
+    if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(rate)) fail('Enter a percentage with up to two decimal places');
+    const [whole, fraction = ''] = rate.split('.');
+    return { skuId, mode, effectiveAt, basisPoints: Number(whole) * 100 + Number(fraction.padEnd(2, '0')) };
   }
   if (name === 'pay.adjust') {
     const amount=String(input.adjustment ?? '').trim(), negative=amount.startsWith('-')

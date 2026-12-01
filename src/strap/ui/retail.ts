@@ -12,6 +12,8 @@ import {
   table,
 } from "./shared";
 import { localDate } from "../zone";
+import { deskCartPanel } from "./desk";
+import { deskCartReceipt } from "./receipts";
 const breakable = (value: unknown) => {
   const chars = [...String(value ?? "")];
   let output = "";
@@ -27,13 +29,22 @@ const path = "/app/retail",
 const req = () => hidden("requestId", crypto.randomUUID());
 const detail = (title: string, html: string) =>
   `<details class="more"><summary>${breakable(title)}</summary><div class="panel-body">${html}</div></details>`;
-export function retailPage(s: any, query: URLSearchParams) {
+export function retailPage(s: any, query: URLSearchParams, review: any) {
   const desk = s.actor.role !== "owner";
   const canSell = !desk || s.retailPermissions?.sale;
   const canRefund = !desk || s.retailPermissions?.refund;
   const merchandiseSale = !desk || s.retailPermissions?.merchandiseSale;
   const merchandiseRefund = !desk || s.retailPermissions?.merchandiseRefund;
   if (desk) s = {...s,people:s.retailPeople ?? [],locations:s.retailLocations ?? []};
+  const receipts: any[] = s.retail?.cartReceipts ?? [];
+  if (query.has("receipt")) {
+    const receipt = receipts.find((r) => r.id === query.get("receipt"));
+    return `<div class="page single"><div class="page-main">${panel(
+      "Front-desk receipt", receipt ? deskCartReceipt(s,receipt) : emptyLine("This receipt is unavailable."),
+      {id:"desk-cart-receipt"},
+    )}<p><a href="${path}#desk-cart">Back to front-desk sales</a></p></div></div>`;
+  }
+  if (review?.status === 'desk_cart_review') return `<div class="page single"><div class="page-main">${deskCartPanel(s,query,review)}</div></div>`;
   const r = s.retail ?? {
       skus: [],
       suppliers: [],
@@ -512,5 +523,7 @@ export function retailPage(s: any, query: URLSearchParams) {
         )
       : emptyLine("No stock movements."),
   );
-  return `<div class="page single"><div class="page-main"><div class="page-title"><h1>Inventory and drawers</h1><p>Receive, sell, transfer and reconcile studio retail.</p></div>${catalog}${desk ? "" : setup}${sales}${gifts}${desk ? "" : drawers + cashTrail + trail}</div></div>`;
+  const receiptHistory = receipts.length ? panel("Recent front-desk receipts",body("<ul>" + receipts.slice(-10).reverse().map(r =>
+    `<li><a href="${path}?receipt=${encodeURIComponent(r.id)}#desk-cart-receipt">${breakable(r.reference)} · ${money(r.amountCents)}</a></li>`).join("") + "</ul>")) : "";
+  return `<div class="page single"><div class="page-main"><div class="page-title"><h1>Inventory and drawers</h1><p>Receive, sell, transfer and reconcile studio retail.</p></div>${deskCartPanel(s,query,review)}${receiptHistory}${catalog}${desk ? "" : setup}${sales}${gifts}${desk ? "" : drawers + cashTrail + trail}</div></div>`;
 }

@@ -1,0 +1,17 @@
+{
+  "customerHome": {
+    "title": "Your service appointments",
+    "description": "Review appointment offers from Fernleaf and manage your upcoming property visits."
+  },
+  "inquiries": {
+    "category": {
+      "label": "Crew route",
+      "options": [
+        { "id": "east", "label": "Eastside maintenance" },
+        { "id": "west", "label": "Westside commercial" },
+        { "id": "projects", "label": "Seasonal and enhancement projects" }
+      ]
+    },
+    "defaultNextAction": "Call to schedule a site walk and confirm property access"
+  }
+}

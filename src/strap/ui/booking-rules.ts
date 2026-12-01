@@ -19,12 +19,13 @@ export function windowState(c: any, priority: boolean): 'open' | 'not-open' | 'c
 export function ruleLine(s: any, c: any) {
   const w = c.bookingWindow
   if (!w) return ''
+  const local = (at: string) => when(s, at, c.timeZone)
   const plan = w.plan ? `Your ${h(w.plan)} plan’s rule: ` : ''
-  const opens = w.opensAt ? `Booking opens ${when(s, w.opensAt)}${w.priorityOpensAt ? ` (priority packs ${when(s, w.priorityOpensAt)})` : ''}; ` : ''
-  const closes = (opens ? '' : 'Booking ') + (time(w.closesAt) === time(c.start) ? 'closes when class starts.' : `closes ${when(s, w.closesAt)}.`)
+  const opens = w.opensAt ? `Booking opens ${local(w.opensAt)}${w.priorityOpensAt ? ` (priority packs ${local(w.priorityOpensAt)})` : ''}; ` : ''
+  const closes = (opens ? '' : 'Booking ') + (time(w.closesAt) === time(c.start) ? 'closes when class starts.' : `closes ${local(w.closesAt)}.`)
   const late = w.lateCancelReturnsCredit ? (w.lateCancelFeeCents ? `later the credit returns and a ${money(w.lateCancelFeeCents)} late fee is added` : '') : `later the credit is kept${w.lateCancelFeeCents ? ` and a ${money(w.lateCancelFeeCents)} late fee is added` : ''}`
   const cancel = !w.cancelCutoffHours || !late ? ' Cancel any time before class for your credit back.'
-    : time(w.cutoffAt) <= now() ? ` The cancel cutoff has passed: ${late.replace(/^later /, '')}.` : ` Cancel by ${when(s, w.cutoffAt)} for your credit back; ${late}.`
+    : time(w.cutoffAt) <= now() ? ` The cancel cutoff has passed: ${late.replace(/^later /, '')}.` : ` Cancel by ${local(w.cutoffAt)} for your credit back; ${late}.`
   const noShow = w.noShowFeeCents ? ` Missing class without cancelling uses the credit and adds a ${money(w.noShowFeeCents)} no-show fee.${w.noShowGraceMinutes ? ` No-show marking starts ${w.noShowGraceMinutes} minutes after class start.` : ''}` : ''
   return `<small class="rule">${plan}${opens}${closes}${cancel}${noShow}</small>`
 }

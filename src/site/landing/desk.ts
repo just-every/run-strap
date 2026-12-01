@@ -24,7 +24,7 @@ const stillLife = raw(`<svg class="still" viewBox="0 0 460 300" role="img" aria-
 export const desk = html`<section class="band desk" aria-labelledby="desk-title"><div class="wrap desk-grid">
   <div class="desk-copy">
     ${heading('desk-title', 'Front desk · Wed Oct 21 · 9:30 am', 'The 9:30 rush, at one desk.')}
-    <p class="lede lede-lg">Check-ins, waivers, walk-ins, fees and retail on the desk tablet, while the class fills.</p>
+    <p class="lede lede-lg">Check in members, handle waivers and sell a walk-in drop-in with merchandise in one cart.</p>
     ${stillLife}
   </div>
   <figure class="tablet" aria-label="The desk tablet: today's 9:30 roster and Lena Ortiz's cart">
@@ -32,9 +32,8 @@ export const desk = html`<section class="band desk" aria-labelledby="desk-title"
       <article class="pane roster"><h3>Mat Yoga 9:30 · Leah Grant</h3><p class="pane-sub">18 of 20 here</p>
         <ul>${roster.map(r => html`<li>${avatar(r.i)}<span class="who"><b>${r.name}</b><span>${r.line}</span></span>${r.pill ? html`<span class="pill pill-amber">${r.pill}</span>` : check()}</li>`)}</ul></article>
       <article class="pane cart"><h3>Cart · Lena Ortiz</h3>
-        <dl class="cart-lines"><div><dt>Grip socks ×2</dt><dd>$36.00</dd></div><div class="total"><dt>Total</dt><dd>$36.00</dd></div></dl>
-        <p class="pay-btn">Record sale</p><p class="cart-note">Receipt recorded · stock updated</p>
-        <p class="cart-dropin"><span>Drop-in $28.00 · paid at sign-in</span>${check()}</p></article>
+        <dl class="cart-lines"><div><dt>Mat Yoga drop-in</dt><dd>$28.00</dd></div><div><dt>Grip socks ×2</dt><dd>$36.00</dd></div><div class="total"><dt>Total</dt><dd>$64.00</dd></div></dl>
+        <p class="pay-btn">Record sale</p><p class="cart-note">Spot booked · receipt issued · stock updated</p></article>
     </div>
   </figure>
 </div></section>`

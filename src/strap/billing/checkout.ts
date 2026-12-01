@@ -1,4 +1,4 @@
-import { balance } from '../domain/money';
+import { balance, unallocatedReceiptCents } from '../domain/money';
 import { load, loadSystem, Transaction } from '../domain/store';
 import { DomainError, humanOwner, insist, list, now, person, record, text, type Actor, type RecordData, type State } from '../domain/types';
 import { connection, digest, keyDigest, reviewedConnection as reviewed, fenceConnection as fence, type BillingBindings, type Json } from './model';
@@ -23,7 +23,9 @@ function noReceipts(state: State,invoice: RecordData) {
   const allocations = list(state,'contractPrepayment');
   insist(!allocations.some(a=>a.packId === invoice.packId || invoice.chargeIds.includes(a.chargeId)),'billing_pack_already_paid',409);
   insist(!list(state,'payment').some(p=>p.personId === invoice.personId && p.amountCents > 0 &&
-    (p.packId === invoice.packId || invoice.chargeIds.includes(p.chargeId) || !p.chargeId && allocations.filter(a=>a.paymentId === p.id).reduce((n,a)=>n+a.amountCents,0) < p.amountCents)),'billing_receipts_need_reconciliation',409);
+    (p.packId === invoice.packId || invoice.chargeIds.includes(p.chargeId)
+      || p.cartLines?.some((line: RecordData) => invoice.chargeIds.includes(line.chargeId))
+      || !p.chargeId && unallocatedReceiptCents(p,allocations) > 0)),'billing_receipts_need_reconciliation',409);
 }
 function source(state: State,invoice: RecordData) {
   person(state,invoice.personId,false); // Erasure must never recreate member-linked records.

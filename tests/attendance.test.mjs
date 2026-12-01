@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
+import { offlineCheckinBrowser } from './offline-checkin-browser.mjs'
+
+test('APP-004: mobile roster check-ins reconcile once after reconnect and show booking and permission conflicts', () => run(offlineCheckinBrowser))
 
 const minute = 60_000, hour = 60 * minute
 const at = offset => new Date(Math.ceil((Date.now() + offset) / minute) * minute).toISOString()

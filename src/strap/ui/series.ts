@@ -5,6 +5,8 @@ import { clock, dayOf, dayShort, studioToday, when } from './format';
 import { body, cell, emptyLine, field, form, h, hidden, owner, panel, person, rows, select as controlSelect, statusPill, table, textarea } from './shared';
 import { delivery } from './closures';
 import { icon } from './icons';
+import { categoryField, categoryLine } from './class-category';
+import { profile, scheduleCopy } from '../profile';
 
 const select = (name: string,label: string,choices: [unknown,unknown][],value: unknown = '',attrs = 'required') => controlSelect(name,label,choices,value,`${attrs} aria-label="${h(label)}"`);
 const back = '/app/classes#timetable';
@@ -14,15 +16,16 @@ import { locationChoices, manyLocations } from './facts';
 function fields(s: any,c: any = {}) {
   const teachers = rows(s,'people').filter(p => p.active && p.role === 'instructor');
   return (manyLocations(s) && !c.start ? select('locationId','Location',locationChoices(s),'studio') : '')
-    + `<div class="row2">${field('title','Class name',c.title ?? '', 'text','required maxlength="160"')}${field('service','Service',c.service ?? '', 'text','maxlength="160"')}</div>`
+    + `<div class="row2">${field('title',`${scheduleCopy.item} name`,c.title ?? '', 'text','required maxlength="160"')}${field('service','Service',c.service ?? '', 'text','maxlength="160"')}</div>`
+    + (c.start ? '' : categoryField('category'))
     + `<div class="row2">${field('time','Local start time',c.start ? new Intl.DateTimeFormat('en-GB',{timeZone:c.timeZone ?? s.studio.timeZone,hourCycle:'h23',hour:'2-digit',minute:'2-digit'}).format(new Date(c.start)) : '09:00','time','required')}${field('minutes','Minutes',c.start ? (Date.parse(c.end)-Date.parse(c.start))/60_000 : 50,'number','required min="5" max="600"')}</div>`
     + `<div class="row2">${select('instructorId','Instructor',teachers.map(p => [p.id,p.name]),c.instructorId ?? teachers[0]?.id)}${field('room','Room',c.room ?? '', 'text','maxlength="100"')}</div>`
     + `<div class="row2">${field('capacity','Total capacity',c.capacity ?? 12,'number','required min="1" max="1000"')}${field('onlineCapacity','Online capacity',c.onlineCapacity ?? c.capacity ?? 12,'number','required min="0" max="1000"')}</div>`
-    + textarea('equipment','Equipment / reformers (one name per line)',(c.equipment ?? []).join('\n'),'rows="2"')
+    + textarea('equipment',profile.schedule ? 'Equipment (one name per line)' : 'Equipment / reformers (one name per line)',(c.equipment ?? []).join('\n'),'rows="2"')
     + `<div class="row2">${field('bufferBeforeMinutes','Preparation minutes',c.bufferBeforeMinutes ?? 0,'number','min="0" max="1440"')}${field('bufferAfterMinutes','Cleanup minutes',c.bufferAfterMinutes ?? 0,'number','min="0" max="1440"')}</div>`;
 }
 function facts(s: any,c: any) {
-  return `${h(c.title)} · ${h(whenClass(s,c))}<br><small>${h(c.location)} · ${h(c.room)} · ${h(c.instructorName)} · ${h(c.capacity)} total / ${h(c.onlineCapacity)} online · ${(Date.parse(c.end)-Date.parse(c.start))/60_000} min</small>${allocationDetails(c)}`;
+  return `${h(c.title)} · ${h(whenClass(s,c))}<br><small>${h(c.location)} · ${h(c.room)} · ${h(c.instructorName)} · ${h(c.capacity)} total / ${h(c.onlineCapacity)} online · ${(Date.parse(c.end)-Date.parse(c.start))/60_000} min</small>${categoryLine(c)}${allocationDetails(c)}`;
 }
 function publishPreview(s: any,d: any) {
   return `<p>${h(d.rule.location)} · ${h(zoneName(d.rule.timeZone))} · every ${h(d.rule.intervalWeeks)} week(s) through ${h(d.rule.endDate)}. Local start stays ${h(d.rule.time)} across daylight saving.</p>`

@@ -61,6 +61,8 @@ Binary columns use null or `{ "encoding": "hex", "storageType": "blob" | "text",
 | `packCreditEvent` | Person/pack IDs, revision, grant/reserve/restore/consume/adjust/transfer/opening event, signed credit delta, remaining/expiry after event, optional class/booking IDs and actor provenance. Legacy openings can contain reservation booking IDs. A PLAN-002 plan's events hold and release visits with a zero credit delta. |
 | `charge` | Person and pack IDs, exact amount cents and creation time. |
 | `payment` | ATT-002 fee receipts retain `chargeId` and `bookingId`; a waived fee retains its negative charge with `reversesChargeId` and reason. Person ID, exact received cents, unique external receipt reference and recorder. This records received money; it is not an instruction to collect it. |
+| `retailCommissionRule` | Immutable SKU rate with the calculation mode, flat cents per unit or percentage in basis points, UTC effective instant, creation instant and creator id. |
+| `retailCommission` | Dated earning or reversal with the original seller's opaque `actorId` and optional `staffId`, source SKU, sale, optional return, and rule IDs. Retains the item label, rate, quantity, signed net retail cents and signed commission cents. Use the entry's `createdAt` for its pay period. |
 | `booking` | Person/class IDs, optional pack ID, booking/waitlist/cancellation state and times, FIFO sequence, check-in attribution (actor, role, `checkinChannel` of roster, self, kiosk, kiosk_scan or desk_scan, and the opaque `kioskId` for kiosk check-ins) and refund flag. |
 | `staffAction` | STAFF-006 canonical staff action for a current member command without a SCHED-014 action: actor/role/right/person/channel, before/after effect and optional request identity. Raw check-in codes and native authentication tokens are not copied into this audit. |
 | `waiverLaunch` | STAFF-006 request intent linking a person and exact waiver version, requester, channel and request identity. It records a request, not delivery or acknowledgment. The installation-local dispatch table is excluded; imports/restores never send these requests. |
@@ -101,6 +103,12 @@ Signed-waiver execution and media storage do not exist in today's studio schema.
 Native recovery remains the separate guarded `rer export` / `rer import` workflow described in [README](../README.md#back-up-and-restore), including empty-destination checks and the later-erasure-journal fence. This portable JSON is not a native archive or a replacement for that restore validation. Neither an older offline bundle nor an older native archive can discover a later erasure without later evidence.
 
 Repeating timetables retain `series` records and each occurrence’s `seriesId`; series `classIds` identify its classes. Approved change drafts retain before/after classes and bookings, with `seriesChangeId` on their booking actions and notices. Scoped cancellations retain `seriesCancellation` and its `closureId`/`closureIds`; the shared closure lists its selected `classIds`. These relationships are listed in the manifest alongside the existing booking, credit, actor and delivery provenance.
+
+An optional schedule category travels as `category` in the class's `st_records.data` JSON object and in the reviewed draft's class entries. Preserve the exact text alongside each class and its draft link. The installation profile supplies the picker label and choices separately from studio records.
+
+## Inquiry routing
+
+An optional `category` in each `lead` record holds the configured option ID. The `leadEvent` records retain it in their before and after snapshots when assigned. Keep the ID and event snapshots when reconstructing an inquiry. Display labels and the first-task default come from the installation’s source settings. Keep those settings with the business checkout to resolve the same labels after restore. An unrecognized ID remains visible and filterable by its stored value.
 
 ## Typed-affirmation files and tax records
 

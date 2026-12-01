@@ -13,7 +13,8 @@ import { classRemindersPanel, reminderTasksPanel } from './class-reminders'
 import { messageTemplatesPanel } from './message-settings'
 // Studio settings: the location name people see and the time zone every class
 // time is entered and read in. Before they are set, Today asks for them first.
-import { usZones, zoneName } from '../zone'
+import { timeZoneChoices, zoneName } from '../zone'
+import { profile } from '../profile'
 import { body, field, form, h, panel, select } from './shared'
 import { rulesPanel } from './booking-rules'
 import { spotsPanel } from './spots'
@@ -21,7 +22,7 @@ import { kiosksPanel } from './checkin'
 import { memberMailPanel, waitlistPanel } from './waitlist'
 import { locationsPanel } from './locations'
 
-const fields = (s: any) => `<div class="row2">${field('location', 'Location name', s.studio?.location ?? '', 'text', 'required maxlength="80" autocomplete="off" placeholder="East Nashville"')}${select('timeZone', 'Time zone', [['', 'Choose the studio’s time zone'], ...usZones], s.studio?.timeZone ?? '')}</div>`
+const fields = (s: any) => `<div class="row2">${field('location', 'Location name', s.studio?.location ?? '', 'text', `required maxlength="80" autocomplete="off"${profile.brand ? '' : ' placeholder="East Nashville"'}`)}${select('timeZone', 'Time zone', [['', 'Choose the studio’s time zone'], ...timeZoneChoices(profile.timeZone, s.studio?.timeZone)], s.studio?.timeZone ?? '')}</div>`
 
 /** The first-run card on Today. */
 export const studioSetup = (back: string) => `<section class="panel setup-card"><h2>Set up your studio</h2><p>Name the location and choose its time zone. Class times are entered and shown on this clock, for you, your instructors and your members.</p>${form('studio.save', back, fields({}), 'Save studio')}</section>`

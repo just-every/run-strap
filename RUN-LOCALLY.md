@@ -43,6 +43,39 @@ with exit 3 and a message naming the field.
   `rer deploy --site --dry-run` prints the site Worker, custom domains and www
   redirect it would create, with no provider request.
 
+## Pinned toolchain fallback
+
+If the launcher cannot download pnpm or the exact Node release and your shell
+already has a working npm registry connection, run this from the checkout root.
+It reads the checkout’s pins and uses the npm cache for the exact packages:
+
+```sh
+strap_node="$(cat .node-version)"
+strap_pnpm="$(node -p 'require("./package.json").packageManager')"
+npm exec --yes --package="node@$strap_node" --package="$strap_pnpm" -- rer dev
+```
+
+The same prefix works with `rer setup`, `rer verify`, and `pnpm run typecheck`.
+Keep the launcher’s directory on PATH. An existing Node installation may be new
+enough for the launcher while still differing from the exact project runtime.
+
+### Linux containers that leave exited workers behind
+
+If setup prints `Your application is running locally` and then fails at that
+same step after about a minute, check `ps -p 1 -o comm=` and
+`ps -eo stat,comm`. In a container whose PID 1 does not reap orphaned children,
+an exited `workerd` process can remain in state `Z` and hold up RER’s setup
+cleanup. Run the same checkout under a subreaper. With `tini` installed from
+your system package manager:
+
+```sh
+tini -s -- rer dev --foreground
+```
+
+If you also need the pinned toolchain fallback above, replace its trailing
+`rer dev` with `tini -s -- rer dev --foreground`. Keep that terminal open
+while using the app. RER keeps the owner and database from the earlier attempt.
+
 ## Install for a real owner
 
 To install with a real owner mailbox, run the verbs yourself from the runnable
@@ -54,6 +87,40 @@ rer install
 rer setup --owner-email you@example.com
 rer dev
 ```
+
+## Local launch recovery
+
+On a cloud machine the launcher can reach the npm registry while its automatic
+pnpm or Node download fails. If npm is available, install the exact versions from
+`package.json` into user-owned directories and retry in the same shell:
+
+```sh
+npm install --prefix "$HOME/.rer/manual-toolchain/node-22.20.0" --no-save node@22.20.0
+npm install --prefix "$HOME/.rer/manual-toolchain/pnpm-10.12.4" --no-save pnpm@10.12.4
+export PATH="$HOME/.rer/manual-toolchain/node-22.20.0/node_modules/.bin:$HOME/.rer/manual-toolchain/pnpm-10.12.4/node_modules/.bin:$HOME/.local/bin:$PATH"
+node --version
+pnpm --version
+rer dev
+```
+
+Run project tests and checks from the same shell. If launch exits before
+`RER_READY`, inspect the newest `.seed/installer/commands-*/install.log` locally
+for the last successful step. Keep installer logs and private owner links out of
+issue reports and commits. A busy Mac can time out during process inspection.
+Retry the same command to resume.
+
+On Linux, an installer log can reach `Your application is running locally`
+while the outer command exits with `Your application is running locally failed
+(Error)`. If the container's PID 1 does not reap orphaned processes, the
+launcher cannot confirm cleanup of the temporary setup server. Use an init
+that reaps children or run with Tini installed:
+
+```sh
+tini -s -- rer dev --foreground
+```
+
+This resumes the saved owner and local data. In another shell use the private
+launch link once `RER_READY` appears. Ctrl-C or `rer dev --stop` ends the server.
 
 Commands that run project work select the exact Node version declared by the
 project. They use an exact matching installed runtime or a checksum-verified

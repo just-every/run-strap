@@ -1,3 +1,4 @@
+import { customization } from '../customization'
 import { payoutsPage } from './payout-reconciliation';
 import { coursesPage } from './courses'
 import { timeClockPage } from './time-clock'
@@ -27,6 +28,7 @@ import { packsPage } from './packs'
 import { householdPage, householdsPage } from './households'
 import { peoplePage } from './people'
 import { emptyState, h, owner, rows } from './shared'
+import { scheduleCopy } from '../profile'
 import { shell, tabs, topBar } from './shell'
 import { studioPage } from './studio'
 import { successRail } from './success'
@@ -39,11 +41,11 @@ export async function renderApp(state: any, target: string, notice: { message?: 
   if (!notice.message && state.actor.role === 'member' && rows(state,'bookings').some(b => b.id === query.get('bookingResult') && b.personId === state.actor.personId && b.status === 'waitlisted')) notice = {...notice,message:'This class is full. You are on the waitlist; no credit was used.'}
   const allowed = tabs(state).some(t => t.href === current) || (owner(state) && ['/app/studio','/app/payouts'].includes(current))
   const desk = state.actor.role !== 'member'
-  const title = current === '/app/payouts' ? 'Payment reconciliation' : current === '/app' ? (desk ? 'Today' : 'Classes') : current === '/app/studio' ? 'Studio' : tabs(state).find(t => t.href === current)?.label ?? 'Page unavailable'
+  const title = current === '/app/payouts' ? 'Payment reconciliation' : current === '/app' ? (desk ? 'Today' : (customization.customerHome?.title ?? scheduleCopy.title)) : current === '/app/studio' ? 'Studio' : tabs(state).find(t => t.href === current)?.label ?? 'Page unavailable'
   const content = !allowed
     ? `<div class="page single"><section class="panel">${emptyState('alert', 'Page unavailable', 'Your role cannot open this page.', '<a class="btn" href="/app">Back to Today</a>')}</section></div>`
-    : current === '/app' ? (desk ? today(state, query, owner(state) ? successRail(state, query) : '') : memberHome(state))
-      : current === '/app/payouts' ? payoutsPage(state) : current === '/app/courses' ? coursesPage(state) : current === '/app/time-clock' ? timeClockPage(state) : current === '/app/retail' ? retailPage(state,query) : current === '/app/intake' ? intakePage(state,query,notice) : current === '/app/tuition' ? familyTuitionPage(state,query) : current === '/app/classes' ? classesPage(state, query)
+    : current === '/app' ? (desk ? today(state, query, owner(state) ? successRail(state, query) : '') : memberHome(state, query))
+      : current === '/app/payouts' ? payoutsPage(state) : current === '/app/courses' ? coursesPage(state) : current === '/app/time-clock' ? timeClockPage(state) : current === '/app/retail' ? retailPage(state,query,notice.result) : current === '/app/intake' ? intakePage(state,query,notice) : current === '/app/tuition' ? familyTuitionPage(state,query) : current === '/app/classes' ? classesPage(state, query)
         : current === '/app/households' ? householdsPage(state) : current === '/app/household' ? householdPage(state)
         : current === '/app/profile' ? memberProfilePage(state) : current === '/app/substitutions' ? substitutionsPage(state,notice) : current === '/app/referrals' ? referralsPage(state) : (current === '/app/leads' || current === '/app/offers') ? leadsPage(state,query) : current === '/app/people' ? peoplePage(state, query)
           : current === '/app/makeups' ? `<div class="page single"><div class="page-main"><div class="page-title"><h1>Absences and makeups</h1></div>${makeupsPanel(state)}</div></div>` : current === '/app/packs' ? packsPage(state, query)
@@ -64,6 +66,8 @@ export async function renderApp(state: any, target: string, notice: { message?: 
   const paymentHandoff=state.actor.role==='member' && handoff?.type==='setup.start' && handoff?.status==='succeeded' && typeof handoff.launchURL==='string' && handoff.launchURL.startsWith('https://checkout.stripe.com/') ? `<div class="notice"><p>Your private test card setup is ready. Continue personally with Stripe; no payment will be collected.</p><a class="btn" rel="noreferrer" href="${h(handoff.launchURL)}">Continue to Stripe test card setup</a></div>` : '';
   const checkoutHandoff=state.actor.role==='owner' && handoff?.launchURL?.startsWith('https://checkout.stripe.com/') && handoff?.type!=='setup.start' ? `<div class="notice"><p>The private hosted test payment is ready. The payer completes it personally with Stripe.</p><a class="btn" rel="noreferrer" href="${h(handoff.launchURL)}">Continue to Stripe test payment</a></div>` : '';
   const widgetContinuation=state.widgetReturn ? `<div class="notice" role="status"><p>Selected class: ${h(state.widgetReturn.title)}. No seat is held; current booking rules still apply.</p><a href="${h(state.widgetReturn.url)}">Return to selected class</a></div>` : '';
-  const notices = `${widgetContinuation}${billingHandoff}${freezeHandoff}${paymentHandoff}${checkoutHandoff}${signingHandoff}${bulkResult(notice)}${notice.error ? `<div class="notice error" data-app-notice tabindex="-1" role="alert">${h(notice.error)}</div>` : ''}${notice.message ? `<div class="notice" data-app-notice tabindex="-1" role="status">${h(notice.message)}</div>` : ''}`
+  const coverageInvitation = current === '/app' && state.actor.role === 'instructor' && state.substitutions?.invitations.some((i: any) => i.current && i.status === 'invited')
+    ? '<div class="notice"><a href="/app/substitutions">Review your coverage invitations</a></div>' : '';
+  const notices = `${widgetContinuation}${coverageInvitation}${billingHandoff}${freezeHandoff}${paymentHandoff}${checkoutHandoff}${signingHandoff}${bulkResult(notice)}${notice.error ? `<div class="notice error" data-app-notice tabindex="-1" role="alert">${h(notice.error)}</div>` : ''}${notice.message ? `<div class="notice" data-app-notice tabindex="-1" role="status">${h(notice.message)}</div>` : ''}`
   return new Response(shell(state, current, title, topBar(state, day, checkIn), content, notices), { status: allowed ? 200 : 403, headers: security })
 }

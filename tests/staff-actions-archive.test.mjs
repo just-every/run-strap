@@ -17,6 +17,8 @@ async function archive(root,args) {
   await exec(process.execPath,[resolve('node_modules/@runeditrun/rer/global/rer.mjs'),...args,'--no-queue'],{cwd:root,env,maxBuffer:2e6})
 }
 const setup=async(h,cookie)=>assert.equal((await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})).status,303)
+const exportedInvitations = portable => portable.tables.st_records.filter(r=>r.kind==='substitutionInvitation')
+  .map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
 
 test('Client appointment acceptance, linked external deposit and original funding survive native restore while old sessions and capture replay have no authority',{timeout:240_000},async()=>{
   await (await import('./client-appointments-archive.mjs')).clientAppointmentArchive({checkout,archive,exec});
@@ -28,7 +30,7 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
   try {
     await checkout(source);await checkout(restored)
     await exec(process.execPath,[resolve('node_modules/wrangler/bin/wrangler.js'),'d1','migrations','apply','foundation','--local'],{cwd:source,env:{...process.env,CI:'true',WRANGLER_SEND_METRICS:'false'},maxBuffer:2e6})
-    h=await harness({root:source});await setup(h,h.owner)
+    h=await harness({root:source,customization:resolve('examples/fernleaf-field-services/customization.json')});await setup(h,h.owner)
     const member=await h.person('Maya'),waiver=await h.cmd('waiver.publish',{text:'Only Maya can acknowledge this current studio waiver.'})
     await h.cmd('waiver.launch',{personId:member.id,waiverId:waiver.id,requestId:'source-link',channel:'phone'})
     const {seedStudioAuditArchive,restoredStudioAudit}=await import('./studio-audit-cases.mjs')
@@ -57,15 +59,20 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const originalAcknowledgements=(await h.state()).acknowledgements
     assert.equal(originalAcknowledgements[0].actorId,(await h.state(member.cookie)).actor.id,'the booked visit uses the member-owned waiver step')
     const reservation=await h.cmd('booking.book',{classId:visit.id},member.cookie)
-    await h.cmd('attendance.checkin',{id:reservation.id},coach.cookie)
+    const checkin={id:reservation.id,requestId:'archive-offline-checkin',queuedBy:(await h.state(coach.cookie)).actor.id,expectedClassId:visit.id,expectedBookingVersion:'[null,null]'}
+    const checkedIn=await h.cmd('attendance.checkin',checkin,coach.cookie)
+    const checkinAudit=(await h.state()).staffActions.find(a=>a.requestId===checkin.requestId)
+    assert.equal(checkedIn.attendance,'attended');assert.equal(checkinAudit.after.id,reservation.id)
     const originalRecognition=(await h.state()).recognition
-    const inquiry={requestId:'archive-inquiry',personId:member.id,ownerId:(await h.state()).actor.id,nextAction:'Call after the first visit',dueAt:new Date(Date.now()+86400000).toISOString(),note:'Member asked about ongoing classes.'}
+    const inquiry={requestId:'archive-inquiry',personId:member.id,ownerId:(await h.state()).actor.id,category:'east',nextAction:'Call after the first visit',dueAt:new Date(Date.now()+86400000).toISOString(),note:'Member asked about ongoing classes.'}
     const lead=await h.cmd('lead.create',inquiry)
-    await h.cmd('lead.update',{id:lead.id,version:lead.version,requestId:'archive-first-visit',stage:'first-visit',bookingId:reservation.id,nextAction:'Discuss a membership offer',dueAt:inquiry.dueAt})
+    await h.cmd('lead.update',{id:lead.id,version:lead.version,requestId:'archive-first-visit',category:'west',stage:'first-visit',bookingId:reservation.id,nextAction:'Discuss a membership offer',dueAt:inquiry.dueAt})
     const originalPipeline=(await h.state()).pipeline
     const substitute=await h.person('Noor','instructor')
     await h.cmd('substitution.qualification.save',{instructorId:substitute.id,service:visit.service,qualified:true,requestId:'archive-qualification'})
     const cover=await h.cmd('substitution.request',{classId:visit.id,reason:'Coverage for a workshop',requestId:'archive-coverage'},coach.cookie)
+    const invitation=await h.cmd('substitution.invite',{requestId:cover.id,instructorId:substitute.id,invitationKey:'archive-invitation'})
+    await h.cmd('substitution.respond',{id:invitation.id,response:'accept'},substitute.cookie)
     const substitution=await h.cmd('substitution.prepare',{requestId:cover.id,instructorId:substitute.id})
     const approvedSubstitution=await h.cmd('substitution.approve',{id:substitution.id,impact:substitution.impact.key})
     const originalSubstitutions=(await h.state()).substitutions
@@ -87,14 +94,50 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const originalFees=(await h.state()).fees,originalFeeAudit=(await h.state()).staffActions.filter(a=>a.command?.startsWith('fee.'))
     await h.cmd('mail.templates.save',{prefix:'Brooklyn Studio booking',suffix:'Please contact the studio for help.',requestId:'archive-message-template'})
     const messagePreference=await h.cmd('mail.preference.save',{optedOut:true,requestId:'archive-message-optout'},member.cookie)
+    const replyKey = await h.cmd('agent.create', { label: 'Archive member replies', scope: 'member-replies' })
+    const replyHeaders = { authorization: 'Bearer ' + replyKey.token }
+    const classQuestion = await h.cmd('member.message.send', { topic: 'class-time', classId: visit.id, requestId: 'archive-class-question' }, member.cookie)
+    const prepared = await h.send('/api/strap/agent/command', { name: 'member.reply.prepare', input: { id: classQuestion.id } }, '', replyHeaders)
+    assert.equal(prepared.status, 200)
+    const classDraft = (await h.state()).memberReplyQueue.find(item => item.id === classQuestion.id).draft
+    const sendReply = { id: classQuestion.id, key: classDraft.key, requestId: 'archive-class-reply' }
+    const classReply = await h.cmd('member.reply.send', sendReply)
+    const creditQuestion = await h.cmd('member.message.send', { topic: 'credits', requestId: 'archive-credit-question' }, member.cookie)
+    const creditDraft = await h.send('/api/strap/agent/command', { name: 'member.reply.prepare', input: { id: creditQuestion.id } }, '', replyHeaders)
+    assert.equal(creditDraft.status, 200)
+    const replyRecords = bundle => bundle.tables.st_records.filter(row => row.kind === 'memberMessage' && [classQuestion.id, classReply.id, creditQuestion.id].includes(row.id))
+    const memberConversation = (await h.state(member.cookie)).memberMessages
     const messagePortable=(await h.send('/api/strap/exit.json',undefined,h.owner)).value
+    const originalInvitations=exportedInvitations(messagePortable)
+    assert.deepEqual(originalInvitations.map(i=>[i.id,i.response,i.status]),[[invitation.id,'accept','approved']])
+    const portableInquiry=messagePortable.tables.st_records.filter(row=>row.id===lead.id || row.kind==='leadEvent' && JSON.parse(row.data).leadId===lead.id).map(row=>JSON.parse(row.data))
+    assert.equal(portableInquiry.find(row=>row.id===lead.id).category,'west')
+    assert.ok(portableInquiry.some(row=>row.before?.category==='east' && row.after?.category==='west'))
+    const originalReplies = replyRecords(messagePortable)
+    const lookupReply = id => JSON.parse(originalReplies.find(row => row.id === id).data)
+    assert.equal(lookupReply(classQuestion.id).inquiry.responseId, classReply.id)
+    assert.equal(lookupReply(classReply.id).inReplyTo, classQuestion.id)
+    assert.equal(lookupReply(classReply.id).citations.id, visit.id)
+    assert.deepEqual(lookupReply(creditQuestion.id).inquiry.draft.sources, creditDraft.value.draft.sources)
+    assert.ok(messagePortable.manifest.relationships.some(link => link.from === 'st_records.data.inReplyTo' && link.kind === 'memberMessage'))
+    assert.ok(!Object.hasOwn(messagePortable.tables, 'st_agent_keys'))
     const originalMessageRecords=messagePortable.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
+    const checkinRecords=rows=>rows.filter(r=>[reservation.id,checkinAudit.id].includes(r.id) || r.kind==='packCreditEvent' && JSON.parse(r.data).bookingId===reservation.id)
+    const originalCheckinRecords=checkinRecords(messagePortable.tables.st_records)
+    assert.ok(originalCheckinRecords.some(r=>r.id===checkinAudit.id && r.kind==='staffAction'))
+    assert.ok(originalCheckinRecords.some(r=>r.id===reservation.id && r.kind==='booking'))
+    assert.ok(originalCheckinRecords.some(r=>r.kind==='packCreditEvent' && JSON.parse(r.data).type==='consume'))
     const identity={auth:h.auth,owner:h.owner};await h.close();h=null
     await archive(source,['export','--output',file]);await archive(restored,['import','--input',file,'--yes'])
     h=await harness({root:restored,...identity})
     assert.equal((await h.send('/api/strap/state',undefined,identity.owner)).status,401)
+    assert.equal((await h.send('/api/strap/command',{name:'attendance.checkin',input:checkin},coach.cookie)).status,401,'the source roster session cannot replay its receipt after restore')
     const owner=await h.signIn(h.auth.OWNER_EMAIL);await setup(h,owner);await h.enroll(owner)
     const memberCookie=await h.signIn(member.email)
+    assert.equal((await h.send('/api/strap/agent/context', undefined, '', replyHeaders)).status, 401)
+    assert.deepEqual((await h.state(memberCookie)).memberMessages, memberConversation)
+    assert.deepEqual(await h.cmd('member.reply.send', sendReply, owner), classReply)
+    assert.deepEqual(replyRecords((await h.send('/api/strap/exit.json', undefined, owner)).value), originalReplies)
     await restoredStudioAudit(h,studioAuditSeed,owner,memberCookie)
     assert.equal((await h.send('/app',undefined,memberCookie)).status,200,'ordinary member-owned native sign-in still works')
     await h.cmd('recognition.process',{},owner)
@@ -113,10 +156,13 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     const receiptCount=before.payments.length
     await h.cmd('fee.collect',{id:receipt.id,reference:'ARCHIVE-FEE-RECEIPT',reason:'Courtesy fee waiver',requestId:'archive-fee-collect'},owner)
     assert.equal((await h.state(owner)).payments.length,receiptCount,'ATT-002 replay after restore records no second receipt')
-    assert.deepEqual(before.substitutions,originalSubstitutions,'SCHED-004 qualifications, requests and exact approved preview survive native restore')
+    assert.deepEqual(before.substitutions,originalSubstitutions,'SCHED-004 qualifications, invitations, responses and the exact approved preview survive native restore')
     assert.deepEqual(before.classes.find(c=>c.id===visit.id),originalAssignment,'SCHED-004 roster assignment, pay provenance and history survive native restore')
     assert.deepEqual(before.pipeline.leads,originalPipeline.leads,'LEAD-002 linked lead, assignment, stage and next action survive native restore')
     assert.deepEqual(before.pipeline.events,originalPipeline.events,'LEAD-002 conversation and stage provenance survive native restore')
+    const historicalQueue=await h.send('/app/leads?category=west&lead='+encodeURIComponent(lead.id),undefined,owner)
+    assert.match(historicalQueue.text,/data-label="Category">west/)
+    assert.match(historicalQueue.text,/east → west/)
     const byPerson=r=>({...r,preferences:[...r.preferences].sort((a,b)=>a.personId.localeCompare(b.personId)),progress:[...r.progress].sort((a,b)=>a.personId.localeCompare(b.personId))})
     assert.deepEqual(byPerson(before.recognition),byPerson(originalRecognition),'LEAD-006 consent, milestones, source evidence and permanent issuance identities survive native restore')
     assert.equal(before.recognition.recognitions.length,1,'restored processing cannot repeat recognition')
@@ -124,7 +170,10 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     assert.deepEqual(before.teachingPay.rows,originalPay.rows,'STAFF-002 pay sources, arithmetic and adjustment history survive native restore')
     assert.equal(before.teachingPay.rows[0].adjustments[0].id,payAdjustment.id)
     assert.deepEqual((await h.state(memberCookie)).messagePreference,messagePreference,'MSG-002 member opt-out and source survive native restore')
-    const restoredMessageRecords=(await h.send('/api/strap/exit.json',undefined,owner)).value.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
+    const restoredPortable=(await h.send('/api/strap/exit.json',undefined,owner)).value
+    assert.deepEqual(exportedInvitations(restoredPortable),originalInvitations,'SCHED-004 native restore retains every exported invitation field, including response provenance and replay identity')
+    assert.deepEqual(checkinRecords(restoredPortable.tables.st_records),originalCheckinRecords,'APP-004 booking, credit events and canonical check-in audit survive native restore')
+    const restoredMessageRecords=restoredPortable.tables.st_records.filter(r=>r.kind.startsWith('message')).map(r=>JSON.parse(r.data)).sort((a,b)=>a.id.localeCompare(b.id))
     assert.deepEqual(restoredMessageRecords,originalMessageRecords,'MSG-002 templates and immutable member/owner choice provenance survive native restore')
     assert.equal(before.waiverLaunches.length,1);assert.equal(before.staffActions.filter(a=>a.command==='waiver.launch').length,1)
     assert.equal((await h.db.prepare('SELECT count(*) AS n FROM st_waiver_launch_dispatches').first()).n,0,'restore has no dispatch authority')
@@ -165,9 +214,30 @@ test('MEM-001 / MEM-006 / MSG-008 / MOVE-011: native restore preserves original 
     const rule=await h.cmd('renewal.sequence.approve',{id:preview.id,key:preview.key})
     const row=(await h.send('/api/strap/reports/renewals',undefined,h.owner)).value.rows.find(r=>r.packId===pack.id)
     const queued=await h.cmd('renewal.sequence.enroll',{packId:pack.id,sequenceId:rule.id,basis:row.basis})
+    const recoveryCoach=await h.person('ArchiveRecoveryCoach','instructor')
+    const recoveryStart=new Date(Date.now()+86400_000)
+    recoveryStart.setUTCHours(16,0,0,0)
+    const recoveryWeek=new Date(recoveryStart)
+    recoveryWeek.setUTCDate(recoveryStart.getUTCDate()-(recoveryStart.getUTCDay()+6)%7)
+    const recoveryClass=await h.cmd('classes.prepare',{week:recoveryWeek.toISOString().slice(0,10),classes:[{
+      title:'Archived recovery class',start:recoveryStart.toISOString(),end:new Date(+recoveryStart+3600_000).toISOString(),capacity:4,instructorId:recoveryCoach.id
+    }]})
+    const offered=(await h.cmd('classes.publish',{id:recoveryClass.id})).classes[0]
+    const waiver=await h.cmd('waiver.publish',{text:'Archive recovery class waiver.'})
+    await h.cmd('waiver.acknowledge',{id:waiver.id},member.cookie)
+    const recoveryPreview=await h.cmd('lead.empty.prepare',{classId:offered.id,personIds:[member.id],leadMinutes:2880,maxPer30Days:1,incentiveCents:0,budgetCents:0,text:'A place in the archived recovery class'})
+    const recoveryCampaign=await h.cmd('lead.empty.approve',{id:recoveryPreview.id,key:recoveryPreview.key})
+    const recoveryOffer=(await h.state(member.cookie)).emptyPlaces.offers.find(offer=>offer.campaignId===recoveryCampaign.id)
+    const decline=await h.cmd('lead.empty.decline',{id:recoveryOffer.id,requestId:'archive-recovery-decline',channel:'phone'})
+    const recoveryPath='/api/strap/reports/retention'
+    const recoveryBefore=(await h.send(recoveryPath,undefined,h.owner)).value.recovery
     const portable=(await h.send('/api/strap/exit.json',undefined,h.owner)).value
     assert.ok(portable.tables.st_records.some(r=>r.kind==='memberPreferenceEvent'))
     assert.ok(portable.manifest.relationships.some(r=>r.from==='st_records.data.sourceId'&&r.to==='st_people.id'))
+    assert.ok(portable.manifest.relationships.some(r=>r.from==='st_records.data.campaignId'&&r.kind==='emptyPlaceCampaign'))
+    const recoveryRecords=bundle=>bundle.tables.st_records.filter(record=>['emptyPlaceOffer','emptyPlaceCampaign'].includes(record.kind))
+    assert.deepEqual(JSON.parse(recoveryRecords(portable).find(record=>record.id===decline.id).data),decline)
+    assert.deepEqual(JSON.parse(recoveryRecords(portable).find(record=>record.id===recoveryCampaign.id).data),recoveryCampaign)
     const child=await h.person('ArchiveTuitionChild'),household=await h.cmd('household.save',{name:'Archived tuition family'});
     await h.cmd('household.participant.add',{id:household.id,personId:child.id});await h.cmd('household.payer.propose',{id:household.id,payerId:member.id});await h.cmd('household.payer.accept',{id:household.id},member.cookie);
     const tuition=await h.cmd('family.tuition.save',{householdId:household.id,name:'Archived tuition',service:'Mat',startsMonth:'2098-01',endsMonth:'2098-03',discountBps:1000,rows:[{personId:child.id,amountCents:10000,credits:4}],requestId:'synthetic-strap-archive-tuition'});
@@ -180,6 +250,7 @@ test('MEM-001 / MEM-006 / MSG-008 / MOVE-011: native restore preserves original 
     // Private appointments and canonical booking scope travel as retained data;
     // neither a source session nor its second factor grants restored access.
     const privateMember=await h.person('ArchivePrivateMember'),privateCoach=await h.person('ArchivePrivateCoach','instructor')
+    await h.cmd('waiver.acknowledge',{id:waiver.id},privateMember.cookie)
     const privatePack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:privateMember.id,credits:3,amountCents:24000,expiresAt:'2099-12-31T00:00:00Z',eligibleServices:['Archived private Pilates']})).id})
     const privateScope={memberIds:[member.id,privateMember.id],locationIds:['studio'],doors:['all']}
     const privateGrantInput={personId:desk.id,role:'front-desk',enabled:true,rights:{booking:{enabled:true,scopes:[privateScope]},'member-record':{enabled:true,canCreate:true,scopes:[privateScope]}}}
@@ -268,7 +339,10 @@ test('MEM-001 / MEM-006 / MSG-008 / MOVE-011: native restore preserves original 
     }
     console.log('PROBE STAFF-001 native restore: manager and front desk at two locations retain original retail records, grants and audit; source sessions fail, fresh MFA is required and revoked restored replay changes nothing.');
     const privateRestoredState=await h.state(owner)
-    assert.deepEqual(privateRecords((await h.send('/api/strap/exit.json',undefined,owner)).value.tables.st_records),privateOriginals,'native restore keeps private classes, bookings, previews, original funding movements, notices, canonical grants and actions')
+    const restoredPortable=(await h.send('/api/strap/exit.json',undefined,owner)).value
+    assert.deepEqual(privateRecords(restoredPortable.tables.st_records),privateOriginals,'native restore keeps private classes, bookings, previews, original funding movements, notices, canonical grants and actions')
+    assert.deepEqual(recoveryRecords(restoredPortable),recoveryRecords(portable),'offer response fields and campaign evidence survive native restore')
+    assert.deepEqual((await h.send(recoveryPath,undefined,owner)).value.recovery,recoveryBefore,'the restored owner can read the same recovery evidence')
     assert.deepEqual(privateRestoredState.staffAccessGrants.find(g=>g.id===privateGrant.id),privateGrant)
     assert.deepEqual(privateRestoredState.appointments.find(r=>r.id===privateSeries.id).occurrences.map(o=>[o.id,o.bookingId,o.packId]),privateIdentities)
     assert.deepEqual(privateRestoredState.packs.find(p=>p.id===privatePack.id),privatePackBefore)

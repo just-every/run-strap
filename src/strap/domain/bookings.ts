@@ -174,6 +174,7 @@ export function acknowledgeWaiver(tx: Transaction, input: Record<string,unknown>
       authority:household ? {kind:'recorded-guardian',householdId:household.id,revision:household.revision,evidence:{...household.guardianEvidence[signer.id]}} : {kind:'self'},
       meaning:'Personal affirmation of this exact document; legal enforceability and payment authorization are not asserted.'};
   }
-  const receipt = {id:id(),personId:member.id,waiverId:waiver.id,createdAt:now(),validUntil:waiver.validDays ? new Date(Date.now()+waiver.validDays*86400000).toISOString() : null,actorId:tx.who.id,...(signature ? {signature} : {}),...(member.id !== tx.who.personId ? {signedBy:tx.who.personId} : {})};
+  const createdAt = now();
+  const receipt = {id:id(),personId:member.id,waiverId:waiver.id,createdAt,validUntil:waiver.validDays ? new Date(Date.parse(createdAt)+waiver.validDays*86400000).toISOString() : null,actorId:tx.who.id,...(signature ? {signature} : {}),...(member.id !== tx.who.personId ? {signedBy:tx.who.personId} : {})};
   tx.put('acknowledgement',receipt); promoteAll(tx); return receipt;
 }
