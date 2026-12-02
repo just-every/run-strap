@@ -133,7 +133,7 @@ test('SEC-002 / MSG-002 / ATT-002 / SCHED-004 / LEAD-002 / LEAD-006 / STAFF-002 
     assert.equal((await h.send('/api/strap/state',undefined,identity.owner)).status,401)
     assert.equal((await h.send('/api/strap/command',{name:'attendance.checkin',input:checkin},coach.cookie)).status,401,'the source roster session cannot replay its receipt after restore')
     const owner=await h.signIn(h.auth.OWNER_EMAIL);await setup(h,owner);await h.enroll(owner)
-    const memberCookie=await h.signIn(member.email)
+    const memberCookie=await h.reinvite(member,owner)
     assert.equal((await h.send('/api/strap/agent/context', undefined, '', replyHeaders)).status, 401)
     assert.deepEqual((await h.state(memberCookie)).memberMessages, memberConversation)
     assert.deepEqual(await h.cmd('member.reply.send', sendReply, owner), classReply)
@@ -321,7 +321,7 @@ test('MEM-001 / MEM-006 / MSG-008 / MOVE-011: native restore preserves original 
     assert.equal((await h.send('/api/strap/state',undefined,sourceStaff)).status,401,'the source booking staff session does not travel')
     for(const entry of retailStaff) {
       assert.equal((await h.send('/api/strap/retail',undefined,entry.session)).status,401,'retail sessions do not travel');
-      const session=await h.signIn(entry.person.email);
+      const session=await h.reinvite(entry.person,owner);
       for(const path of ['/app/retail','/api/strap/retail'])assert.equal((await h.send(path,undefined,session)).status,403,'retained grant requires fresh MFA');
       const version=(await h.state(owner)).version;
       for(const [name,input] of entry.requests)assert.equal((await h.send('/api/strap/command',{name,input},session)).status,403);
@@ -363,7 +363,7 @@ test('MEM-001 / MEM-006 / MSG-008 / MOVE-011: native restore preserves original 
     assert.equal((await h.db.prepare('SELECT count(*) AS n FROM st_intake_tablets').first()).n,0)
     assert.equal(state.marketingMessages.find(m=>m.id===queued.id).status,'queued','restore and cron never automatically execute native marketing')
     assert.equal(state.memberMessages.length,0,'owner state does not expose a member-only conversation projection')
-    const staff=await h.signIn(desk.email)
+    const staff=await h.reinvite(desk,owner)
     assert.equal((await h.send('/api/strap/state',undefined,staff)).status,403,'restored front desk must enroll a fresh second factor before opening records')
     const heldPrivateReplay=await h.send('/api/strap/command',{name:'appointment.change.confirm',input:privateMoveInput},staff)
     assert.equal(heldPrivateReplay.status,403,'the archived booking grant cannot replace fresh staff MFA even for replay')

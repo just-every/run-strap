@@ -320,8 +320,23 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     for(const table of ['st_widget_signup_requests','st_widget_connections','st_widget_selections'])assert.ok(!archived.find(r=>r.kind==='manifest').tables.some(t=>t.name===table),'native archive omits widget authority');
     await command(restored,['import','--input',old,'--yes','--no-queue'])
     await command(restored,['export','--output',again,'--no-queue'])
-    const rows=text=>text.split('\n').filter(Boolean).map(JSON.parse).filter(r=>r.kind==='part')
-    assert.ok(rows(bytes).length>0);assert.deepEqual(rows(await readFile(again,'utf8')),rows(bytes))
+    const afterRows = (await readFile(again,'utf8')).split('\n').filter(Boolean).map(JSON.parse)
+      .filter(row => row.kind === 'part').flatMap(row => row.items)
+    const beforeRows = archived.filter(row => row.kind === 'part').flatMap(row => row.items)
+    const authorizationTables = new Set(['oa_operators', 'oa_invitation_cancellations'])
+    const businessRows = items => items.filter(item => !authorizationTables.has(item.table))
+    assert.ok(businessRows(beforeRows).length > 0)
+    assert.deepEqual(businessRows(afterRows), businessRows(beforeRows), 'every business row and the owner claim survive exactly')
+    const expectedOperators = beforeRows.filter(item => item.table === 'oa_operators').map(item => {
+      const row = item.row
+      if (row.email === identity.auth.OWNER_EMAIL || row.status === 'inactive') return item
+      return { ...item, row: { ...row, status: 'inactive', version: row.version + 1 } }
+    })
+    assert.deepEqual(afterRows.filter(item => item.table === 'oa_operators'), expectedOperators)
+    const markers = afterRows.filter(item => item.table === 'oa_invitation_cancellations').map(item => item.row)
+    assert.deepEqual(markers, expectedOperators.filter(item => item.row.email !== identity.auth.OWNER_EMAIL)
+      .map(({ row }) => ({ operator_id: row.id, operator_version: row.version }))
+      .sort((a, b) => a.operator_id.localeCompare(b.operator_id)))
     // Recover access through native sign-in; the old session never travels.
     h=await harness({root:restored,...identity})
     for(const table of ['st_evidence_copies','st_evidence_copy_mail'])assert.equal((await h.db.prepare('SELECT count(*) AS count FROM '+table).first()).count,0,'native restore leaves personal-copy credentials and review empty')
@@ -347,7 +362,11 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.equal(restoredDownload.status,200)
     assert.deepEqual(restoredDownload.value.tables,portable.tables)
     await h.cmd('widget.settings.save',{enabled:true,origins:[widgetOrigin],confirm:true},restoredOwner);
-    const widgetRestoredMember=await h.signIn(member.email);
+    const outboxCount = () => h.db.prepare('SELECT count(*) AS count FROM rer_mail_development_outbox').first('count')
+    const mailBefore = await outboxCount()
+    assert.equal((await h.send('/auth/magic-link', { email: member.email })).status, 202)
+    assert.equal(await outboxCount(), mailBefore, 'ordinary sign-in cannot admit a restored member')
+    const widgetRestoredMember=await h.reinvite(member,restoredOwner);
     await h.cmd('booking.book',{classId:timetable.classes[0].id,selection:archivedSelection.token,adultConfirmed:true},widgetRestoredMember,410);
     assert.ok(!(await h.send('/app/packs?billing=returned',undefined,widgetRestoredMember+'; '+archivedReturnCookie)).text.includes('Return to selected class'),'restored sign-in cannot revive a captured provider return');
     await h.cmd('widget.settings.save',{enabled:false,origins:[widgetOrigin],confirm:true},restoredOwner);
@@ -369,7 +388,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.equal((await websiteInquiry(h,inquiry)).status,200);
     assert.deepEqual(await h.cmd('lead.capture.review',inquiryReview,restoredOwner),inquiryLead);
     assert.deepEqual((await h.state(restoredOwner)).pipeline.captureSources,beforeArchive.captureSources,'restored requests keep one copy of each original source');
-    const introAliasCookie=await h.signIn(introAlias.email);
+    const introAliasCookie=await h.reinvite(introAlias,restoredOwner);
     assert.equal((await h.cmd('intro.preview',{offerId:introOffer.id,requestId:'synthetic-strap-841'},introAliasCookie,409)).error,'intro_already_used','restored aliases retain the lifetime intro fence');
     assert.equal((await h.state(restoredOwner)).packs.filter(p=>p.introSaleId===introSale.id).length,1);
 
@@ -379,7 +398,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.deepEqual((await h.state(restoredOwner)).people.find(row=>row.id===p.id).emergencyContact,contact.emergencyContact,'APP-003 the restored member keeps their emergency contact')
     assert.equal((await h.state(restoredOwner)).profileChanges.filter(c=>c.personId===p.id).length,1,'APP-003 the restored member keeps one profile change')
     assert.equal((await h.state(restoredOwner)).waiver.id,waiver.id)
-    const restoredMember=await h.signIn(member.email),restoredGuardian=await h.signIn(signingGuardian.email);
+    const restoredMember=await h.signIn(member.email),restoredGuardian=await h.reinvite(signingGuardian,restoredOwner);
     assert.equal((await h.send(ownReceipt,undefined,restoredMember)).value.status,'saved')
     assert.deepEqual(await h.cmd('profile.save',ownProfileInput,restoredMember),ownProfile,'member retry after restore retains the original request and result')
     assert.equal((await h.state(restoredOwner)).profileChanges.filter(c=>c.personId===member.id&&c.requestId===ownProfileInput.requestId).length,1,'restoration and retry cannot duplicate the profile change')
@@ -488,7 +507,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     const sharedHeld=(await h.state(privacyOwner)).privacy.retained.find(r=>r.sourceId===privacyFixture.guardianEvidence.id)
     assert.deepEqual((await h.cmd('privacy.retained',{id:sharedHeld.id},privacyOwner)).content.receipt,privacyFixture.guardianEvidence)
     assert.equal((await h.send('/api/strap/waiver-evidence.json?id='+privacyFixture.guardianEvidence.id,undefined,privacyOwner)).status,404)
-    const privacyOther=await h.signIn(member.email)
+    const privacyOther=await h.reinvite(member,privacyOwner)
     await h.cmd('privacy.retained',{id:held.id},privacyOther,403)
     await h.cmd('privacy.retained',{id:sharedHeld.id},privacyOther,403)
     await h.cmd('privacy.dispose',{id:sharedHeld.id,confirm:true},privacyOwner,409)
@@ -668,7 +687,7 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal((await h.db.prepare('SELECT count(*) AS count FROM st_payment_connections').first()).count,0);
     const state=()=>h.state(restoredOwner)
     await(await import('./catalog-cases.mjs')).assertCatalogRestored(h,catalogData,restoredOwner);
-    const restoredCatalogMember=await h.signIn(catalogMember.email);
+    const restoredCatalogMember=await h.reinvite(catalogMember,restoredOwner);
     const catalogReceipt=await h.send('/app/packs',undefined,restoredCatalogMember);
     assert.equal(catalogReceipt.status,200);assert.ok(catalogReceipt.text.includes(catalogData.v2.id));
     console.log('PROBE PLAN-001 native restore: public export and import -> all catalog versions, original sold terms and charges retained; retired approval refused.');
@@ -711,7 +730,7 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(restoredDisclosure.status,'delivered','the retained in-app notice survives restore');
     assert.equal(restoredDisclosure.delivery.status,'paused','old delivery intent never claims a live dispatch queue');
     assert.equal(restoredDisclosure.canAccept,false,'a restored price proposal cannot revive excluded dispatch authority');
-    const restoredMember=await h.signIn(member.email);
+    const restoredMember=await h.reinvite(member,restoredOwner);
     assert.deepEqual(await collectionRows(restoredOwner),retainedCollection,'native restore retains every recorded renewal field and relationship');
     assert.deepEqual((await state()).recurring.collectionDays,before.recurring.collectionDays);
     assert.equal((await h.send(collectionReminderPath,undefined,restoredOwner)).text,collectionApproval.text);
@@ -736,7 +755,7 @@ test('BILL-005 / MOVE-011: native restore at the same origin leaves recurring in
     assert.equal(payments.reads.length,payoutReads,'restored provider history carries no refresh authority');
     assert.deepEqual((await billingView(h,restoredOwner)).payoutAccess.grants.find(g=>g.id===payoutGrant.id),payoutGrant);
     assert.equal((await h.send('/api/strap/billing/payouts.json',undefined,payoutFinance.cookie)).status,401);
-    const restoredFinance=await h.signIn(payoutFinance.email);
+    const restoredFinance=await h.reinvite(payoutFinance,restoredOwner);
     assert.equal((await h.send('/api/strap/billing/payouts.json',undefined,restoredFinance)).value.error,'mfa_enrollment_required');
     await h.enroll(restoredFinance);
     assert.equal((await h.send('/api/strap/billing/payouts.json',undefined,restoredFinance)).value.error,'payout_read_right_required');

@@ -67,10 +67,19 @@ export async function harness(options = {}) {
       return { ...staff, cookie: await confirmMail(email) }
     }
     const signIn = async email => { const response = await send('/auth/magic-link', {email}); assert.equal(response.status,202,response.text); return confirmMail(email) }
+    const reinvite = async (person, ownerCookie) => {
+      const readOperator = () => db.prepare("SELECT id, role, status FROM oa_operators WHERE email=?").bind(person.email).first()
+      const operator = await readOperator()
+      assert.equal(operator?.status, 'inactive', 'a restored operator needs an invitation')
+      await cmd('person.invite', { id: person.id }, ownerCookie)
+      const cookie = await confirmMail(person.email)
+      assert.deepEqual(await readOperator(), { ...operator, status: 'active' }, 'the fresh invitation restores the same identity and role')
+      return cookie
+    }
     // The owner reaches reports, pay and exports only through a second factor (SEC-004): enroll one unless a test asks to start without it.
     const mfaOwner = options.mfa === false || options.owner || options.unclaimed ? null : await enrollTotp({ cmd, send, db }, owner)
     const enroll = cookie => enrollTotp({ cmd, send, db }, cookie)
-    return { get db() { return db }, mf, setAuth, origin, owner, mfaOwner, auth, send, confirmSetup, enroll, cmd, state, person, signIn, close: async () => { await mf.dispose(); if (!options.root) await rm(dir, { recursive: true, force: true }) } }
+    return { get db() { return db }, mf, setAuth, origin, owner, mfaOwner, auth, send, confirmSetup, enroll, cmd, state, person, signIn, reinvite, close: async () => { await mf.dispose(); if (!options.root) await rm(dir, { recursive: true, force: true }) } }
   } catch (error) { await mf.dispose(); if (!options.root) await rm(dir, { recursive: true, force: true }); throw error }
 }
 

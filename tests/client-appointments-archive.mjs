@@ -27,7 +27,7 @@ export async function clientAppointmentArchive({checkout,archive,exec}) {
     assert.equal((await h.send('/api/strap/state',undefined,memberCookie)).status,401);
     assert.equal((await h.send('/api/strap/state',undefined,ownerCookie)).status,401);
     const owner=await h.signIn(h.auth.OWNER_EMAIL);await h.confirmSetup(owner);await h.enroll(owner);
-    const member=await h.signIn(ana.email),state=await h.state(owner);
+    const member=await h.reinvite(ana,owner),state=await h.state(owner);
     assert.deepEqual(select((await h.send('/api/strap/exit.json',undefined,owner)).value.tables.st_records),records);
     assert.deepEqual(state.appointments.find(r=>r.id===accepted.id).occurrences.map(o=>[o.id,o.bookingId,o.packId,o.start]),moved.occurrences.map(o=>[o.id,o.bookingId,o.packId,o.start]));
     const ledger=rows=>rows.slice().sort((a,b)=>a.packId.localeCompare(b.packId)||a.revision-b.revision);

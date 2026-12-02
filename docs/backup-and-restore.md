@@ -33,6 +33,10 @@ rer dev
 Use the same owner email the archive was made with. Strap refuses a damaged archive, and it refuses to restore over a
 copy that already holds data.
 
+The restored owner can sign in to recover the studio. Restored members and staff need a new invitation from **People**.
+Accepting the invitation restores access to the same identity and studio records. Staff who need a second factor enroll
+again on the restored installation.
+
 ## After erasing someone
 
 Restore the current archive made after the erasure:

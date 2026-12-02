@@ -285,12 +285,12 @@ test(
       assert.equal(replay.sessions[0].expectedCents, 17000);
       assert.equal(replay.sessions[0].countedCents, 17000);
       assert.equal(replay.gifts.liabilityCents, 8500);
-      const restoredDesk=await h.signIn(deskPerson.email);
+      const restoredDesk=await h.reinvite(deskPerson,owner);
       assert.equal((await h.send("/api/strap/retail",undefined,restoredDesk)).status,403);
       await h.enroll(restoredDesk);
       assert.deepEqual(await h.cmd("retail.sell", giftInput, restoredDesk), giftSale);
       assert.deepEqual(await earnings(restoredDesk), beforeCommissions);
-      const restoredManager=await h.signIn(manager.email);
+      const restoredManager=await h.reinvite(manager,owner);
       await h.enroll(restoredManager);
       assert.deepEqual(
         await h.cmd("clock.approve", approvalInput, restoredManager),
