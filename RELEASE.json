@@ -1,8 +1,8 @@
 {
-  "version": "0.1.2",
-  "publicReleaseNotes": "The browser title of the app's React routes reads the studio name saved during setup (src/branding.json) instead of \"Strap\"; the signed-in shell, sign-in and mail already did. There are no migrations.",
-  "previousVersion": "0.1.1",
+  "version": "0.1.3",
+  "publicReleaseNotes": "Pins @runeditrun/rer 0.2.179, refreshes src/base/deployment-health.ts so /health reports the deployed version, and ships the company first-run hook (src/first-run.json) with rer_first_run excluded from portable archives so installations opened from rer setup --answers restore cleanly. There are no migrations.",
+  "previousVersion": "0.1.2",
   "breaking": false,
-  "agentUpdateInstructions": "Update Strap 0.1.1 in place with the pinned rer; there are no migrations and no data change. Preserve src/branding.json.",
+  "agentUpdateInstructions": "Update Strap 0.1.2 in place with the pinned rer 0.2.179; there are no migrations and no data change. Preserve src/branding.json.",
   "migrations": []
 }

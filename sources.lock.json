@@ -322,11 +322,11 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "f0e95da171ff52f4dff75d4d39144f933bc73936ad2f723e73dfc5eb474f4999",
+      "sha256": "30553c6fc4d2bbd4ff52a5166fabf55d6625d252f353eff10d13ca011f5f7bf7",
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "3db5a728103666bc0a101d09dada1ebad187b19154157265931df4adb3794ab9",
+      "sha256": "58a039ade9a5561054695002803b2ca4677bedd61a6673b25812f687320c5f60",
       "executable": false
     },
     "composition.lock.json": {
@@ -682,7 +682,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "8e155fa84a229ee9e2b7a1fc87e31c5f3cc9acdd79dc0da6d035eb5f42022cb8",
+      "sha256": "415670a695ff0416e7b0dc4d908a357c5a8c50ad794d773389770ca57d3b8a5a",
       "executable": false
     },
     "packaging.json": {
@@ -690,7 +690,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "21156b4a3a5b6a166a41b4a3cc1085a6f8b18d8799b07c956b70bb1dcf207ee9",
+      "sha256": "176bed775f806ca44ba67ab5d0447a56af0fdceb3959eec18c2a61ccafef2720",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -950,7 +950,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "c737f6647cccb09149aaf3d6a4ce3514c6aec97a10e8067f867ef2f4f791af2c",
+      "sha256": "e5272c2c598d6d72e1e4adf5894fcb65256c5c7bac2e310630ac1bfdf933bb7b",
       "executable": false
     },
     "rer-project.json": {
@@ -1178,7 +1178,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "a60169006c8b4752454d23c338152a0a86a5279ed047eaacf8e8050f59c531e2",
+      "sha256": "a0ee9e4a69e29e9260933c8c07367ef52017c84377b71dee2b5941ba57524183",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -1198,7 +1198,7 @@
       "executable": false
     },
     "src/base/deployment-health.ts": {
-      "sha256": "49f4dac80429ea7d9477b40799a6242f9af4870f3229df70d0ac1f635476b8b7",
+      "sha256": "91c415c88e78c5136f489f12b20582939187be59f7933ad7e218cd548c9e2f31",
       "executable": false
     },
     "src/base/dispatch.ts": {

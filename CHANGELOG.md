@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 — 2026-12-03
 
-- `rer setup --answers FILE` now saves and publishes the initial studio timetable from the company answers. Visitors can open it as soon as it is published, and an existing timetable draft takes precedence.
+- **Pin rer 0.2.179 and refresh deployment health.** Pinned `@runeditrun/rer` moves from `0.2.174` to `0.2.179`, and `src/base/deployment-health.ts` is refreshed so `/health` reports the deployed version.
+- **First-run timetable from `rer setup --answers`.** `rer setup --answers FILE` with a `company` object writes `src/first-run.json` and opens the studio's public timetable at `/` and `/classes` on first start (with `rer_first_run` excluded from portable archives so backups restore cleanly on `rer` 0.2.178+); an existing studio or timetable draft takes precedence.
 
 ## 0.1.2 — 2026-12-03
 
