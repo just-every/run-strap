@@ -6,6 +6,8 @@ import { planMindbody } from './mindbody-plan';
 import { ImportError } from './errors';
 
 export const mindbodyCommands = ['import.mindbody.preview', 'import.mindbody.apply'];
+export const mindbodyCommandCatalogue = () => mindbodyCommands.map(name =>
+  ({name, roles:['owner'], memberDoor:null, staffRight:null}));
 const captureSections = new Set(['schema','siteId','capturedAt','currency','primaryLocationId','locationTimeZones',
   'publishTimetable','clients','staff','locations','classes','classVisits','clientServices','waitlistEntries']);
 const openingKinds = new Set(['studio','location','class','pack','booking','charge','payment','widgetSettings']);

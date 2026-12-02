@@ -15,6 +15,9 @@ test('moves a paginated Mindbody studio through the owner door and books with th
   fixedClock(t, import.meta.url, '2026-12-02T08:15:00Z', () => run(async h => {
     assert.equal((await h.confirmSetup(h.owner)).status, 303)
     await h.cmd(preview, {capture}, '', 401)
+    const commands = (await h.send('/api/strap/commands', undefined, h.owner)).value.commands
+    assert.deepEqual(commands.filter(command => [preview, apply].includes(command.name)).map(command => command.roles),
+      [['owner'], ['owner']])
     const broken = structuredClone(capture)
     broken.clients.pop()
     const missing = await h.cmd(preview, {capture:broken}, h.owner, 422)

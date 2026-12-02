@@ -3710,7 +3710,7 @@
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "7e4fae64e60a8237b71b3f5ab08d5720fbad384fd1809f99f375d6eed9eef709",
+      "sha256": "61e53c2237a37d67ad2301093382e64865496eefd40f99a7474f55fc1333a9c3",
       "executable": false
     },
     "src/strap/inquiry-queue.ts": {
@@ -3778,7 +3778,7 @@
       "executable": false
     },
     "src/strap/movein/mindbody-studio.ts": {
-      "sha256": "3394ff19783f57732951c964745502a8b68fdaef1768e954f1d13c537718ebcd",
+      "sha256": "aa3fe6742022feda4e0318addf23d6aecdb59bfbca24a43df51711c3890e21f9",
       "executable": false
     },
     "src/strap/movein/mindbody.ts": {
@@ -4734,7 +4734,7 @@
       "executable": false
     },
     "tests/mindbody-studio.test.mjs": {
-      "sha256": "66dfbe6b4ee96724de8a52302088cb8ac67b7d5fc343d046025ae26d5df75921",
+      "sha256": "c70f3ebddca905c48815e77f3dee4894d2e3ed3b4c3a9825b195217682200481",
       "executable": false
     },
     "tests/notices-browser.mjs": {
