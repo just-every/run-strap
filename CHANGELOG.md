@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1 — 2026-12-02
+
+- **A public timetable a visitor can open.** `/classes` lists every upcoming class with an approved public description, on the studio's own address and never framed; it is the home page once the owner has finished setup and a schedule is published. A plain visit to `/booking/widget` goes there. The embeddable schedule keeps its exact-origin check.
+- **First week without a migration.** `node scripts/first-week.mjs --answers FILE` writes the studio's class types, instructors and weekly timetable to `src/first-run.json`; the app publishes the next two weeks once, on its next start or first request after deploy, with public descriptions and invitation requests on. A studio that already has classes or a public schedule keeps its own. Once rer's `rer setup --answers` writes the same content, the script is that step by hand.
+- **The November cloud wave.** Scoped in-app member replies (migration 0046), intro pack checkout from the schedule, WellnessLiving, Vagaro and Mindbody Sales List imports, recovery offers, renewal collections and installation branding.
+
 ## 0.1.0 — 2026-11-27
 
 The first release. Strap runs classes, class packs and member balances for a US yoga, Pilates or boutique fitness studio, priced in US dollars, in your own Cloudflare account. Payments stay with your existing processor.
