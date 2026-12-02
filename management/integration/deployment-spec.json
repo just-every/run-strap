@@ -276,6 +276,12 @@
       "name": "0045_widget-signup.sql",
       "sha256": "09d37fd07e65748556fdbed6ca0625dd0b063f022504bd5af118ea6b569c875a",
       "sql": "-- Short-lived invitation requests confer no account or booking authority.\nCREATE TABLE st_widget_signup_requests (\n  selection_hash TEXT PRIMARY KEY REFERENCES st_widget_selections(token_hash) ON DELETE CASCADE,\n  selection_token TEXT NOT NULL,\n  name TEXT NOT NULL,\n  email TEXT NOT NULL,\n  requested_at TEXT NOT NULL,\n  expires_at TEXT NOT NULL,\n  person_id TEXT\n);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0046_agent_key_scope.sql",
+      "sha256": "e3ca03ddaa0b9dcd8503a2a5a1496b0f9242a23b500d464d3b84510bd37debbd",
+      "sql": "ALTER TABLE st_agent_keys ADD COLUMN scope TEXT NOT NULL DEFAULT 'studio' CHECK (scope IN ('studio', 'member-replies'));\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
