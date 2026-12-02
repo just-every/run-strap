@@ -1,10 +1,8 @@
 {
-  "version": "0.1.1",
-  "publicReleaseNotes": "A fresh Strap now opens a public class timetable at /classes, also its home page once set up, that a visitor reaches with no embedding page, and an agent publishes the studio's first two weeks of classes from what it knows (node scripts/first-week.mjs --answers FILE) with no hand-written migration. The embeddable schedule keeps its exact-origin check. The release also carries the November cloud wave: scoped in-app member replies, intro pack checkout from the schedule, WellnessLiving, Vagaro and Mindbody Sales List imports, recovery offers and renewal collections.",
-  "migrations": [
-    "0046_agent_key_scope.sql"
-  ],
+  "version": "0.1.2",
+  "publicReleaseNotes": "The browser title of the app's React routes reads the studio name saved during setup (src/branding.json) instead of \"Strap\"; the signed-in shell, sign-in and mail already did. There are no migrations.",
+  "previousVersion": "0.1.1",
   "breaking": false,
-  "agentUpdateInstructions": "Install the pinned dependencies and redeploy the existing Worker; the deploy applies the one new migration (0046_agent_key_scope.sql, an agent key scope column defaulting to studio). An installation with its own company migration for a public timetable can keep it: first-run content never writes to a studio that already has classes or a public schedule.",
-  "previousVersion": "0.1.0"
+  "agentUpdateInstructions": "Update Strap 0.1.1 in place with the pinned rer; there are no migrations and no data change. Preserve src/branding.json.",
+  "migrations": []
 }
