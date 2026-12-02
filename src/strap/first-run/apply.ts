@@ -5,9 +5,10 @@ import { Transaction, loadSystem } from '../domain/store'
 import { savePerson } from '../domain/people'
 import { prepareClasses, publishClasses } from '../domain/classes'
 import { saveStudio, studioSettings } from '../domain/studio'
-import { FIRST_RUN_PUBLISHER, publishWidgetClass, publishWidgetInstructor, saveWidgetSettings } from '../domain/booking-widget'
+import { FIRST_RUN_PUBLISHER, allowsEmbedding, publishWidgetClass, publishWidgetInstructor, saveWidgetSettings } from '../domain/booking-widget'
 import { DomainError, insist, integer, list, type Actor, type Person, type State } from '../domain/types'
-import { addDays, localDate, localInstant, mondayOf } from '../zone'
+import { wallStart } from '../domain/series-model'
+import { addDays, localDate, mondayOf } from '../zone'
 
 export interface FirstRunContent extends RerFirstRunContent {
   name?: string; timeZone?: string; address?: string; website?: string
@@ -23,28 +24,31 @@ const installer: Actor = { id: FIRST_RUN_PUBLISHER, email: '', role: 'owner', is
 type Offer = NonNullable<FirstRunContent['offers']>[number]
 /** The classes the weekly timetable makes over the next `weeks` weeks (from tomorrow on the studio's clock), by Monday week. */
 function firstWeeks(content: FirstRunContent, timeZone: string, now: Date) {
-  const offers = content.offers ?? [], people = content.people ?? []
+  const { offers, people, timetable } = content
+  insist(Array.isArray(offers) && offers.length > 0, 'first_run_offers_required')
+  insist(Array.isArray(people) && people.length > 0, 'first_run_people_required')
+  insist(Array.isArray(timetable) && timetable.length > 0, 'first_run_timetable_required')
+  const offersByName = new Map(offers.map(offer => [offer.name, offer]))
+  insist(offersByName.size === offers.length, 'first_run_offer_names_must_be_unique')
   const today = localDate(now, timeZone), weeks = integer(content.weeks ?? 2, 'first_run_weeks', 1, 8)
-  insist(Array.isArray(content.timetable), 'first_run_timetable_must_be_a_list')
-  const pattern = content.timetable.map(slot => {
-    insist(slot && days.includes(slot.day) && /^([01]\d|2[0-3]):[0-5]\d$/.test(slot.time), 'first_run_slot_requires_day_and_hh_mm')
-    const offer = slot.offer === undefined ? offers[0] : offers.find(o => o.name === slot.offer)
-    insist(slot.offer === undefined || offer, 'first_run_slot_offer_must_name_a_company_offer')
+  const pattern = timetable.map(slot => {
+    insist(slot && days.includes(slot.day) && typeof slot.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(slot.time), 'first_run_slot_requires_day_and_hh_mm')
+    const offer = slot.offer === undefined ? offers[0] : offersByName.get(slot.offer)
+    insist(offer, 'first_run_slot_offer_must_name_a_company_offer')
     insist(slot.instructor === undefined || people.some(p => p.name === slot.instructor), 'first_run_slot_instructor_must_name_a_company_person')
     return { ...slot, offer }
   })
   const byWeek = new Map<string, { offer: Offer; start: string; end: string; instructor?: string }[]>()
-  if (!people.length) return byWeek
   for (let n = 1; n <= weeks * 7; n++) {
     const date = addDays(today, n), day = days[(new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7]
     for (const slot of pattern) {
       const { offer } = slot
-      if (slot.day !== day || !offer) continue
-      const start = localInstant(date, slot.time, timeZone)
+      if (slot.day !== day) continue
+      const start = wallStart(date, slot.time, timeZone)
       byWeek.set(mondayOf(date), [...byWeek.get(mondayOf(date)) ?? [], { offer, start, end: new Date(Date.parse(start) + (offer.minutes ?? 60) * 60_000).toISOString(), instructor: slot.instructor }])
     }
   }
-  return byWeek
+  return { schedule: byWeek, people }
 }
 
 async function prepareFirstRun(tx: Transaction, content: FirstRunContent, origin: string) {
@@ -54,20 +58,21 @@ async function prepareFirstRun(tx: Transaction, content: FirstRunContent, origin
     const location = content.address && content.address.length <= 80 ? content.address : content.name ?? 'Studio'
     saveStudio(tx, { location: location.slice(0, 80), timeZone, ...(content.name ? { legalName: content.name } : {}) })
   }
-  const schedule = firstWeeks(content, timeZone, new Date())
+  const { schedule, people } = firstWeeks(content, timeZone, new Date())
   const instructors = new Map<string, Person>()
-  for (const [index, given] of (content.people ?? []).entries()) {
+  const emails = new Set<string>()
+  for (const [index, given] of people.entries()) {
     insist(!instructors.has(given.name), 'first_run_instructor_names_must_be_unique')
     const email = (given.email ?? `instructor-${index + 1}@first-run.invalid`).toLowerCase()
-    const existing = given.email
-      ? state.people.find(p => p.email?.toLowerCase() === email)
-      : state.people.find(p => p.role === 'instructor' && p.name === given.name)
+    insist(!emails.has(email), 'first_run_instructor_emails_must_be_unique')
+    emails.add(email)
+    const existing = given.email ? state.people.find(p => p.email?.toLowerCase() === email) : undefined
     insist(!existing || existing.role === 'instructor' && existing.active && !existing.erasedAt, 'first_run_instructor_conflicts_with_existing_person', 409)
     const saved = existing ?? await savePerson(tx, { name: given.name, email, role: 'instructor', active: true }) as Person
     if (!existing) state.people.push(saved)
     instructors.set(given.name, saved)
     if (!state.records.has('widget-instructor:' + saved.id)) {
-      publishWidgetInstructor(tx, { instructorId: saved.id, publicName: saved.name, bio: given.bio, approved: true })
+      publishWidgetInstructor(tx, { instructorId: saved.id, publicName: given.name, bio: given.bio, approved: true })
     }
   }
   const defaultInstructor = instructors.values().next().value
@@ -82,8 +87,12 @@ async function prepareFirstRun(tx: Transaction, content: FirstRunContent, origin
       publishWidgetClass(tx, { classId: entry.id, description: offer.description ?? `${entry.title}, ${offer.minutes ?? 60} minutes.`, approved: true })
     }
   }
+  const own = new URL(origin)
   const website = content.website ? new URL(content.website) : undefined
-  const origins = website?.protocol === 'https:' ? [origin, website.origin] : [origin]
+  const origins = [
+    ...(allowsEmbedding(own) ? [own.origin] : []),
+    ...(website?.protocol === 'https:' ? [website.origin] : []),
+  ]
   saveWidgetSettings(tx, { enabled: true, signupRequests: true, origins, confirm: true })
 }
 

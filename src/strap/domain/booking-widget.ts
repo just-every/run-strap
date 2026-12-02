@@ -15,19 +15,25 @@ export const FIRST_RUN_PUBLISHER = 'first-run';
 const basis = (entry: RecordData) => sha256(JSON.stringify(entry));
 const tokenHash = (token: unknown) => { insist(typeof token === 'string' && /^[0-9a-f]{64}$/.test(token),'selection_unavailable',410); return sha256(token); };
 const randomToken = () => [...crypto.getRandomValues(new Uint8Array(32))].map(n=>n.toString(16).padStart(2,'0')).join('');
+export function allowsEmbedding(url: URL) {
+  return !url.username && !url.password &&
+    (url.protocol === 'https:' || url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname));
+}
 export function embeddingOrigins(value: unknown) {
   insist(Array.isArray(value) && value.length > 0 && value.length <= 20,'exact_embedding_origins_required');
   return [...new Set(value.map(raw=>{
     const origin=text(raw,'embedding_origin',250);let url: URL;
     try { url=new URL(origin); } catch { insist(false,'invalid_embedding_origin'); }
-    insist(url!.origin===origin && !url!.username && !url!.password && (url!.protocol==='https:' || url!.protocol==='http:' && ['localhost','127.0.0.1'].includes(url!.hostname)),'exact_embedding_origin_required');
+    insist(url!.origin===origin && allowsEmbedding(url!),'exact_embedding_origin_required');
     return origin;
   }))];
 }
 export function saveWidgetSettings(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);
   insist(typeof input.enabled==='boolean' && input.confirm===true,'publication_confirmation_required');
-  const origins=embeddingOrigins(input.origins),previous=tx.state.records.get('widget-settings')?.data;
+  const installerWithoutEmbed = tx.who.id === FIRST_RUN_PUBLISHER && Array.isArray(input.origins) && input.origins.length === 0;
+  const origins = installerWithoutEmbed ? [] : embeddingOrigins(input.origins);
+  const previous = tx.state.records.get('widget-settings')?.data;
   insist(input.signupRequests===undefined || typeof input.signupRequests==='boolean','invalid_signup_setting');
   const saved={id:'widget-settings',publicationId:id(),enabled:input.enabled,signupRequests:input.signupRequests===true,origins,revision:(previous?.revision??0)+1,publishedAt:now(),publishedBy:tx.who.id};
   tx.put('widgetSettings',saved);tx.put('widgetPublicationEvent',{...saved,id:id(),settingsId:saved.id});

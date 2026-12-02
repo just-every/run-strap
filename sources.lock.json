@@ -3302,7 +3302,7 @@
       "executable": false
     },
     "src/strap/domain/booking-widget.ts": {
-      "sha256": "7fe023f0baf29c329e2c850a7239486dd2643ab6db0e53b9bb688fef5cb542ad",
+      "sha256": "358a989ef242e9ae19144d1b1e2225cd308dbd605a90cee11a48ea139eac835e",
       "executable": false
     },
     "src/strap/domain/bookings.ts": {
@@ -3690,7 +3690,7 @@
       "executable": false
     },
     "src/strap/first-run/apply.ts": {
-      "sha256": "50ddb277c9039b7fb80b03726242a43b7377a82762cf938896ea2077de0e8fa7",
+      "sha256": "c11af65f4a1c9fdfcb7bc8f1734b090cd1a2a9b7fb7da536ae608ef5d677e7d3",
       "executable": false
     },
     "src/strap/forms.ts": {
@@ -4338,7 +4338,7 @@
       "executable": false
     },
     "test-budget.json": {
-      "sha256": "030fa62b88a9bb36a60a9c9b72e26b2f5d261083c6f08efc5a181893ca763a1a",
+      "sha256": "fdd810086ccf0df0667cefd0b2be7800efd2cc5463f0b0740a82f9f53ce2ffa8",
       "executable": false
     },
     "tests/accessibility-browser.mjs": {
@@ -4590,11 +4590,11 @@
       "executable": false
     },
     "tests/first-run-worker.ts": {
-      "sha256": "e6409d8775540938a1e076cc45a3c7fe07cf45b9efb1eb49f80463670ba8757c",
+      "sha256": "4b3c961b35b002db17fd395aca61cee31367a77f4300132fe390c13101213406",
       "executable": false
     },
     "tests/first-run.test.mjs": {
-      "sha256": "cdad361df13572fed130f1e47937c32d34d404804a4f80b5eedd24cf3f6e88e9",
+      "sha256": "7c27af68cd21384ea8e6b0aef6dfb94af8dc33184299a3ef461d44e6412c3195",
       "executable": false
     },
     "tests/fixed-clock.mjs": {

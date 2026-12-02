@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
+import { fixedClock } from './fixed-clock.mjs'
 
 const links = (html, pattern) => [...html.matchAll(pattern)].map(m => m[1].replaceAll('&amp;', '&'))
 
@@ -84,3 +85,52 @@ test('first content skips demo mode and preserves an existing owner timetable dr
   assert.deepEqual((await h.db.prepare('SELECT id, kind, data FROM st_records ORDER BY id').all()).results, before.results)
   assert.equal(await h.db.prepare('SELECT count(*) AS count FROM st_people').first('count'), 1)
 }, { entry: 'tests/first-run-worker.ts', auth: { RER_DEMO: '1' }, mailEdge: true }))
+
+test('local front door can publish a timetable without allowing another site to embed it', () => run(async h => {
+  const page = await h.send('/classes')
+  assert.equal(page.status, 200)
+  assert.match(page.text, /Dock yoga/)
+  assert.equal((await h.send('/booking/widget?embeddingOrigin=https://other.example')).status, 403)
+  const settings = await h.db.prepare("SELECT data FROM st_records WHERE id='widget-settings'").first('data')
+  assert.deepEqual(JSON.parse(settings).origins, [])
+}, { entry: 'tests/first-run-worker.ts', unclaimed: true, hostname: 'strap-review.localhost', auth: { STRAP_FIRST_RUN_CASE: 'noWebsite' } }))
+
+test('first content publishes the supplied public name for an existing instructor', () => run(async h => {
+  await h.confirmSetup(h.owner)
+  const teacher = await h.cmd('person.save', { name: 'Private legal name', email: 'ana@lakeside.example', role: 'instructor' })
+  await h.setAuth({ RER_DEMO: '0' })
+  const page = await h.send('/classes')
+  assert.equal(page.status, 200)
+  assert.match(page.text, /Ana Cruz/)
+  assert.doesNotMatch(page.text, /Private legal name|ana@lakeside\.example/)
+  const state = await h.state()
+  assert.equal(state.people.find(person => person.id === teacher.id).name, 'Private legal name')
+  assert.ok(state.classes.some(entry => entry.instructorId === teacher.id))
+}, { entry: 'tests/first-run-worker.ts', auth: { RER_DEMO: '1' }, mailEdge: true }))
+
+test('first content does not assign a class to a pre-existing namesake without a matching email', () => run(async h => {
+  await h.confirmSetup(h.owner)
+  const namesake = await h.cmd('person.save', { name: 'Lee Park', email: 'different-lee@studio.example', role: 'instructor' })
+  await h.setAuth({ RER_DEMO: '0' })
+  const state = await h.state()
+  const taught = state.classes.find(entry => entry.title === 'Paddleboard')
+  assert.equal(taught.instructorName, 'Lee Park')
+  assert.notEqual(taught.instructorId, namesake.id)
+  assert.equal(state.people.filter(person => person.name === 'Lee Park').length, 2)
+}, { entry: 'tests/first-run-worker.ts', auth: { RER_DEMO: '1' }, mailEdge: true }))
+
+const invalidContent = async scenario => run(async h => {
+  assert.equal((await h.send('/classes')).status, 500)
+  for (const table of ['st_people', 'st_records', 'rer_first_run']) {
+    assert.equal(await h.db.prepare('SELECT count(*) AS count FROM ' + table).first('count'), 0, table)
+  }
+}, { entry: 'tests/first-run-worker.ts', unclaimed: true, auth: { STRAP_FIRST_RUN_CASE: scenario } })
+
+test('first content rejects an empty schedule or ambiguous identity without partial writes', async t => {
+  for (const scenario of ['noOffers', 'noPeople', 'noTimetable', 'duplicateOffer', 'duplicateEmail']) {
+    await t.test(scenario, () => invalidContent(scenario))
+  }
+})
+
+test('first content rejects a class time skipped by daylight saving', t =>
+  fixedClock(t, new URL(import.meta.url), '2027-03-12T12:00:00Z', () => invalidContent('clockChange')))
