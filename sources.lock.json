@@ -1138,7 +1138,7 @@
       "executable": false
     },
     "scripts/first-week.mjs": {
-      "sha256": "758e2737af5fa7e6fe1ea305e317642da7f103f89eb3fa35ea17b63cbaa45151",
+      "sha256": "43622b16c94e3a9fe2d344314add442fdff62f06ef55fb5b590c37095e8f2fb6",
       "executable": false
     },
     "scripts/install-chromium-deps.py": {

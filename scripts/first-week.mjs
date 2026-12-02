@@ -47,6 +47,16 @@ if (company.timetable !== undefined) {
     if (slot.instructor !== undefined && !(company.people ?? []).some(p => p.name === slot.instructor)) fail(`company.timetable instructor "${slot.instructor}" is not one of company.people`)
   }
 }
+// One instructor cannot teach two classes at once: Strap refuses that week, so it is refused here, before the app starts.
+if (company.timetable !== undefined) {
+  const minutes = slot => (company.offers?.find(o => o.name === slot.offer) ?? company.offers?.[0])?.minutes ?? 60
+  const teacher = slot => slot.instructor ?? company.people?.[0]?.name ?? 'Studio team'
+  const span = slot => { const [h, m] = slot.time.split(':').map(Number); return [h * 60 + m, h * 60 + m + minutes(slot)] }
+  for (const [i, a] of company.timetable.entries()) for (const b of company.timetable.slice(i + 1)) {
+    const [as, ae] = span(a), [bs, be] = span(b)
+    if (a.day === b.day && teacher(a) === teacher(b) && as < be && bs < ae) fail(`company.timetable has ${teacher(a)} teaching ${a.day} ${a.time} and ${b.time} at once; give one of them another instructor or time`)
+  }
+}
 if (company.weeks !== undefined && !(Number.isInteger(company.weeks) && company.weeks >= 1 && company.weeks <= 8)) fail('company.weeks is a whole number from 1 to 8')
 
 const file = JSON.parse(await readFile(path, 'utf8')), content = {}, applied = [], assumed = []
