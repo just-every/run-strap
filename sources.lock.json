@@ -382,7 +382,7 @@
       "executable": false
     },
     "docs/classes.md": {
-      "sha256": "7df47021574fdd624bda86fbb6838d7810a083ab0bb62060aabb2dc6567e4ba2",
+      "sha256": "8f9d46085d8fd0ad3c54d401044fe365b7acab47c261b1ab2fd9b8245bc9fc18",
       "executable": false
     },
     "docs/COURSES.md": {
@@ -394,7 +394,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "48119f3da67777a62a072303538872c516ee27257e9abd30bab870c4af4d4672",
+      "sha256": "e0dba803b3f45e43843fa5fc3bc4a0dc29c83c0041d337ac4b07d7158d815183",
       "executable": false
     },
     "docs/INTEGRATIONS.md": {
@@ -422,7 +422,7 @@
       "executable": false
     },
     "docs/put-strap-online.md": {
-      "sha256": "598604a6e3893b4293a920ef7857f4a6ae8bbf54456bfec4586dc08888970b18",
+      "sha256": "f4498a50a88782573f56f77662095d47b37fbe6377602afb33467feb9a0cdc7e",
       "executable": false
     },
     "docs/RETENTION-REPORT.md": {
@@ -682,7 +682,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "25afc1bcd010ee80bc8118c354157a8269fe9f47b36fe022f4288521c88723c0",
+      "sha256": "26567cc0a883a968a1fe78312e2053a928ef4f3dd829347db1944079a9e9dab2",
       "executable": false
     },
     "packaging.json": {
@@ -718,7 +718,7 @@
       "executable": false
     },
     "public/brand/booking-widget.css": {
-      "sha256": "7e2ca3cadce5979340fdc9d2311156ed54cd233b3cc5c60272943801ce9d3741",
+      "sha256": "8eb7fef58be0dd7ef10fc362382fe059a457898ff139cf21af64b8548fee818d",
       "executable": false
     },
     "public/brand/favicon-16.png": {
@@ -946,7 +946,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "ca191c1668579e82bbb09cbf18fb88046bb22d471a82ed8ec36506b976dff299",
+      "sha256": "dc8c020d7dfc854edc490cf2191ede51fb7043f8ccc1e5f659df7d64731fad52",
       "executable": false
     },
     "RELEASE.json": {
@@ -1137,6 +1137,10 @@
       "sha256": "b8bc5d355957a5d83312246c31dab0a8b9406761964d22665035fc2582529e5b",
       "executable": false
     },
+    "scripts/first-week.mjs": {
+      "sha256": "758e2737af5fa7e6fe1ea305e317642da7f103f89eb3fa35ea17b63cbaa45151",
+      "executable": false
+    },
     "scripts/install-chromium-deps.py": {
       "sha256": "d887d60b9b52b3d42603660d065565ada935ca807ab790943311d2f00a52c986",
       "executable": false
@@ -1299,6 +1303,10 @@
     },
     "src/family/studio/README.md": {
       "sha256": "84abac66e4a87409fe44223296a73279af8284cc6921e072ad751f1b8927e4c8",
+      "executable": false
+    },
+    "src/first-run.json": {
+      "sha256": "40e1678c36714d6815e9832c3d7decd4088c607006c6862fd800af9913d985de",
       "executable": false
     },
     "src/identity.ts": {
@@ -3054,7 +3062,7 @@
       "executable": false
     },
     "src/server.ts": {
-      "sha256": "1aac57740a1312bdb7b49c653b31c4ac6c8667c0b4647ce0d7dfcafe815f0296",
+      "sha256": "5e289954322195af341ab1e9050b39262a358f025757f654ba76c83de24c9b6f",
       "executable": false
     },
     "src/site/docs/content.ts": {
@@ -3162,7 +3170,7 @@
       "executable": false
     },
     "src/strap/archive-policy.mjs": {
-      "sha256": "111c2a6e21d1b15985b8f1a0b52df288d1e514d62f0043d83ac2b8b94b61a15f",
+      "sha256": "7b974b2f88a215e5ad06b890fa7a4cf052a7627b547a171cfb841ae0f0d47a9f",
       "executable": false
     },
     "src/strap/attendance-report.ts": {
@@ -3298,7 +3306,7 @@
       "executable": false
     },
     "src/strap/domain/booking-widget.ts": {
-      "sha256": "4ac90f62f22700b1887e2cb8d99e226048d8f8c0f29a2887ccf38f5f4532da8b",
+      "sha256": "c5a1573bad3cc0a81cb2c7a9017b04602b0c26cbc1155351fcc3d05cc4204771",
       "executable": false
     },
     "src/strap/domain/bookings.ts": {
@@ -3685,12 +3693,20 @@
       "sha256": "3a6d9dccd69399ab39a320ab1f2bfe101a4717d8b876bdda4b3da77951856dbd",
       "executable": false
     },
+    "src/strap/first-run/apply.ts": {
+      "sha256": "ade80c737fdcc6981ce30d01da7874aa70e380ee05fa5bec97f791fa7da88145",
+      "executable": false
+    },
+    "src/strap/first-run/hook.ts": {
+      "sha256": "0c0508c6628f366a41624f1854e37eabb5f751aa5ef18243dc3aff82c42a9ca7",
+      "executable": false
+    },
     "src/strap/forms.ts": {
       "sha256": "b51d7b82e77656654fcaac1bd0aca4672bebb788408209605cfd2d969a05733c",
       "executable": false
     },
     "src/strap/http.ts": {
-      "sha256": "86a6193f955d76eb1094980d621c3c2c46768872a9de9ec02ece940f02e4b1e1",
+      "sha256": "036b28e22cfe8eb0786d4cbd43da4e8e425b6f0b90504df03b532450cdfd189e",
       "executable": false
     },
     "src/strap/inquiry-queue.ts": {
@@ -3974,7 +3990,7 @@
       "executable": false
     },
     "src/strap/ui/booking-widget.ts": {
-      "sha256": "e41c74e204728623d53470af047baf71f5cea82abf4ee99c714de0fb7c2c07b7",
+      "sha256": "1b452c657e1a7eb87faee3fd74c586c3dd1e4952839aaa523a4ee883b35d2bd5",
       "executable": false
     },
     "src/strap/ui/checkin-queue.ts": {
@@ -4581,6 +4597,14 @@
       "sha256": "fd3ac6e7c34b8e5c8a1f3de4022a2d3450e5af379b61a156783127220710de74",
       "executable": false
     },
+    "tests/first-run-worker.ts": {
+      "sha256": "12e5f8963294fe0aee353fe02b1aec4df28ea05a59728c70d0f2355e29f263aa",
+      "executable": false
+    },
+    "tests/first-run.test.mjs": {
+      "sha256": "2b683b31ae63b3f08402a112f77d41dc964f8d367768cc70e204cb9834a935fe",
+      "executable": false
+    },
     "tests/fixed-clock.mjs": {
       "sha256": "29d417bdb2904fbadb05f3ff80b61e8e952f6693935c2a894f196952a75c0b88",
       "executable": false
@@ -4614,7 +4638,7 @@
       "executable": false
     },
     "tests/harness.mjs": {
-      "sha256": "2c5077083529f764b3cee052ab9da8332a8d45593036085203733d1dfc67d872",
+      "sha256": "7f920656b20987d11e155d44d333138ae8054352f61c056c48695f0232deca49",
       "executable": false
     },
     "tests/households-browser.mjs": {
@@ -5014,7 +5038,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "b13da874723e5e9c9f89864415afc4d475af948ec71ab05cde46a56250bb98d9",
+      "sha256": "f5e2124b2ba930a8cda8ffb2b1f285dbd80f110de868dcdf816ab054ccfa3159",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {

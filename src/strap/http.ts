@@ -4,7 +4,8 @@ import { actionResult, actionResultRedirect } from './action-result'
 import { payoutAccessAvailable } from './payout-access';
 import { payoutReport, payoutCsv } from './payout-reconciliation';
 import { publicSchedule, selectWidgetClass, widgetSelection, widgetSettingsView, widgetAdult, widgetPrerequisites, requestWidgetSignup, widgetPublication } from './domain/booking-widget';
-import { renderWidget, widgetPage, widgetReview, widgetHeaders, widgetSignup } from './ui/booking-widget';
+import { renderTimetable, renderWidget, timetableUnavailable, widgetPage, widgetReview, widgetHeaders, widgetSignup } from './ui/booking-widget';
+import { baseOwnerClaim } from '../base/setup-state';
 import { widgetReturn, widgetReturnCookie } from './widget-return';
 import { selectedCheckout } from './billing/checkout';
 import { billingWebhook } from './billing/webhooks';
@@ -276,14 +277,29 @@ export async function strapResponse(request: Request, original: Bindings): Promi
       return widgetPage('<h1>Invitation request recorded</h1><p>The owner must review your request and separately invite you. No account, class place, purchase or consent has been created. If this selection expires before review, choose the class again after receiving your invitation.</p>');
     } catch(error) {return widgetPage('<h1>Invitation request unavailable</h1><p>Return to the studio for a current invitation or class selection.</p>',[],Number((error as any).status)||500);}
   }
+  // The plain public timetable: /classes always, and the home page once the owner has claimed the studio and a schedule is published (the Lobby otherwise).
+  if (path==='/classes' || path==='/') {
+    const env=runtimeBindings(original);
+    if(url.origin!==env.AUTH_ORIGIN || request.headers.has('host') && request.headers.get('host')!==url.host)return path==='/'?null:widgetPage('<h1>Schedule unavailable</h1>',[],404);
+    if(request.method!=='GET' && request.method!=='HEAD')return path==='/'?null:new Response(null,{status:405,headers:{...widgetHeaders,allow:'GET, HEAD'}});
+    try {
+      if(path==='/' && !await baseOwnerClaim(env.DB))return null;
+      return renderTimetable(await publicSchedule(env.DB,env.AUTH_ORIGIN,env.AUTH_ORIGIN),env.AUTH_ORIGIN,url.searchParams.get('service')??'');
+    } catch(error) {
+      if(path==='/')return null;
+      return timetableUnavailable(Number((error as any).status)||500);
+    }
+  }
   if (path==='/booking/widget' || path==='/booking/select') {
     const env=runtimeBindings(original);
     try {
       if(url.origin!==env.AUTH_ORIGIN || request.headers.has('host') && request.headers.get('host')!==url.host)fail('wrong_origin',403);
       if(request.method!=='GET')fail('method_not_allowed',405);
+      // A plain visit (no embedding page named) goes to the studio's own timetable; the embed keeps its exact-origin check.
+      if(path==='/booking/widget' && !url.searchParams.has('embeddingOrigin'))return new Response(null,{status:303,headers:{...widgetHeaders,location:'/classes'+(url.searchParams.get('service')?'?'+new URLSearchParams({service:url.searchParams.get('service')!}):'')}});
       if(path==='/booking/widget')return renderWidget(await publicSchedule(env.DB,url.searchParams.get('embeddingOrigin')??''),url.searchParams.get('embeddingOrigin')??'',url.searchParams.get('service')??'');
       if(request.headers.get('sec-fetch-dest')==='iframe')fail('open_booking_in_top_level_page',403);
-      const selected=await selectWidgetClass(env.DB,url.searchParams);
+      const selected=await selectWidgetClass(env.DB,url.searchParams,env.AUTH_ORIGIN);
       if(url.searchParams.get('join')==='true') {
         const loaded=await loadSystem(env.DB);if(!(await widgetPublication(env.DB,loaded.state)).signupRequests)fail('invitation_requests_disabled',403);
       }

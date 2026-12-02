@@ -127,3 +127,16 @@ notify members** cancels the classes, returns each credit once and gives each me
 the studio's mail provider is set up, each member also gets one email, and the closure shows what the provider answered
 for each of them; otherwise it says email is not configured and members see the in-app notice only. A closed room or
 location can't be scheduled during the closure. Confirming again does nothing more.
+
+## Your public timetable
+
+Visitors see your classes at `/classes` on your Strap address, and on its home page once you have finished setup. It
+lists each upcoming published class that has a public description, with the instructor's approved biography. Publish
+descriptions and biographies, and turn the public schedule on or off, in **Studio → Public schedule settings**. A visitor
+picks a class, then signs in to book it with a pack, or, when **Adult invitation requests** is on, asks for an
+invitation that you review there. To show the same timetable inside your own website, add its exact address to
+**Allowed embedding origins** and paste the embed code shown under it.
+
+A Strap set up from your studio's details (`node scripts/first-week.mjs --answers FILE`, see the README) publishes its
+first two weeks this way before you first sign in, with invitation requests on. Saving the public schedule settings
+makes the publication yours.

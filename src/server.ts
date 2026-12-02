@@ -11,6 +11,9 @@ import { setupStateResponse } from './base/setup-state'
 import { authResponse, runtimeBindings, type Bindings } from './auth.server'
 import { installedIdentity } from './identity'
 import { strapResponse, strapScheduled } from './strap/http'
+import { withFirstRun } from './strap/first-run/hook'
+import { applyFirstRun } from './strap/first-run/apply'
+import firstRun from './first-run.json'
 import { installationTheme } from './strap/brand'
 
 const api = new Hono<{ Bindings: Bindings }>()
@@ -25,7 +28,8 @@ function noTransform(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
-export default withDemo<Bindings, ExportedHandler<Bindings>>({
+// The company's first content (src/first-run.json "content", written by rer setup --answers or scripts/first-week.mjs) is applied once before the first request.
+export default withDemo<Bindings, ExportedHandler<Bindings>>(withFirstRun<Bindings, ExportedHandler<Bindings>>({
   async fetch(request, env, execution) {
     const theme = installationTheme(request)
     if (theme) return theme
@@ -47,4 +51,4 @@ export default withDemo<Bindings, ExportedHandler<Bindings>>({
   async scheduled(_controller, env) {
     await strapScheduled(env)
   },
-} satisfies ExportedHandler<Bindings>, { seed: seedDemo })
+} satisfies ExportedHandler<Bindings>, { content: (firstRun as { content?: unknown }).content, apply: (env, content) => applyFirstRun(runtimeBindings(env), content) }), { seed: seedDemo })

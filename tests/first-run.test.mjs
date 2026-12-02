@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { run } from './harness.mjs'
+
+const links = (html, pattern) => [...html.matchAll(pattern)].map(m => m[1].replaceAll('&amp;', '&'))
+
+test('a fresh install publishes its first week from first-run content: a visitor opens the plain timetable at / and /classes and asks for a place', () => run(async h => {
+  // The first request (the owner's claim) applied the content once: seven classes, published and public.
+  const classes = (await h.state()).classes
+  assert.equal(classes.length, 7)
+  assert.ok(classes.every(c => c.status === 'published' && c.timeZone === 'America/Los_Angeles'))
+  assert.equal(classes.filter(c => c.title === 'Paddleboard').length, 1)
+
+  const home = await h.send('/', undefined, ''), page = await h.send('/classes', undefined, '')
+  for (const response of [home, page]) {
+    assert.equal(response.status, 200, response.text)
+    assert.match(response.text, /Class timetable/)
+    assert.match(response.text, /An all-levels flow on the dock/)
+    assert.match(response.text, /Ana teaches every morning class/)
+    assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/)
+  }
+  // A plain visit to the embed address goes to the studio's own page; the embed keeps its exact-origin check.
+  const plain = await h.send('/booking/widget', undefined, '')
+  assert.equal(plain.status, 303); assert.equal(plain.headers.get('location'), '/classes')
+  assert.equal((await h.send('/booking/widget?embeddingOrigin=' + encodeURIComponent('https://elsewhere.example'), undefined, '')).status, 403)
+  assert.equal((await h.send('/booking/widget?embeddingOrigin=' + encodeURIComponent('https://lakeside.example'), undefined, '')).status, 200)
+
+  // The visitor picks a class: Select class leads to sign-in; Request an invitation records a request the owner reviews.
+  const select = links(page.text, /href="(\/booking\/select\?[^"]+)"/g)
+  const chosen = await h.send(select.find(path => !path.includes('join=true')), undefined, '')
+  assert.equal(chosen.status, 303); assert.match(chosen.headers.get('location'), /^\/app\/widget\?selection=[0-9a-f]{64}$/)
+  const join = await h.send(select.find(path => path.includes('join=true')), undefined, '')
+  assert.equal(join.status, 303)
+  const form = await h.send(join.headers.get('location'), undefined, '')
+  assert.equal(form.status, 200); assert.match(form.text, /Request my invitation/)
+  const posted = await h.mf.dispatchFetch(h.origin + join.headers.get('location'), { method: 'POST', redirect: 'manual', headers: { origin: h.origin, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ name: 'Visiting Paddler', email: 'paddler@visitor.example', adultConfirmed: 'yes', confirm: 'yes' }).toString() })
+  assert.equal(posted.status, 200); assert.match(await posted.text(), /Invitation request recorded/)
+  await h.confirmSetup(h.owner)
+  assert.match((await h.send('/app/studio', undefined, h.owner)).text, /paddler@visitor\.example/)
+
+  // Applied once: later requests write nothing more, and the owner's own publication replaces the installer's.
+  await h.send('/classes', undefined, '')
+  assert.equal((await h.state()).classes.length, 7)
+  await h.cmd('widget.settings.save', { enabled: false, origins: ['https://lakeside.example'], confirm: true })
+  assert.equal((await h.send('/classes', undefined, '')).status, 404)
+  assert.match((await h.send('/', undefined, '')).text, /Sign in/)
+}, { entry: 'tests/first-run-worker.ts', mailEdge: true }))

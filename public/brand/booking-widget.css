@@ -7,3 +7,5 @@
 .widget .form { max-width: 640px; }
 .widget .brand { margin-left: 0; }
 @media (max-width: 600px) { .widget { padding: 16px; } }
+.widget-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.widget-top .btn-quiet { flex: none; }

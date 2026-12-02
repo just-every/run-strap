@@ -82,10 +82,14 @@ On a hosted installation, invitations and email sign-in use your configured mail
 
 ## Your first week
 
+If an agent set Strap up for you from your studio's details, your first two weeks of classes are already published:
+open `/classes` to see what visitors see, and correct anything in **Classes** and **Studio**.
+
 1. Add your instructors and members in [People](people.md), or [move them in](MOVE-IN.md) from a CSV.
 2. Give members credits by preparing and approving a pack in [Packs and payments](packs-and-payments.md).
 3. Publish a [waiver](waivers.md) if members must acknowledge one before booking.
-4. [Prepare and publish classes](classes.md). Members can book straight away.
+4. [Prepare and publish classes](classes.md). Members can book straight away. Publish their public descriptions so
+   visitors see them on your [public timetable](classes.md#your-public-timetable).
 5. When it is time to open your doors to everyone, [put Strap online](put-strap-online.md).
 
 ## Studio identity and hours

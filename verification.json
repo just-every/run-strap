@@ -46,7 +46,7 @@
       "browser": true,
       "hosted": false,
       "commands": [
-        "STRAP_RIGHTS_PROOF_DIR=./logs/proof/staff node --test --test-concurrency=1 tests/households.test.mjs tests/integrations.test.mjs tests/leads.test.mjs tests/locations.test.mjs tests/pack-credits.test.mjs tests/plan-changes.test.mjs"
+        "STRAP_RIGHTS_PROOF_DIR=./logs/proof/staff node --test --test-concurrency=1 tests/households.test.mjs tests/integrations.test.mjs tests/leads.test.mjs tests/locations.test.mjs tests/pack-credits.test.mjs tests/plan-changes.test.mjs tests/first-run.test.mjs"
       ]
     },
     {

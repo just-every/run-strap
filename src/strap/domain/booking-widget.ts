@@ -10,6 +10,8 @@ import { classService, insistBookingOpen, windowOpen } from './booking-policy';
 import { packServiceEligible, serviceKey } from './pack-credits';
 import { introExpiresAt, introIdentityVerified, introOfferEligible } from './intro-offers';
 
+/** The publisher the installer's first-run content writes; no operator has this id. */
+export const FIRST_RUN_PUBLISHER = 'first-run';
 const basis = (entry: RecordData) => sha256(JSON.stringify(entry));
 const tokenHash = (token: unknown) => { insist(typeof token === 'string' && /^[0-9a-f]{64}$/.test(token),'selection_unavailable',410); return sha256(token); };
 const randomToken = () => [...crypto.getRandomValues(new Uint8Array(32))].map(n=>n.toString(16).padStart(2,'0')).join('');
@@ -50,8 +52,9 @@ export async function widgetPublication(db: D1Database, state: State) {
   const settings=state.records.get('widget-settings')?.data;
   const connection=await db.prepare('SELECT publication_id FROM st_widget_connections WHERE id=1').first<{publication_id:string}>();
   insist(settings?.enabled && connection?.publication_id===settings.publicationId,'schedule_unavailable',404);
-  // Removing the publishing owner also withdraws their public authority immediately.
-  insist(await db.prepare("SELECT 1 FROM oa_operators WHERE id=? AND role='owner' AND status='active'").bind(settings.publishedBy).first(),'schedule_unavailable',404);
+  // Removing the publishing owner also withdraws their public authority immediately. The installer's
+  // first-run publication (first-run/apply.ts) stands until an owner saves these settings again.
+  insist(settings.publishedBy===FIRST_RUN_PUBLISHER || await db.prepare("SELECT 1 FROM oa_operators WHERE id=? AND role='owner' AND status='active'").bind(settings.publishedBy).first(),'schedule_unavailable',404);
   return settings;
 }
 function publishedClass(state: State, classId: unknown) {
@@ -61,9 +64,10 @@ function publishedClass(state: State, classId: unknown) {
   insist(entry.status==='published' && !entry.privatePersonId && entry.start>now() && publication?.approved && publication.sourceBasis===basis(entry),'class_publication_changed',409);
   return {entry,publication,bio:instructor && bio?.approved ? bio : null};
 }
-export async function publicSchedule(db: D1Database, embeddingOrigin: string) {
+/** The studio's own origin is always allowed: that is the plain timetable page (/classes), never framed. */
+export async function publicSchedule(db: D1Database, embeddingOrigin: string, ownOrigin?: string) {
   const {state}=await loadSystem(db),settings=await widgetPublication(db,state);
-  insist(settings.origins.includes(embeddingOrigin),'embedding_origin_refused',403);
+  insist(embeddingOrigin===ownOrigin || settings.origins.includes(embeddingOrigin),'embedding_origin_refused',403);
   const classes=list(state,'widgetClass').flatMap(publication=>{
     try {
       const {entry,bio}=publishedClass(state,publication.classId);
@@ -72,8 +76,8 @@ export async function publicSchedule(db: D1Database, embeddingOrigin: string) {
   }).sort((a,b)=>a.start.localeCompare(b.start)||a.id.localeCompare(b.id));
   return {settings,classes};
 }
-export async function selectWidgetClass(db: D1Database, input: URLSearchParams) {
-  const origin=input.get('embeddingOrigin')??'',schedule=await publicSchedule(db,origin);
+export async function selectWidgetClass(db: D1Database, input: URLSearchParams, ownOrigin: string) {
+  const origin=input.get('embeddingOrigin')??'',schedule=await publicSchedule(db,origin,ownOrigin);
   const choice=schedule.classes.find(c=>c.id===input.get('classId') && c.publicationKey===input.get('publicationKey'));
   insist(choice,'class_publication_changed',409);insist(choice.available,'class_full',409);
   const token=randomToken(),expiresAt=new Date(Date.now()+15*60_000).toISOString();
