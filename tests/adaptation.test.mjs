@@ -104,6 +104,8 @@ test('Juniper Legal profile creates, finds and exports training topics and uses 
   }
   const memberPage = await h.send('/app', undefined, member.cookie)
   assert.match(memberPage.text, /Reserve a workshop/)
+  assert.match(memberPage.text, /<span data-rer-name>Juniper Legal<\/span>/, 'the signed-in shell names the company')
+  assert.match(memberPage.text, /<title>[^<]*· Juniper Legal<\/title>/, 'the signed-in title names the company')
   const closingRow = memberPage.text.match(/<tr\b[^>]*>(?:(?!<\/tr>)[\s\S])*Respect at work[\s\S]*?<\/tr>/)?.[0] ?? ''
   assert.match(closingRow, /Booking closed/)
   const denied = await h.cmd('booking.book', { classId: closing.id }, member.cookie, 409)
