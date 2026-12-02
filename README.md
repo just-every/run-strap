@@ -128,8 +128,10 @@ The checkout pins its project RER version in [package.json](package.json). The l
 pnpm run test:strap
 pnpm run test:archive
 pnpm run typecheck
-rer verify
+CI=true rer verify
 ```
+
+RER checks the original verify caller's CI setting before permitting the archive tests' nested `--no-queue` commands.
 
 Integration tests use real workerd/D1, native invitations/sessions and public HTTP commands, plus the public archive CLI. Build/deploy never run tests. One sharded Verify workflow runs per push commit; the separate lane runs the stranger journey.
 
