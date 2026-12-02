@@ -161,7 +161,7 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
   const paymentEdge=billingEdge(),copyEdge=evidenceCopyMailEdge(),taxProvider=taxEdge(),billingAuth={STRIPE_BILLING_TEST_KEY:'synthetic-strap-999',STRIPE_TAX_TEST_KEY:'synthetic-strap-998'};
   const outbound=request=>{const origin=new URL(request.url).origin;assert.ok(['https://api.sendgrid.com','https://api.stripe.com'].includes(origin),'only the mail and billing provider edges are simulated');return origin==='https://api.sendgrid.com' ? copyEdge.outbound(request) : new URL(request.url).pathname.startsWith('/v1/tax/') ? taxProvider.outbound(request) : paymentEdge.outbound(request)}
   try {
-    for (const path of [source,restored,erased]) await checkout(path)
+    await Promise.all([source, restored, erased].map(checkout))
     await exec(process.execPath, [resolve('node_modules/wrangler/bin/wrangler.js'),'d1','migrations','apply','foundation','--local'], { cwd:source, env:{...process.env,CI:'true',WRANGLER_SEND_METRICS:'false'}, maxBuffer:2e6 })
     h=await harness({root:source,auth:billingAuth,outbound,profile:juniperProfile})
     assert.equal((await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})).status,303)
@@ -477,10 +477,13 @@ test('MOVE-011 / ARCHIVE-001 / SCHED-001 / SCHED-014 / SCHED-005 / APP-003 / API
     assert.equal((await h.send(copyPath)).status,410,'fresh review never revives the old source credential')
     assert.equal((await copyPost(h,'/evidence/copy',{token:copyToken})).status,410)
     await h.close();h=null
-    await command(restored,['import','--input',old,'--yes','--no-queue'],4)
     const corrupt=join(temporary,'corrupt.rer');await writeFile(corrupt,bytes.replace('Temporary joiner','Changed joiner'),{mode:0o600})
     // Checksum damage is a transfer failure (1); restore policy conflicts remain 4.
-    await command(erased,['import','--input',corrupt,'--yes','--no-queue'],1)
+    const refusals = await Promise.allSettled([
+      command(restored,['import','--input',old,'--yes','--no-queue'],4),
+      command(erased,['import','--input',corrupt,'--yes','--no-queue'],1),
+    ])
+    for (const refusal of refusals) if (refusal.status === 'rejected') throw refusal.reason
     h=await harness({root:source,...identity});const eraser=await h.signIn(h.auth.OWNER_EMAIL);await h.cmd('mfa.verify',{code:totp(identity.factor.secret,1)},eraser);await h.cmd('person.erase',{id:p.id,revision:1},eraser);await erasePrivacyArchive(h,eraser,privacyFixture);assert.equal((await h.send(copyPath)).status,410);assert.equal((await copyPost(h,'/evidence/copy',{token:copyToken})).status,410);assert.equal(copyEdge.calls.length,2);await h.close();h=null
     await command(source,['export','--output',later,'--no-queue'])
     const erasedBytes=await readFile(later,'utf8')
