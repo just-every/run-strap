@@ -38,7 +38,7 @@ export const addDays = (date: string, days: number) => new Date(Date.parse(date 
 export const mondayOf = (date: string) => addDays(date, -((new Date(date + 'T12:00:00Z').getUTCDay() + 6) % 7))
 
 export const isZone = (value: unknown): value is string => {
-  if (typeof value !== 'string' || !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){1,2}$/.test(value)) return false
+  if (typeof value !== 'string' || !/^(?:UTC|[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+){1,2})$/.test(value)) return false
   try { new Intl.DateTimeFormat('en-US', { timeZone: value }); return true } catch { return false }
 }
 

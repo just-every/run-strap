@@ -10,6 +10,10 @@ test('a fresh install publishes its first week from first-run content: a visitor
   assert.equal(classes.length, 7)
   assert.ok(classes.every(c => c.status === 'published' && c.timeZone === 'America/Los_Angeles'))
   assert.equal(classes.filter(c => c.title === 'Paddleboard').length, 1)
+  const evening = classes.find(c => c.title === 'Paddleboard')
+  assert.equal(new Date(evening.start).getUTCDay(), 1)
+  assert.equal(new Date(evening.localDate + 'T12:00:00Z').getUTCDay(), 0)
+  assert.equal(evening.instructorName, 'Lee Park')
 
   const home = await h.send('/', undefined, ''), page = await h.send('/classes', undefined, '')
   for (const response of [home, page]) {
@@ -17,6 +21,8 @@ test('a fresh install publishes its first week from first-run content: a visitor
     assert.match(response.text, /Class timetable/)
     assert.match(response.text, /An all-levels flow on the dock/)
     assert.match(response.text, /Ana teaches every morning class/)
+    assert.match(response.text, /Lee Park/)
+    assert.doesNotMatch(response.text, /@first-run\.invalid/)
     assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/)
   }
   // A plain visit to the embed address goes to the studio's own page; the embed keeps its exact-origin check.
@@ -45,3 +51,36 @@ test('a fresh install publishes its first week from first-run content: a visitor
   assert.equal((await h.send('/classes', undefined, '')).status, 404)
   assert.match((await h.send('/', undefined, '')).text, /Sign in/)
 }, { entry: 'tests/first-run-worker.ts', mailEdge: true }))
+
+test('an unclaimed installation serves the first timetable to visitors and does not republish on restart', () => run(async h => {
+  const [home, timetable] = await Promise.all([h.send('/'), h.send('/classes')])
+  for (const page of [home, timetable]) {
+    assert.equal(page.status, 200)
+    assert.match(page.text, /Class timetable/)
+    assert.match(page.text, /Dock yoga/)
+  }
+  assert.equal((await h.send('/setup/state')).value.state, 'unclaimed')
+  assert.equal((await h.send('/app/classes')).status, 303)
+  const audit = () => h.db.prepare("SELECT data FROM st_records WHERE kind IN ('approval','widgetPublicationEvent') ORDER BY id").all()
+  const before = await audit()
+  assert.ok(before.results.length >= 10 && before.results.every(row => row.data.includes('"first-run"')))
+  await h.setAuth({})
+  assert.match((await h.send('/')).text, /Dock yoga/)
+  assert.deepEqual((await audit()).results, before.results)
+  assert.equal(await h.db.prepare('SELECT count(*) AS count FROM rer_first_run').first('count'), 1)
+}, { entry: 'tests/first-run-worker.ts', unclaimed: true }))
+
+test('first content skips demo mode and preserves an existing owner timetable draft', () => run(async h => {
+  assert.equal((await h.send('/classes')).status, 404)
+  await h.confirmSetup(h.owner)
+  const teacher = await h.cmd('person.save', { name: 'Owner-selected instructor', email: 'teacher@studio.example', role: 'instructor' })
+  const monday = new Date()
+  monday.setUTCDate(monday.getUTCDate() + 14 - ((monday.getUTCDay() + 6) % 7))
+  const week = monday.toISOString().slice(0, 10)
+  await h.cmd('classes.prepare', { week, classes: [{ title: 'Owner-selected class', start: week + 'T11:00:00Z', end: week + 'T12:00:00Z', capacity: 5, instructorId: teacher.id }] })
+  const before = await h.db.prepare('SELECT id, kind, data FROM st_records ORDER BY id').all()
+  await h.setAuth({ RER_DEMO: '0' })
+  assert.equal((await h.send('/classes')).status, 404)
+  assert.deepEqual((await h.db.prepare('SELECT id, kind, data FROM st_records ORDER BY id').all()).results, before.results)
+  assert.equal(await h.db.prepare('SELECT count(*) AS count FROM st_people').first('count'), 1)
+}, { entry: 'tests/first-run-worker.ts', auth: { RER_DEMO: '1' }, mailEdge: true }))

@@ -130,13 +130,13 @@ location can't be scheduled during the closure. Confirming again does nothing mo
 
 ## Your public timetable
 
-Visitors see your classes at `/classes` on your Strap address, and on its home page once you have finished setup. It
-lists each upcoming published class that has a public description, with the instructor's approved biography. Publish
+Visitors see your classes at `/classes` on your Strap address and on its home page once a timetable is published. It
+lists each upcoming published class that has a public description, with the instructor details approved for public display. Publish
 descriptions and biographies, and turn the public schedule on or off, in **Studio → Public schedule settings**. A visitor
 picks a class, then signs in to book it with a pack, or, when **Adult invitation requests** is on, asks for an
 invitation that you review there. To show the same timetable inside your own website, add its exact address to
 **Allowed embedding origins** and paste the embed code shown under it.
 
-A Strap set up from your studio's details (`node scripts/first-week.mjs --answers FILE`, see the README) publishes its
+A Strap set up from your studio's details (`rer setup --answers FILE`, see the README) publishes its
 first two weeks this way before you first sign in, with invitation requests on. Saving the public schedule settings
 makes the publication yours.

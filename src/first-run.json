@@ -1,5 +1,5 @@
 {
-  "opens": "the public class timetable at /classes (also the home page), with the next two weeks published",
+  "opens": "the public timetable at / and /classes for visitors, and /app/classes for signed-in staff",
   "takes": {
     "offers": {
       "label": "class types",
@@ -12,6 +12,10 @@
     "timetable": {
       "label": "weekly timetable",
       "default": [{ "day": "mon", "time": "09:00" }, { "day": "wed", "time": "09:00" }, { "day": "fri", "time": "09:00" }]
+    },
+    "weeks": {
+      "label": "weeks of classes",
+      "default": 2
     }
   }
 }

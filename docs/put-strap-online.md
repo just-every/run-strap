@@ -25,7 +25,7 @@ database, applies the database migrations, uploads the secrets, checks the app a
 owner. Open the address it prints and sign in by email. A custom domain is optional.
 
 Its home page is your [public timetable](classes.md#your-public-timetable) once one is published. A Strap set up with
-`node scripts/first-week.mjs --answers FILE` (committed before the deploy) publishes its first two weeks on its first
+`rer setup --answers FILE` publishes its first two weeks on its first
 request, so visitors can pick classes before you first sign in.
 
 ## If sign-in email is not working yet

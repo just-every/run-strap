@@ -45,7 +45,8 @@ export function publishWidgetClass(tx: Transaction, input: Record<string,unknown
 export function publishWidgetInstructor(tx: Transaction, input: Record<string,unknown>) {
   humanOwner(tx.who);const instructor=person(tx.state,input.instructorId);
   insist(instructor.role==='instructor','instructor_required');insist(typeof input.approved==='boolean','publication_confirmation_required');
-  const saved={id:'widget-instructor:'+instructor.id,instructorId:instructor.id,publicName:text(input.publicName,'public_name',160),bio:text(input.bio,'public_bio',2000),approved:input.approved,publishedAt:now(),publishedBy:tx.who.id};
+  const bio = tx.who.id === FIRST_RUN_PUBLISHER && input.bio === undefined ? null : text(input.bio,'public_bio',2000);
+  const saved={id:'widget-instructor:'+instructor.id,instructorId:instructor.id,publicName:text(input.publicName,'public_name',160),bio,approved:input.approved,publishedAt:now(),publishedBy:tx.who.id};
   tx.put('widgetInstructor',saved);tx.put('widgetPublicationEvent',{...saved,id:id(),publicationId:saved.id});return saved;
 }
 export async function widgetPublication(db: D1Database, state: State) {

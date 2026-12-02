@@ -60,7 +60,7 @@ For a build-time profile that changes schedule terminology and categories, follo
 A fresh Strap can publish its first timetable before anyone signs in, so visitors can see and pick classes on day one. Put what you know about the studio in a JSON file, as its `company` object:
 
 ```json
-{ "company": {
+{ "OWNER_EMAIL": "owner@lakeside.example", "company": {
   "name": "Lakeside Dock Studio", "timeZone": "America/Los_Angeles", "email": "hello@lakeside.example", "website": "https://lakeside.example",
   "offers": [{ "name": "Dock yoga", "minutes": 60, "capacity": 12, "description": "An all-levels flow on the dock. Mats provided." }],
   "people": [{ "name": "Ana Cruz", "email": "ana@lakeside.example", "bio": "Ana teaches every morning class." }],
@@ -68,7 +68,11 @@ A fresh Strap can publish its first timetable before anyone signs in, so visitor
 } }
 ```
 
-Then run `node scripts/first-week.mjs --answers FILE`. It writes `src/first-run.json`, and the app publishes the next two weeks of that timetable (`"weeks"` sets 1 to 8) on its next start (`rer dev`) or on its first request after `rer deploy`; commit the file before deploying. Any key left out takes Strap's default (one 60-minute "Studio class" on Monday, Wednesday and Friday at 9:00 with a "Studio team" instructor), and the script prints each default it assumed. The classes show on the public timetable at `/classes`, which is also the home page once the owner has finished setup, with their descriptions and the instructors' biographies. A visitor picks a class there and either signs in to book with a pack or requests an invitation, which the owner reviews in **Studio → Public schedule settings**. It is applied once: a studio that already has classes or a public schedule keeps its own, and the owner's later changes win.
+Run `rer setup --answers FILE`, then `rer dev`. Keep the answers file private, inside the checkout. Setup saves the studio branding and writes the initial timetable to `src/first-run.json`. The app publishes two weeks beginning tomorrow on the studio's clock. Set `company.weeks` to a whole number from 1 to 8 to change that range.
+
+Setup reports the defaults it used. With no timetable, Strap starts with 9:00 a.m. on Monday, Wednesday and Friday. A slot with no named offer or instructor uses the first one supplied. The installer can also supply a 60-minute Studio class with 12 spots and a Studio team instructor when those lists are omitted. Use `timetable` for class times. The shared `hours` field describes business hours and does not set class times.
+
+Visitors can open `/` or `/classes` before the owner signs in. They see the dates, descriptions and instructor names, and can select a class to sign in with a pack or request an invitation. Signed-in staff see the published classes in **Classes**. The owner reviews invitations in **Studio → Public schedule settings**. The first-run publication keeps its installer audit, and existing studio settings, timetable drafts, classes and public schedule settings take precedence.
 
 ### Run it in the app
 
@@ -135,7 +139,7 @@ The mark is a sea-glass stability ball with a plum band (`public/brand/mark.svg`
 
 ## Run site
 
-`rer build --site` writes the static run site to `dist/site`: the homepage (`src/site/landing`), whose **Run Strap** opens `/run`, Base's Run page with the commands in `src/site/run.json`, and the docs rendered from `docs/*.md` in the order `docs/site.json` gives. An installed Strap serves the Lobby at `/` instead. `rer dev` serves the run site too and prints its address as `RER_SITE`; open its `/run` page for the local install commands. `.github/workflows/run-site.yml` publishes it to the domain in `deploy-site.json` only when the repository variable `RUN_SITE_DEPLOY` is `true`.
+`rer build --site` writes the static run site to `dist/site`: the homepage (`src/site/landing`), whose **Run Strap** opens `/run`, Base's Run page with the commands in `src/site/run.json`, and the docs rendered from `docs/*.md` in the order `docs/site.json` gives. An installed Strap serves its published timetable or Lobby at `/`. `rer dev` serves the run site too and prints its address as `RER_SITE`; open its `/run` page for the local install commands. `.github/workflows/run-site.yml` publishes it to the domain in `deploy-site.json` only when the repository variable `RUN_SITE_DEPLOY` is `true`.
 
 ## Stripe test plan payments
 

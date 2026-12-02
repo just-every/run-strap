@@ -7,6 +7,7 @@ import { locationById, ORIGINAL_LOCATION } from './locations';
 import { studioSettings } from './studio';
 import { profile } from '../profile';
 import type { State } from './types';
+import { localDate } from '../zone';
 
 // Adapted from Dial availability/windows.ts -> weekdayForDate in timezone.ts.
 // Source: dial/src/core/features/availability/{windows,timezone}.ts
@@ -47,7 +48,8 @@ function placement(state: State, entry: Record<string,unknown>) {
 }
 export function classFields(tx: Transaction, entry: Record<string,unknown>): RecordData {
   const instructor = person(tx.state,entry.instructorId);
-  return {id:id(),title:text(entry.title,'title',160),service:text(entry.service || entry.title,'service',160),start:instant(entry.start,'start'),end:instant(entry.end,'end'),localDate:String(entry.start).slice(0,10),capacity:integer(entry.capacity,'capacity',1,1000),onlineCapacity:integer(entry.onlineCapacity ?? entry.capacity,'online_capacity',0,integer(entry.capacity,'capacity',1,1000)),instructorId:instructor.id,instructorName:instructor.name,instructorVersion:instructor.version,...placement(tx.state,entry),...schedulingFields(entry)};
+  const start = instant(entry.start,'start'), place = placement(tx.state,entry);
+  return {id:id(),title:text(entry.title,'title',160),service:text(entry.service || entry.title,'service',160),start,end:instant(entry.end,'end'),localDate:place.timeZone ? localDate(start,place.timeZone) : String(entry.start).slice(0,10),capacity:integer(entry.capacity,'capacity',1,1000),onlineCapacity:integer(entry.onlineCapacity ?? entry.capacity,'online_capacity',0,integer(entry.capacity,'capacity',1,1000)),instructorId:instructor.id,instructorName:instructor.name,instructorVersion:instructor.version,...place,...schedulingFields(entry)};
 }
 
 export function classCategory(value: unknown) {

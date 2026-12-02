@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `rer setup --answers FILE` now saves and publishes the initial studio timetable from the company answers. Visitors can open it as soon as it is published, and an existing timetable draft takes precedence.
+
 ## 0.1.1 — 2026-12-02
 
 - **A public timetable a visitor can open.** `/classes` lists every upcoming class with an approved public description, on the studio's own address and never framed; it is the home page once the owner has finished setup and a schedule is published. A plain visit to `/booking/widget` goes there. The embeddable schedule keeps its exact-origin check.

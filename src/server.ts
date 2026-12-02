@@ -11,8 +11,8 @@ import { setupStateResponse } from './base/setup-state'
 import { authResponse, runtimeBindings, type Bindings } from './auth.server'
 import { installedIdentity } from './identity'
 import { strapResponse, strapScheduled } from './strap/http'
-import { withFirstRun } from './strap/first-run/hook'
-import { applyFirstRun } from './strap/first-run/apply'
+import { withFirstRun } from '@runeditrun/rer/modules/first-run'
+import { applyFirstRun, type FirstRunContent } from './strap/first-run/apply'
 import firstRun from './first-run.json'
 import { installationTheme } from './strap/brand'
 
@@ -28,7 +28,7 @@ function noTransform(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
-// The company's first content (src/first-run.json "content", written by rer setup --answers or scripts/first-week.mjs) is applied once before the first request.
+// Setup writes the first timetable before the Worker is built.
 export default withDemo<Bindings, ExportedHandler<Bindings>>(withFirstRun<Bindings, ExportedHandler<Bindings>>({
   async fetch(request, env, execution) {
     const theme = installationTheme(request)
@@ -51,4 +51,4 @@ export default withDemo<Bindings, ExportedHandler<Bindings>>(withFirstRun<Bindin
   async scheduled(_controller, env) {
     await strapScheduled(env)
   },
-} satisfies ExportedHandler<Bindings>, { content: (firstRun as { content?: unknown }).content, apply: (env, content) => applyFirstRun(runtimeBindings(env), content) }), { seed: seedDemo })
+} satisfies ExportedHandler<Bindings>, { content: (firstRun as { content?: FirstRunContent }).content, apply: (env, content) => applyFirstRun(runtimeBindings(env), content) }), { seed: seedDemo })

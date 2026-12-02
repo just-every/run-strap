@@ -37,8 +37,9 @@ with exit 3 and a message naming the field.
 - **The run site.** A seed that declares a run site also prints `RER_SITE URL`
   after the ready lines: its static marketing homepage, `/run` and docs, built
   from edition identity and served on the first free port above the app's. The
-  app itself (`RER_READY`) is the installed instance: its `/` is the Lobby, with
-  Sign in, or Finish setup until the owner confirms first-run setup.
+  installed app (`RER_READY`) serves its published timetable at `/`. Before
+  publication, `/` is the Lobby. The private `RER_OPEN` link opens the owner
+  session and shows **Finish setup** when confirmation is still needed.
   `rer build --site` writes the same site to its declared folder and names it;
   `rer deploy --site --dry-run` prints the site Worker, custom domains and www
   redirect it would create, with no provider request.
