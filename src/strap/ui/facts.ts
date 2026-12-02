@@ -13,7 +13,7 @@ const now = () => Date.now()
 const time = (value: unknown) => Date.parse(String(value))
 
 export const classesOn = (s: any, date: string) => rows(s, 'classes').filter(c => dayOf(s, c.start, c.timeZone) === date).sort((a, b) => a.start.localeCompare(b.start))
-export const upcoming = (s: any) => rows(s, 'classes').filter(c => time(c.end) > now()).sort((a, b) => a.start.localeCompare(b.start))
+export const upcoming = (s: any) => rows(s, 'classes').filter(c => time(c.end) > now() && (c.status !== 'archived' || s.actor.role === 'owner')).sort((a, b) => a.start.localeCompare(b.start))
 
 export function attendance(s: any, classId: string) {
   const all = rows(s, 'bookings').filter(b => b.classId === classId)
@@ -35,12 +35,12 @@ export const classPlace = (s: any, c: any) => manyLocations(s) ? String(c.locati
 /** Why a PLAN-002 plan cannot hold one more visit in this class now (pack-credits.ts planBlock). */
 export const planBlock = (s: any, p: any, c: any) => p.termStartAt && c.start < p.termStartAt ? 'plan_not_started' : p.entitlement ? planRefusal(p, c.start, heldVisits(p, rows(s, 'bookings'), id => rows(s, 'classes').find(x => x.id === id)?.start), s.studio?.timeZone ?? 'UTC', new Date().toISOString(), undefined, c.timeZone ?? s.studio?.timeZone ?? 'UTC') : null
 /** A pack can take one more booking in this class: a credit or a plan visit. */
-export const packCanSeat = (s: any, p: any, c: any) => (!countsCredits(p) || p.remaining > 0) && !planBlock(s, p, c)
+export const packCanSeat = (s: any, p: any, c: any) => !p.mindbodyUnavailable && (!countsCredits(p) || p.remaining > 0) && !planBlock(s, p, c)
 /** The credit or plan Strap would use to seat this member in this class (bookings.ts eligiblePack). */
 export const eligiblePack = (s: any, personId: string, c: any) => rows(s, 'packs')
   .filter(p => p.personId === personId && packServiceEligible(p, c) && p.expiresAt > c.start && time(p.expiresAt) > now() && packCanSeat(s, p, c))
   .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))[0]
-export const livePacks = (s: any, personId: string) => rows(s, 'packs').filter(p => p.personId === personId && (!countsCredits(p) || p.remaining > 0) && time(p.expiresAt) > now())
+export const livePacks = (s: any, personId: string) => rows(s, 'packs').filter(p => p.personId === personId && !p.mindbodyUnavailable && (!countsCredits(p) || p.remaining > 0) && time(p.expiresAt) > now())
 const planReasons: Record<string, string> = { plan_not_started: 'Your plan has not started for this class', outside_plan_hours: 'Outside your plan’s days and hours', plan_visits_used: 'Your plan’s visits for that period are used', plan_upcoming_limit_reached: 'Your plan’s upcoming-booking limit is reached' }
 /** The plan refusal a member sees when no credit or plan covers this class. */
 export const planReason = (s: any, personId: string, c: any) => {
@@ -56,7 +56,7 @@ export const shortLeft = (p: any) => countsCredits(p) ? `${p.remaining} left` : 
 export const balance = (s: any, personId: string) => rows(s, 'balances').find(b => b.personId === personId)?.balanceCents ?? 0
 export const waiverSigned = (s: any, personId: string) => !s.waiver || rows(s, 'acknowledgements').some(a => a.personId === personId && a.waiverId === s.waiver.id && (!a.validUntil || a.validUntil > new Date().toISOString()) && (!s.waiver.requiresSignature || a.signature?.documentHash === s.waiver.documentHash))
 export const lastVisit = (s: any, personId: string) => rows(s, 'bookings').filter(b => b.personId === personId && b.checkedInAt).map(b => b.checkedInAt).sort().at(-1)
-export const packName = (p: any) => p.entitlement?.name ?? (p.entitlement?.kind === 'unlimited' ? 'Unlimited plan' : p.entitlement?.kind === 'visits' ? `${p.entitlement.visits}-visit ${p.entitlement.period === 'week' ? 'weekly' : 'monthly'} plan` : p.kind === 'drop-in' ? 'Drop-in' : `${p.credits}-class pack`)
+export const packName = (p: any) => p.entitlement?.name ?? p.name ?? (p.entitlement?.kind === 'unlimited' ? 'Unlimited plan' : p.entitlement?.kind === 'visits' ? `${p.entitlement.visits}-visit ${p.entitlement.period === 'week' ? 'weekly' : 'monthly'} plan` : p.kind === 'drop-in' ? 'Drop-in' : `${p.credits}-class pack`)
 
 /** The class that is on now, or the next to start today, or the day's last. */
 export function currentClass(s: any, list: any[]) {

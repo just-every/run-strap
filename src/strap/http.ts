@@ -50,6 +50,7 @@ import { sendWaiverLaunch, waiverLaunchStatuses } from './waiver-launch'
 import { deskRetailSnapshot, commandCatalogue, command, financeSnapshot, managerSnapshot, snapshot, sweep, type Actor } from './domain'
 import { importCommand, listMemberImports } from './movein'
 import { memberUpload } from './movein/upload'
+import { mindbodyCommands, mindbodyStudio } from './movein/mindbody-studio'
 import { agentKeys, credentialCommand, fail, principal } from './credentials'
 import { inAppOnly, integrationCommand, integrationKeys } from './integrations'
 import { integrationResponse } from './integration-api'
@@ -177,6 +178,7 @@ async function execute(request: Request, env: Bindings, who: Actor, name: string
   if (name.startsWith('manager.')) return managerCommand(env, who, name, input)
   if (name.startsWith('agent.') || name === 'person.invite' || name === 'member.record.invite') return credentialCommand(request, env, who, name, input)
   if (name.startsWith('integration.')) return integrationCommand(env, who, name, input)
+  if (mindbodyCommands.includes(name)) return mindbodyStudio(env.DB, who, name, input, env.AUTH_ORIGIN)
   if (name.startsWith('import.')) return importCommand(env.DB, who, name, input)
   if (name.startsWith('privacy.')) return privacyCommand(env.DB, who, name, input)
   if (name.startsWith('kiosk.')) return kioskDeviceCommand(env, who, name, input)
@@ -484,7 +486,7 @@ export async function strapResponse(request: Request, original: Bindings): Promi
         return page;
       }
       if (path === '/api/strap/state' || path === '/api/strap/agent/context') return json(await state(env, who))
-      if (path === '/api/strap/commands') return json({ commands:[...commandCatalogue(),...billingCommandCatalogue(),...privacyCommandCatalogue()], preparations: [...preparations, ...replyPreparations], approval: 'Native owner session required; agent keys cannot approve.', human: ['classes.publish', 'pack.approve', 'reminder.approve', 'member.reply.send'] })
+      if (path === '/api/strap/commands') return json({ commands:[...commandCatalogue(),...billingCommandCatalogue(),...privacyCommandCatalogue(), ...mindbodyCommands], preparations: [...preparations, ...replyPreparations], approval: 'Native owner session required; agent keys cannot approve.', human: ['classes.publish', 'pack.approve', 'reminder.approve', 'member.reply.send'] })
       const reminderFile = path.match(/^\/api\/strap\/reminders\/([\w-]+)\.txt$/)
       if (reminderFile) {
         if (who.role !== 'owner') fail('Only the owner exports reminders', 403)

@@ -65,3 +65,54 @@ Verified erasure withdraws a retained Vagaro workbook if it contains the erased 
 Erasure also withdraws a WellnessLiving original containing the person’s Client ID or email, including a skipped row.
 
 For Mindbody, verified erasure withdraws Sales Lists containing the client even when their row was skipped. Exclude the erased client when generating another report.
+
+## Move a Mindbody studio from a Public API v6 capture
+
+The Sales List report above is an identity-only export. For studio operations, a Mindbody-authorized reader can save the JSON responses of the following read-only Public API v6 requests. Mindbody also offers a support-assisted export service. This door reads API responses, and the rehearsal uses a synthetic set built from Mindbody's published response models. Use a single US-dollar site and capture it while bookings and balances are stable. [Mindbody Public API](https://developers.mindbodyonline.com/ui/documentation/public-api) · [Mindbody's v6 SDK response models](https://github.com/mindbody/Mindbody-API-SDKs/tree/main/PublicAPI) · [Mindbody's data export options](https://www.mindbodyonline.com/en-au/business/education/blog/mindbody-contracts-cancellation-data)
+
+Put the unchanged JSON response bodies in a single file. Use these keys for the response arrays.
+
+| File key | GET endpoint | Include |
+| --- | --- | --- |
+| `clients` | `/public/v6/client/clients` | All pages and client statuses, with `AccountBalance` and contact choices. |
+| `staff` | `/public/v6/staff/staff` | All staff pages, including instructors referenced by historical classes. |
+| `locations` | `/public/v6/site/locations` | All pages of site locations. |
+| `classes` | `/public/v6/class/classes` | All pages for the chosen date window, including hidden and cancelled classes. |
+| `clientServices` | `/public/v6/client/clientservices` | All pages for the same site's clients, including expired/returned packs, across the chosen snapshot scope. |
+| `classVisits` | `/public/v6/class/classvisits` | One full response per class ID, even for an empty roster. Omit the last-modified filter. |
+| `waitlistEntries` | `/public/v6/class/waitlistentries` | All pages for the captured classes, including an empty response for a site with none. |
+
+For a paged endpoint, include each response from offset zero through `PaginationResponse.TotalResults`, including an empty page for a zero count. If an endpoint required separate filtered queries, supply an array of page arrays, one per query. Keep every response body unchanged. Set the pricing-option purchase-date filters explicitly because their vendor default is the current day. Include standard capture metadata at the top level.
+
+| Key | Value |
+| --- | --- |
+| `schema` | `mindbody-public-api-v6` |
+| `siteId` | The numerical Mindbody SiteId |
+| `currency` | `USD` |
+| `capturedAt` | Offset-bearing snapshot timestamp |
+| `primaryLocationId` | Mindbody location ID that is the Strap studio's primary location |
+| `locationTimeZones` | Object keyed by location ID with IANA time zones from the studio's settings |
+| `publishTimetable` | `true` to publish the source-visible upcoming classes to Strap's public timetable, `false` to hold public publication |
+
+The [Harborlight fixture](../tests/fixtures/mindbody/harborlight-studio.json) shows the complete file. Keep the company's source and restore archive private. In a fresh Strap installation, finish owner setup and take a restore point before applying. An authorized agent can operate the native owner session to preview, show the receipt for review and apply with the reviewed fingerprint. The ordinary preparation key cannot apply. The session file contains the native owner Cookie header value, with file mode 0600.
+
+```sh
+node scripts/mindbody-move-in.mjs --origin "$STRAP_ORIGIN" --session-file "$STRAP_SESSION_FILE" --capture "$MINDBODY_CAPTURE"
+node scripts/mindbody-move-in.mjs --origin "$STRAP_ORIGIN" --session-file "$STRAP_SESSION_FILE" --capture "$MINDBODY_CAPTURE" --apply-fingerprint "$REVIEWED_FINGERPRINT"
+```
+
+The commands are `import.mindbody.preview` and `import.mindbody.apply` on `POST /api/strap/command`. Both take the parsed file in `input.capture`. Apply also takes `input.fingerprint`. Preview writes nothing. Review `counts` per entity and the grouped `issues`, whose locations point to zero-based rows in the supplied file. A carried record can have a field exception. Apply writes the opening snapshot in one transaction. Repeating the same capture returns its saved receipt without modifying any records, including subsequent studio changes. A different capture requires a new empty installation or restoration of the pre-import archive. Strap retains the private receipt and stable native IDs. Keep the source capture separately.
+
+### Field and behavior mapping
+
+| Mindbody | Strap |
+| --- | --- |
+| Client `Id`, name, email, `Active` | Stable site-scoped member ID, name, normalized email and active status. Active people receive an existing native sign-in account. The member signs in via their usual email on demand. The import sends no invitations or messages and creates no sessions. The Mindbody login itself does not transfer. |
+| `SendScheduleEmails`, `SendPromotionalEmails` | Schedule email choice carries. Marketing opt-outs stay denied. An opt-in flag without email-confirmation evidence stays pending and is reported. |
+| Client `AccountBalance` | Opening adjustment in cents. Mindbody's negative amount owed becomes Strap's positive receivable; a Mindbody positive credit becomes a negative receivable. A missing amount is reported and flagged on Packs. An opening balance is an adjustment, with no payment or charge at a provider. |
+| Staff, location and room | Class instructors, source location names and room names. Owner-supplied location zones interpret offsetless class timestamps. A repeated or absent DST wall-clock instant is reported. |
+| Class description, time, capacity and status | Title, description, staff-only class notes, local time, total and online capacity, published/cancelled/archived status. Each reconciled visit retains its class and pricing-option reference. Late cancels and no-shows are historical outcomes. Check-in time uses the class start for history and is labeled unavailable on the roster. |
+| Finite `ClientServices` | Purchased quantity, opening remaining credits, start, expiry, named program's classes in the capture, and returned/unavailable status. Existing allocations do not spend the snapshot a second time. The API response provides no purchase price or complete eligibility policy. |
+| `WaitlistEntries` | Queue by request time, using source response order for ties. New vacancies follow the Strap studio's waitlist and cancellation policy. The capture should be taken before the new studio accepts bookings. |
+
+Vendor-hosted links, unsupported fields, duplicate or conflicting IDs, missing relationships and invalid values appear in the receipt. This door does not transfer recurring contracts, payment methods, sales, signed waivers, early cancellations absent from the class roster, or Mindbody membership eligibility evidence. Data acquisition, confirming missing balances, validating location and class eligibility, and deciding what to cut over remain the studio's work. [Mindbody account balance sign conventions](https://support.mindbodyonline.com/s/article/203254193-Account-Payments-Apply-Payments?language=en_US)

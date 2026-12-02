@@ -39,7 +39,10 @@ export function publishWidgetClass(tx: Transaction, input: Record<string,unknown
   humanOwner(tx.who);const entry=record(tx.state,input.classId,'class');
   insist(entry.status==='published' && !entry.privatePersonId && entry.start>now(),'public_class_required',409);
   insist(typeof input.approved==='boolean','publication_confirmation_required');
-  const saved={id:'widget-class:'+entry.id,classId:entry.id,sourceBasis:basis(entry),description:text(input.description,'public_description',2000),approved:input.approved,publishedAt:now(),publishedBy:tx.who.id};
+  return writeWidgetClass(tx, entry, text(input.description,'public_description',2000), input.approved);
+}
+export function writeWidgetClass(tx: Transaction, entry: RecordData, description: string, approved: boolean) {
+  const saved={id:'widget-class:'+entry.id,classId:entry.id,sourceBasis:basis(entry),description,approved,publishedAt:now(),publishedBy:tx.who.id};
   tx.put('widgetClass',saved);tx.put('widgetPublicationEvent',{...saved,id:id(),publicationId:saved.id});return saved;
 }
 export function publishWidgetInstructor(tx: Transaction, input: Record<string,unknown>) {
@@ -71,7 +74,7 @@ export async function publicSchedule(db: D1Database, embeddingOrigin: string, ow
   const classes=list(state,'widgetClass').flatMap(publication=>{
     try {
       const {entry,bio}=publishedClass(state,publication.classId);
-      return [{id:entry.id,title:entry.title,service:entry.service,start:entry.start,end:entry.end,timeZone:entry.timeZone??'UTC',description:publication.description,publicationKey:basis(publication),instructor:bio ? {name:bio.publicName,bio:bio.bio} : null,available:seatCapacity(state,entry).onlineOpen>0}];
+      return [{id:entry.id,title:entry.title,service:entry.service,start:entry.start,end:entry.end,timeZone:entry.timeZone??'UTC',description:publication.description,publicationKey:basis(publication),instructor:bio ? {name:bio.publicName,bio:bio.bio} : entry.publicInstructorName ? {name:entry.publicInstructorName,bio:''} : null,available:seatCapacity(state,entry).onlineOpen>0}];
     } catch { return []; }
   }).sort((a,b)=>a.start.localeCompare(b.start)||a.id.localeCompare(b.id));
   return {settings,classes};

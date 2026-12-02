@@ -95,7 +95,13 @@ export function book(tx: Transaction, input: Record<string,unknown>, forMember?:
   promote(tx,entry);
   const full = seatCapacity(tx.state,entry).onlineOpen === 0;
   const booking = {id:id(),classId:entry.id,personId:member.id,...(!forMember && member.id !== tx.who.personId ? {bookedBy:tx.who.personId} : {}),status:'waitlisted',capacityPool:'online',bookingChannel:'online',cancelTerms:cancelTerms(tx.state,entry,pack),createdAt:now(),sequence:tx.state.version+1};
-  if (full) { tx.put('booking',booking); return booking; }
+  if (full) {
+    insist(entry.waitlistAvailable !== false,'waitlist_unavailable',409);
+    if (typeof entry.waitlistLimit === 'number' && entry.waitlistLimit > 0) {
+      insist(list(tx.state,'booking').filter(row => row.classId === entry.id && row.status === 'waitlisted').length < entry.waitlistLimit,'waitlist_full',409);
+    }
+    tx.put('booking',booking); return booking;
+  }
   insist(pack,refused?.code ?? 'eligible_credit_required',409);
   return seat(tx,booking,entry,pack,chooseSpot(tx.state,entry,input.spot));
 }

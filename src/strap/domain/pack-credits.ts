@@ -25,13 +25,13 @@ export const planBlock = (state: State, pack: RecordData, entry: RecordData, exc
   pack.termStartAt && entry.start < pack.termStartAt ? 'plan_not_started' : cancellationBlocks(state,pack.id,entry.start) ? 'membership_cancelled' : packFreezeBlocks(state,pack.id,entry.start) ? 'membership_frozen' : pack.entitlement ? planRefusal(pack,entry.start,packHeld(state,pack),studioZone(state),now(),except,classZone(state,entry)) : null;
 /** A pack can take one more booking in this class: a credit or a plan visit. */
 export const packCanSeat = (state: State, pack: RecordData, entry: RecordData, except?: string) =>
-  (!countsCredits(pack) || pack.remaining > 0) && !planBlock(state,pack,entry,except);
+  !pack.mindbodyUnavailable && (!countsCredits(pack) || pack.remaining > 0) && !planBlock(state,pack,entry,except);
 export const packEvents = (state: State, pack: RecordData) => list(state,'packCreditEvent')
   .filter(event => event.packId === pack.id).sort((a,b) => a.revision-b.revision);
 
 function legacyReservations(state: State, pack: RecordData) {
   return list(state,'booking').filter(b => b.packId === pack.id && b.status === 'booked')
-    .map(b => ({bookingId:b.id,status:b.checkedInAt ? 'consumed' : 'reserved'}));
+    .map(b => ({bookingId:b.id,status:b.checkedInAt || b.attendance === 'no_show' ? 'consumed' : 'reserved'}));
 }
 
 /** An opening balance is observed now, never presented as a historical grant. */

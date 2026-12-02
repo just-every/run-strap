@@ -31,7 +31,7 @@ function state(s: any, c: any, b: any, started: boolean) {
   }
   if (b.attendance === 'excused') return line('', 'dot', 'Excused', 'Credit returned')
   if (b.attendance === 'no_show') return line('pending', 'cross', 'No-show', `Credit used${owner(s) && b.noShowFeeCents ? ` · ${money(b.noShowFeeCents)} fee` : ''}`)
-  if (b.checkedInAt) return line('done', 'check', 'Checked in', h(clock(s, b.checkedInAt)))
+  if (b.checkedInAt) return line('done', 'check', 'Checked in', b.checkinTimeEstimated ? 'Time unavailable' : h(clock(s, b.checkedInAt)))
   if (started) return line('pending', 'alert', 'Not checked in', signed('Waiver signed', 'Waiver not signed'))
   return line('', 'dot', 'Booked', signed('Waiver signed', 'Waiver not signed'))
 }
