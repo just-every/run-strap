@@ -5384,7 +5384,7 @@
       "executable": false
     },
     "tests/staff-actions.test.mjs": {
-      "sha256": "3339cc6b16fa45a5b0542b058d431bf6cc83cd63078c7441b8bba94f4f4ff781",
+      "sha256": "d57270c4d424a6f8d7aef684341006f7c6641d36f37b48ae2a71254bc4ded86a",
       "executable": false
     },
     "tests/staff-rights-browser.mjs": {

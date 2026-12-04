@@ -3,11 +3,14 @@ import { coursePair } from './course-pair.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { localDate, mondayOf } from '../src/strap/zone.ts'
+import { fixedClock } from './fixed-clock.mjs'
 import { run } from './harness.mjs'
 import { acceptance, billingEdge, billingSucceeded } from './billing-sandbox.mjs'
 const minute=60_000, hour=60*minute
+const studioTimeZone = 'America/Chicago'
 const at = hours => new Date(Math.ceil((Date.now()+hours*hour)/minute)*minute).toISOString()
-const monday = start => {const d=new Date(start);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
+const studioWeek = start => mondayOf(localDate(start, studioTimeZone))
 const form=(h,name,back,fields,cookie=h.owner)=>h.mf.dispatchFetch(h.origin+`/app/action?name=${name}&returnTo=${encodeURIComponent(back)}`,{method:'POST',headers:{origin:h.origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),redirect:'manual'})
 async function refused(h,name,input,cookie,status=403) {const before=(await h.state()).version,r=await h.send('/api/strap/command',{name,input},cookie);assert.equal(r.status,status,JSON.stringify(r.value));assert.equal((await h.state()).version,before);return r}
 async function followLink(h,email) {
@@ -19,16 +22,17 @@ async function followLink(h,email) {
 }
 async function prepare(h) {
   await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
-  await h.cmd('studio.save',{location:'Nashville',timeZone:'America/Chicago'})
+  await h.cmd('studio.save',{location:'Nashville',timeZone:studioTimeZone})
   const coach=await h.person('Maya','instructor'),ana=await h.person('Ana'),ben=await h.person('Ben')
   for (const p of [ana,ben]) await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:p.id,credits:5,amountCents:10000,expiresAt:'2099-12-31T00:00:00Z'})).id})
-  const publish=async(title,hours,capacity=1)=>{const start=at(hours);return (await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title,room:title,start,end:new Date(Date.parse(start)+50*minute).toISOString(),capacity,instructorId:coach.id}]})).id})).classes[0]}
+  const publish=async(title,hours,capacity=1)=>{const start=at(hours);return (await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:studioWeek(start),classes:[{title,room:title,start,end:new Date(Date.parse(start)+50*minute).toISOString(),capacity,instructorId:coach.id}]})).id})).classes[0]}
   return {coach,ana,ben,publish}
 }
 
 // The catalogue is the real dispatch registry. Every member-tagged command
 // must have a working staff pair, not just a matching string in a second list.
-test('STAFF-006 / SEC-002: every current member command has a real staff door, identical member outcome and one canonical named-right audit entry; unauthorized users and agents cannot act for members',async()=>{
+// At this clock the desk offer's class starts on UTC Monday but studio Sunday.
+test('STAFF-006 / SEC-002: every current member command has a real staff door, identical member outcome and one canonical named-right audit entry; unauthorized users and agents cannot act for members',t=>fixedClock(t,import.meta.url,'2026-12-04T08:50:00Z',async()=>{
   await run(async audit=>{
     await audit.confirmSetup(audit.owner)
     await audit.cmd('studio.save',{location:'Nashville',timeZone:'America/Chicago'})
@@ -493,7 +497,7 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
       await h.cmd('intro.identity.verify',{personId:member.id,householdChecked:true,reason:'Owner verified new eligibility'});
       const quote=await h.cmd('intro.preview',{offerId:intro.id,requestId:randomUUID()},member.cookie);await h.cmd('intro.purchase',{id:quote.id,key:quote.key,confirm:true},member.cookie);
       await h.cmd('lead.nurture.review',{});
-      const start=new Date(Date.now()+6000).toISOString(),entry=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title:'Desk intro yoga',service:'Desk intro yoga',room:'Desk intro room',start,end:new Date(Date.parse(start)+1000).toISOString(),capacity:2,instructorId:coach.id}]})).id})).classes[0];
+      const start=new Date(Date.now()+6000).toISOString(),entry=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:studioWeek(start),classes:[{title:'Desk intro yoga',service:'Desk intro yoga',room:'Desk intro room',start,end:new Date(Date.parse(start)+1000).toISOString(),capacity:2,instructorId:coach.id}]})).id})).classes[0];
       const booking=await h.cmd('booking.book',{classId:entry.id},member.cookie);await h.cmd('attendance.checkin',{id:booking.id},coach.cookie);
       await new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(entry.end)-Date.now()+20)));await h.cmd('lead.nurture.review',{});
       nurtureDeskOffer=(await h.state(member.cookie)).nurture.offers[0];assert.ok(nurtureDeskOffer);
@@ -707,7 +711,7 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
     assert.ok(!fullExport.includes(rotated.result.code),'check-in credentials do not enter audit downloads')
     if(process.env.STRAP_PROOF_DIR)await(await import('./staff-actions-browser.mjs')).staffActionsBrowser(h,{ana,ben,publish,historyMember})
   },{auth:{STRIPE_BILLING_TEST_KEY:'synthetic-strap-999'},outbound:billing.outbound})
-})
+}))
 
 test('STAFF-006: invitation launch is an audited request, the new member alone acknowledges, code issuance and reasoned rotation replay once, and uncertain mail is never resent',async()=>{
   await run(async h=>{
