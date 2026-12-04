@@ -58,8 +58,8 @@ export interface Bindings {
 
 export const runtimeBindings = (env: Bindings): Bindings => env.RER_DEV_ORIGIN && env.AUTH_LOCAL === 'true' ? { ...env, AUTH_ORIGIN: env.RER_DEV_ORIGIN } : env
 export const authConfig = (env: Bindings): AuthConfig => ({ dependencies: true, origin: env.AUTH_ORIGIN, local: env.AUTH_LOCAL === 'true', OWNER_EMAIL: env.OWNER_EMAIL, SESSION_SECRET: env.SESSION_SECRET, INSTALLATION_KEY: env.INSTALLATION_KEY, INSTALLATION_KEY_PREVIOUS: env.INSTALLATION_KEY_PREVIOUS, SETUP_TOKEN: env.SETUP_TOKEN, MAIL_FROM: env.MAIL_FROM, branding: { productName: branding.name, accentColor: branding.primaryColor, signInPath: '/signin', theme: theme.href } })
-export function operatorAuth(env: Bindings) {
- return createOperatorAuth({ db: env.DB, config: authConfig(env), mailSender: operatorMail(env), mailProofDeployment: env, rolePolicy: async input => {
+export function operatorAuth(env: Bindings, mailSender = operatorMail(env)) {
+ return createOperatorAuth({ db: env.DB, config: authConfig(env), mailSender, mailProofDeployment: env, rolePolicy: async input => {
    if (defaultRolePolicy(input)) return true;
    if (input.actor.status !== 'active' || input.action !== 'operators:invite' || input.role !== 'member') return false;
    // authMfaResponse unconditionally refuses every generic management route for front desk.

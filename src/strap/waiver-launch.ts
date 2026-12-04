@@ -1,4 +1,5 @@
 import { operatorAuth, type Bindings } from '../auth.server';
+import { operatorMail } from '../mail.server.mjs';
 import type { RecordData } from './domain/types';
 
 /** The once-only dispatch claim commits before native auth can mint or send a
@@ -12,10 +13,24 @@ export async function sendWaiverLaunch(request: Request, env: Bindings, launch: 
   }
   const member = await env.DB.prepare('SELECT name,email FROM st_people WHERE id=? AND active=1 AND erased_at IS NULL').bind(launch.personId).first<{name:string;email:string}>();
   let status = 'not_sent', code: string | null = 'member_unavailable';
+  let deliveryUncertain = false;
   if (member) {
     try {
       const native = await env.DB.prepare('SELECT status FROM oa_operators WHERE lower(email)=lower(?)').bind(member.email).first<{status:string}>();
-      const auth = operatorAuth(env);
+      // Native auth may accept the request while transport delivery is uncertain.
+      const sender = operatorMail(env);
+      const auth = operatorAuth(env, sender && {
+        async send(message) {
+          try {
+            const outcome = await sender.send(message);
+            deliveryUncertain = outcome.status === 'uncertain';
+            return outcome;
+          } catch (error) {
+            deliveryUncertain = true;
+            throw error;
+          }
+        },
+      });
       const result = native?.status === 'active'
         ? await auth.requestMagicLink(request,{email:member.email,returnTo:'/app#waiver'})
         : await auth.invite(request,{email:member.email,displayName:member.name,role:'member',returnTo:'/app#waiver'});
@@ -25,6 +40,10 @@ export async function sendWaiverLaunch(request: Request, env: Bindings, launch: 
       status = Number((error as {status?:number}).status) >= 400 && Number((error as {status?:number}).status) < 500 ? 'not_sent' : 'uncertain';
       code = status === 'not_sent' ? 'authentication_request_refused' : 'authentication_outcome_unknown';
     }
+  }
+  if (deliveryUncertain) {
+    status = 'uncertain';
+    code = 'authentication_outcome_unknown';
   }
   await env.DB.prepare("UPDATE st_waiver_launch_dispatches SET status=?,code=?,finished_at=? WHERE id=? AND status='sending'").bind(status,code,Date.now(),launch.id).run();
   return {...launch,status};
