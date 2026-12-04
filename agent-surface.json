@@ -1,0 +1,43 @@
+{
+  "schema": "rer-agent-surface/1",
+  "seed": "strap",
+  "specialist": "Studio operations",
+  "capabilities": ["tools", "policy", "pause", "audit", "idempotency"],
+  "verification": { "owner": { "initializer": "tests/initialize-agent-owner.mjs" } },
+  "tools": [
+    {
+      "name": "strap.workspace.snapshot",
+      "scope": "studio:read",
+      "readOnly": true,
+      "classes": ["standard"],
+      "clauses": ["AGENT-001", "STUDIO-001"]
+    },
+    {
+      "name": "strap.classes.list",
+      "scope": "studio:read",
+      "readOnly": true,
+      "classes": ["standard"],
+      "clauses": ["AGENT-001", "SCHED-001"]
+    }
+  ],
+  "notTools": [
+    { "clauses": ["IMPORT-001"], "reason": "import-door" },
+    { "clauses": ["PACK-001", "PAY-001", "WAIVER-001"], "reason": "screen" }
+  ],
+  "resources": [],
+  "witness": { "tool": "strap.workspace.snapshot", "args": {} },
+  "journey": [
+    {
+      "id": "workspace",
+      "tool": "strap.workspace.snapshot",
+      "args": {},
+      "expect": [{ "class": "standard", "facts": { "measure": 1 } }]
+    },
+    {
+      "id": "timetable",
+      "tool": "strap.classes.list",
+      "args": {},
+      "expect": [{ "class": "standard", "facts": { "measure": 1 } }]
+    }
+  ]
+}

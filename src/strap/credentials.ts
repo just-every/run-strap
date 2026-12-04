@@ -7,14 +7,31 @@ import { widgetAdult, widgetSelection } from './domain/booking-widget'
 export const fail = (message: string, status = 400): never => { throw Object.assign(new Error(message), { status }) }
 export const hash = async (value: string) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('')
 
+interface AgentKey { id: string; owner_id: string; email: string; label: string; scope: 'studio' | 'member-replies' }
+
+const activeAgentKeys = `SELECT k.id,k.owner_id,k.label,k.scope,o.email FROM st_agent_keys k JOIN oa_operators o ON o.id=k.owner_id
+  WHERE k.revoked_at IS NULL AND k.expires_at>? AND o.role='owner' AND o.status='active' AND o.version=k.owner_version`
+
+export function agentBearer(request: Request) {
+  const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1]
+  return token && token.length <= 200 ? token : null
+}
+
+export async function activeAgentKey(env: Bindings, token: string) {
+  return env.DB.prepare(activeAgentKeys + ' AND k.token_hash=?').bind(Date.now(), await hash(token)).first<AgentKey>()
+}
+
+export function activeAgentKeyById(env: Bindings, id: string, ownerId: string) {
+  return env.DB.prepare(activeAgentKeys + ' AND k.id=? AND k.owner_id=?').bind(Date.now(), id, ownerId).first<AgentKey>()
+}
+
 // Adapted from Lanyard's native invitation and owner-bound preparation keys.
 export async function principal(request: Request, env: Bindings, agent = false): Promise<Actor> {
   if (agent) {
-    const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1]
-    if (!token || token.length > 200) fail('Agent credential required', 401)
-    const key = await env.DB.prepare(`SELECT k.*,o.email FROM st_agent_keys k JOIN oa_operators o ON o.id=k.owner_id
-      WHERE k.token_hash=? AND k.revoked_at IS NULL AND k.expires_at>? AND o.role='owner' AND o.status='active' AND o.version=k.owner_version`).bind(await hash(token!), Date.now()).first<any>()
-    if (!key) fail('Agent credential expired or revoked', 401)
+    const token = agentBearer(request)
+    if (!token) return fail('Agent credential required', 401)
+    const key = await activeAgentKey(env, token)
+    if (!key) return fail('Agent credential expired or revoked', 401)
     return { id: key.owner_id, email: key.email, role: 'agent', isOwner: true, agentKeyId: key.id, agentScope: key.scope }
   }
   const session = await operatorAuth(env).getSession(request)

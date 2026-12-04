@@ -1,6 +1,6 @@
 {
   "name": "@studio/strap",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "engines": {
@@ -33,7 +33,7 @@
     "delivery:spec": "node scripts/build-deployment-spec.mjs",
     "check:deployment-spec": "node scripts/build-deployment-spec.mjs --check",
     "test:strap:scheduling": "node --test --test-concurrency=1 tests/capacity.test.mjs tests/booking-rules.test.mjs tests/attendance.test.mjs tests/spots.test.mjs tests/checkin.test.mjs tests/closures.test.mjs tests/waitlist.test.mjs tests/desk.test.mjs tests/booking-actions.test.mjs tests/series.test.mjs tests/substitutions.test.mjs tests/demand.test.mjs tests/notices.test.mjs tests/class-reminders.test.mjs tests/reservations.test.mjs tests/staff-actions.test.mjs",
-    "test:strap:studio": "node --test --test-concurrency=1 tests/staff-time.test.mjs tests/retail.test.mjs tests/strap.test.mjs tests/wellnessliving-import.test.mjs tests/adaptation.test.mjs tests/pack-credits.test.mjs tests/teaching-pay.test.mjs tests/recognition.test.mjs tests/leads.test.mjs tests/plan-changes.test.mjs tests/plan-entitlements.test.mjs tests/profiles.test.mjs tests/integrations.test.mjs tests/locations.test.mjs tests/households.test.mjs tests/security.test.mjs tests/first-run.test.mjs"
+    "test:strap:studio": "node --test --test-concurrency=1 tests/staff-time.test.mjs tests/retail.test.mjs tests/strap.test.mjs tests/wellnessliving-import.test.mjs tests/adaptation.test.mjs tests/pack-credits.test.mjs tests/teaching-pay.test.mjs tests/recognition.test.mjs tests/leads.test.mjs tests/plan-changes.test.mjs tests/plan-entitlements.test.mjs tests/profiles.test.mjs tests/integrations.test.mjs tests/locations.test.mjs tests/households.test.mjs tests/security.test.mjs tests/first-run.test.mjs tests/agent-door.test.mjs"
   },
   "dependencies": {
     "@tanstack/react-router": "1.170.41",
@@ -48,7 +48,7 @@
     "@cloudflare/vite-plugin": "1.54.5",
     "@cloudflare/workers-types": "5.20260908.1",
     "@playwright/test": "1.63.0",
-    "@runeditrun/rer": "0.2.179",
+    "@runeditrun/rer": "0.2.190",
     "@types/node": "22.18.6",
     "@types/react": "19.2.18",
     "@types/react-dom": "19.2.7",

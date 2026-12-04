@@ -1,3 +1,4 @@
+import { agentResponse } from './strap/agent-door/index.ts'
 import { withDemo } from './modules/demo/index.mjs'
 import { seedDemo } from './demo'
 import { rejectedResponse } from './base/rejected-response'
@@ -35,6 +36,8 @@ export default withDemo<Bindings, ExportedHandler<Bindings>>(withFirstRun<Bindin
     if (theme) return theme
     const asset = await staticAssetResponse(request, env)
     if (asset) return asset
+    const agent = await agentResponse(request, env)
+    if (agent) return agent
     const auth = await authResponse(request, env)
     if (auth) return auth
     const app = await strapResponse(request, env)

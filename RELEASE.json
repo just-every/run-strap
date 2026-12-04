@@ -1,8 +1,11 @@
 {
-  "version": "0.1.3",
-  "publicReleaseNotes": "Pins @runeditrun/rer 0.2.179, refreshes src/base/deployment-health.ts so /health reports the deployed version, and ships the company first-run hook (src/first-run.json) with rer_first_run excluded from portable archives so installations opened from rer setup --answers restore cleanly. There are no migrations.",
-  "previousVersion": "0.1.2",
+  "version": "0.1.4",
+  "publicReleaseNotes": "Pins rer 0.2.190, verifies company first-run timetables, adds a read-only MCP studio door, and inherits the Base agent guide.",
+  "previousVersion": "0.1.3",
   "breaking": false,
-  "agentUpdateInstructions": "Update Strap 0.1.2 in place with the pinned rer 0.2.179; there are no migrations and no data change. Preserve src/branding.json.",
-  "migrations": []
+  "agentUpdateInstructions": "Update Strap 0.1.3 in place with the pinned rer 0.2.190. Preserve the studio branding, first-run answers and installed data. Apply both additive migrations before starting the new Worker.",
+  "migrations": [
+    "0047_agent_door.sql",
+    "0048_agent_business_settings.sql"
+  ]
 }

@@ -17,6 +17,7 @@
         { "slug": "waivers", "file": "waivers.md", "title": "Waivers", "summary": "Publish a waiver version that members acknowledge before they book." },
         { "slug": "private-automation", "file": "AUTOMATION.md", "title": "Private automation review", "summary": "Preview bounded intro and renewal review rules, pause queued work and inspect its retained history." },
         { "slug": "agent-access", "file": "AGENT-COMMANDS.md", "title": "Agent access", "summary": "Let an assistant prepare next week's classes, packs and reminders for you to approve." },
+        { "slug": "mcp", "file": "agents.md", "title": "Connect an MCP agent", "summary": "Connect an owner-authorized agent to read the studio identity and published classes." },
         { "slug": "integrations", "file": "INTEGRATIONS.md", "title": "Integrations", "summary": "Give another application read-only access to your class rosters, then rotate, revoke and watch its key." }
       ]
     },

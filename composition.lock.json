@@ -373,16 +373,10 @@
         "repository": "base",
         "source": "export/HOMEPAGE-VARIANTS.md",
         "target": "HOMEPAGE-VARIANTS.md"
-      },
-      {
-        "component": "base",
-        "repository": "base",
-        "source": "export/VERIFY-WORKFLOW.md",
-        "target": "VERIFY-WORKFLOW.md"
       }
     ]
   },
-  "descriptorSha256": "fcd9b6b3c1b374ed522c39faf83617444091496bddaa600f118de05037212be7",
+  "descriptorSha256": "d5544e99ccc24e98acfbeb8661135f04746e0dcaef89fe499a5e83900a818462",
   "familyManifestSha256": "a70cc50dc32f61eb6c3587931bb2b540e70585f02ffe1a0c80292125320bcdf5",
   "files": {
     ".gitignore": {

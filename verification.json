@@ -6,7 +6,8 @@
       "hosted": false,
       "commands": [
         "pnpm run check --profile first-party",
-        "node scripts/contract-docs.mjs check"
+        "node scripts/contract-docs.mjs check",
+        "node scripts/agent-docs.mjs check"
       ]
     },
     {
@@ -46,7 +47,7 @@
       "browser": true,
       "hosted": false,
       "commands": [
-        "STRAP_RIGHTS_PROOF_DIR=./logs/proof/staff node --test --test-concurrency=1 tests/households.test.mjs tests/integrations.test.mjs tests/leads.test.mjs tests/locations.test.mjs tests/pack-credits.test.mjs tests/plan-changes.test.mjs tests/first-run.test.mjs"
+        "STRAP_RIGHTS_PROOF_DIR=./logs/proof/staff node --test --test-concurrency=1 tests/households.test.mjs tests/integrations.test.mjs tests/leads.test.mjs tests/locations.test.mjs tests/pack-credits.test.mjs tests/plan-changes.test.mjs tests/first-run.test.mjs tests/agent-door.test.mjs"
       ]
     },
     {

@@ -53,6 +53,10 @@ Follow [Adapt Strap](docs/ADAPT-STRAP.md) to set the business name and colors, c
 
 For a build-time profile that changes schedule terminology and categories, follow [Adapting Strap](docs/ADAPTING.md) and run the [Juniper Legal workshop example](examples/juniper-legal/README.md).
 
+## Connect an agent
+
+The MCP door reads the studio identity and published timetable with an owner-authorized credential. See the [agent guide](docs/agents.md) for scopes and policy controls.
+
 ## Run your first week
 
 ### Publish it from what you already know

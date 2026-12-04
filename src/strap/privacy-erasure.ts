@@ -1,3 +1,4 @@
+import { verifyMemberAgentCustody } from './agent-door/custody.ts';
 // @ts-ignore The pinned Base portability module is JavaScript.
 import { createPortability } from '@runeditrun/rer/modules/portability';
 // @ts-ignore Shared Worker and CLI policy.
@@ -93,6 +94,7 @@ function redact(value: any, identities: string[], key=''): any {
 }
 export async function eraseUsedMember(db: D1Database, tx: Transaction, request: RecordData, review: RecordData, member: Person): Promise<RecordData> {
   humanOwner(tx.who);
+  await verifyMemberAgentCustody(db);
   const records=supportedRecords(tx.state,member),at=now(),erasedAt=Date.now();
   const identities=[member.email!,member.name,...list(tx.state,'profileChange').filter(p=>p.personId===member.id).flatMap(p=>[p.before?.email,p.after?.email,p.before?.name,p.after?.name])].filter((value):value is string=>typeof value==='string'&&value.length>0);
   const emails=new Set(identities.filter(value=>value.includes(String.fromCharCode(64))).map(value=>value.toLowerCase()));

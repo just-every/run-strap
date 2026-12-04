@@ -13,9 +13,9 @@ const local = (name: string) => process.env[name] ? { [name]: process.env[name] 
 const serve = { main: './src/server.dev.ts', vars: { ...local('RER_DEV_ORIGIN'), ...local('RER_DEV_KEY'), ...local('RER_DEV_IDENTITY'), ...local('RER_MODELS_SERVICE'), ...local('RER_MODELS_KEY'), ...local('RER_DEMO'), ...local('RER_DEMO_EXPIRES') } }
 
 // `vite dev` serves only the folders the app is built from (and what they
-// import, plus the public run site declaration its identity reads), never the rest of the checkout: not rer's private folders (the dev
+// import, plus the public declarations its server reads), never the rest of the checkout: not rer's private folders (the dev
 // key, installer state), export archives, settings or local data.
-const server = { fs: { allow: ['src', 'public', 'node_modules', 'deploy-site.json'], deny: ['**/.rer/**', '**/.seed/**', '**/exports/**', '**/*.rer'] } }
+const server = { fs: { allow: ['src', 'public', 'node_modules', 'deploy-site.json', 'agent-surface.json'], deny: ['**/.rer/**', '**/.seed/**', '**/exports/**', '**/*.rer'] } }
 
 function profileDefinition() {
   const file = process.env.STRAP_PROFILE
