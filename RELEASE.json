@@ -1,11 +1,12 @@
 {
   "version": "0.1.4",
-  "publicReleaseNotes": "Pins rer 0.2.191, verifies company first-run timetables, adds a read-only MCP studio door, inherits the Base agent guide, and mounts the shared owner-mail smoke proof.",
+  "publicReleaseNotes": "Pins rer 0.2.191, verifies company first-run timetables, adds a read-only MCP studio door, inherits the Base agent guide, and qualifies native and linked owner sign-in for the shared owner-mail smoke proof.",
   "previousVersion": "0.1.3",
   "breaking": false,
-  "agentUpdateInstructions": "Update Strap 0.1.3 in place with the pinned rer 0.2.191. Preserve the studio branding, first-run answers and installed data. Apply both additive migrations before starting the new Worker.",
+  "agentUpdateInstructions": "Update Strap 0.1.3 in place with the pinned rer 0.2.191. Preserve the studio branding, first-run answers and installed data. Apply all three additive migrations before starting the new Worker.",
   "migrations": [
     "0047_agent_door.sql",
-    "0048_agent_business_settings.sql"
+    "0048_agent_business_settings.sql",
+    "0049_owner_mailboxes.sql"
   ]
 }

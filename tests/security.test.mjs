@@ -25,6 +25,38 @@ test('the hosted owner-mail route reports explicit off and refuses an unsigned s
   RER_DEPLOY_VERSION: '0.1.4', RER_VERSION: { id: 'fixture-worker-version' },
 } }))
 
+test('a confirmed hosted owner email records the native mailbox and the link is single-use', () => run(async h => {
+  const origin = new URL(h.origin)
+  origin.protocol = 'https:'
+  await h.setAuth({ AUTH_ORIGIN: origin.origin })
+  const post = (path, input) => h.mf.dispatchFetch(origin.origin + path, {
+    method: 'POST', redirect: 'manual', body: JSON.stringify(input),
+    headers: { host: origin.host, origin: origin.origin, 'content-type': 'application/json' },
+  })
+  const owner = h.auth.OWNER_EMAIL
+  const claim = await post('/auth/bootstrap', { token: h.auth.SETUP_TOKEN, displayName: 'Studio Owner' })
+  assert.equal(claim.status, 303)
+  await claim.body?.cancel()
+  const mailbox = () => h.db.prepare('SELECT email, operator_version FROM oa_owner_mailboxes').first()
+  assert.equal(await mailbox(), null)
+  const requested = await post('/auth/magic-link', { email: owner })
+  assert.equal(requested.status, 202)
+  await requested.body?.cancel()
+  const message = await mail(h, owner)
+  const link = message?.text.match(/https:\/\/[^\s]+\/auth\/confirm\?token=[^\s]+/)?.[0]
+  assert.ok(link, 'the isolated mail edge received the owner link')
+  const input = { token: new URL(link).searchParams.get('token') }
+  const confirmed = await post('/auth/confirm', input)
+  assert.equal(confirmed.status, 303)
+  await confirmed.body?.cancel()
+  assert.deepEqual(await mailbox(), { email: owner, operator_version: 1 })
+  const replay = await post('/auth/confirm', input)
+  assert.equal(replay.status, 400)
+  assert.equal(replay.headers.get('set-cookie'), null)
+  await replay.body?.cancel()
+  assert.deepEqual(await mailbox(), { email: owner, operator_version: 1 })
+}, { unclaimed: true, auth: { AUTH_LOCAL: 'false', TEST_MAIL_ACCEPTED: '1' } }))
+
 const mail = async (h, email) => (await h.db.prepare('SELECT message FROM rer_mail_development_outbox ORDER BY sequence DESC').all()).results.map(r => JSON.parse(r.message)).find(m => m.to.includes(email))
 const operatorId = async (h, cookie) => (await h.send('/auth/session', undefined, cookie)).value.operator.id
 const refused = async (h, name, input, cookie, status, error) => {

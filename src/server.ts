@@ -1,5 +1,5 @@
 import { agentResponse } from './strap/agent-door/index.ts'
-import { withDemo } from './modules/demo/index.mjs'
+import { withDemo } from '@runeditrun/rer/modules/demo'
 import { seedDemo } from './demo'
 import { rejectedResponse } from './base/rejected-response'
 import start from '@tanstack/react-start/server-entry'
