@@ -4,6 +4,27 @@ import { run } from './harness.mjs'
 import { emailStepUp, enrollTotp, softwarePasskey, totp } from './mfa-helpers.mjs'
 import { formResult } from './form-result.mjs'
 
+test('the hosted owner-mail route reports explicit off and refuses an unsigned send', () => run(async h => {
+  const origin = new URL(h.origin)
+  origin.protocol = 'https:'
+  await h.setAuth({ AUTH_ORIGIN: origin.origin })
+  const request = (method, body) => h.mf.dispatchFetch(origin.origin + '/auth/rer-mail-proof', {
+    method, body, headers: { host: origin.host, origin: origin.origin, 'content-type': 'application/json' },
+  })
+  const capability = await request('HEAD')
+  assert.equal(capability.status, 200)
+  assert.equal(capability.headers.get('rer-mail-proof'), 'rer-mail-proof/1')
+  assert.equal(capability.headers.get('rer-mail-proof-availability'), 'none')
+
+  const refused = await request('POST', '{}')
+  assert.equal(refused.status, 403)
+  assert.equal((await refused.json()).error, 'invalid_mail_proof')
+  assert.equal(await h.db.prepare('SELECT count(*) AS total FROM rer_mail_development_outbox').first('total'), 0)
+}, { unclaimed: true, auth: {
+  AUTH_LOCAL: 'false', MAIL_PROVIDER: 'none', RER_DEPLOY_FINGERPRINT: 'fixture-fingerprint',
+  RER_DEPLOY_VERSION: '0.1.4', RER_VERSION: { id: 'fixture-worker-version' },
+} }))
+
 const mail = async (h, email) => (await h.db.prepare('SELECT message FROM rer_mail_development_outbox ORDER BY sequence DESC').all()).results.map(r => JSON.parse(r.message)).find(m => m.to.includes(email))
 const operatorId = async (h, cookie) => (await h.send('/auth/session', undefined, cookie)).value.operator.id
 const refused = async (h, name, input, cookie, status, error) => {

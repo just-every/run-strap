@@ -2,8 +2,9 @@
 
 ## 0.1.4 — 2026-12-04
 
-- Pin rer 0.2.190 and use the inherited Base agent guide to run, adapt and update the seed.
+- Pin rer 0.2.191 and use the inherited Base agent guide to run, adapt and update the seed.
 - Set up with company answers to open a named studio with its own published class timetable.
+- Qualify the configured owner-mail sender with the shared smoke proof and its acceptance receipt.
 - Connect an authorized agent to read the studio identity and upcoming public classes over MCP. The release adds the agent door and Business settings migrations.
 
 ## 0.1.3 — 2026-12-03
