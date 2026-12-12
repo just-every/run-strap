@@ -1,8 +1,9 @@
 {
-  "version": "0.1.3",
-  "publicReleaseNotes": "Pins @runeditrun/rer 0.2.179, refreshes src/base/deployment-health.ts so /health reports the deployed version, and ships the company first-run hook (src/first-run.json) with rer_first_run excluded from portable archives so installations opened from rer setup --answers restore cleanly. There are no migrations.",
-  "previousVersion": "0.1.2",
+  "version": "0.1.4",
+  "previousVersion": "0.1.3",
+  "date": "2026-12-12",
+  "publicReleaseNotes": "Business can verify the active studio owner. Signed-in owners can open the studio from the welcome page without signing in again.",
+  "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Update Strap 0.1.2 in place with the pinned rer 0.2.179; there are no migrations and no data change. Preserve src/branding.json.",
-  "migrations": []
+  "agentUpdateInstructions": "Back up the studio and update in place from 0.1.3. Preserve branding and settings. No database migration is required."
 }

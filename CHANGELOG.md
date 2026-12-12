@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 — 2026-12-12
+
+- Business can verify the active studio owner. Signed-in owners can open the studio from the welcome page without signing in again.
+
 ## 0.1.3 — 2026-12-03
 
 - **Pin rer 0.2.179 and refresh deployment health.** Pinned `@runeditrun/rer` moves from `0.2.174` to `0.2.179`, and `src/base/deployment-health.ts` is refreshed so `/health` reports the deployed version.
