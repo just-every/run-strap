@@ -1,10 +1,10 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 
 const minute = 60_000, hour = 60 * minute
 const at = offset => new Date(Math.ceil((Date.now() + offset) / minute) * minute).toISOString()
-const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (d.getUTCDay() + 6) % 7)).toISOString().slice(0, 10) }
 const form = (h, name, back, fields, cookie = h.owner) => h.mf.dispatchFetch(h.origin + `/app/action?name=${name}&returnTo=${encodeURIComponent(back)}`, { method: 'POST', headers: { origin: h.origin, cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields), redirect: 'manual' })
 // The installation's Cron Trigger, as the runtime fires it every minute.
 const tick = async h => (await h.mf.getWorker()).scheduled({ cron: '* * * * *' })
@@ -22,7 +22,7 @@ async function studio(h, names, mat = []) {
     people[name] = await h.person(name)
     await h.cmd('pack.approve', { id: (await h.cmd('pack.prepare', { personId: people[name].id, credits: 5, amountCents: 10000, expiresAt: '2099-12-31T00:00:00Z', ...(mat.includes(name) ? { eligibleServices: ['Mat'] } : {}) })).id })
   }
-  const publish = async (title, start, capacity = 1) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: monday(start), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity, room: `${title} room`, instructorId: coach.id }] })).id })).classes[0]
+  const publish = async (title, start, capacity = 1) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: classWeek(start, 'America/Chicago'), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity, room: `${title} room`, instructorId: coach.id }] })).id })).classes[0]
   return { coach, people, publish }
 }
 const booking = (s, classId, personId) => s.bookings.find(b => b.classId === classId && b.personId === personId && b.status !== 'cancelled') ?? s.bookings.filter(b => b.classId === classId && b.personId === personId).at(-1)

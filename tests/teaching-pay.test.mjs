@@ -1,9 +1,9 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { assertNativeDownloads } from './report-downloads.mjs'
 import { run } from './harness.mjs'
 
-const weekOf = at => { const d=new Date(at); return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10) }
 
 test('STAFF-002 / RPT-006: versioned teaching compensation, corrected attendance, minimums, cancellation treatment and exact reasoned adjustments through HTTP', {timeout:process.env.STRAP_PROOF_DIR?600_000:120_000},()=>run(async h=>{
   await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
@@ -18,7 +18,7 @@ test('STAFF-002 / RPT-006: versioned teaching compensation, corrected attendance
   const classes=[]
   for(let i=0;i<specs.length;i++){
     const instructorId=i%2?leo.id:maya.id,at=new Date(Date.parse(start)+i*3000).toISOString(),end=new Date(Date.parse(at)+2000).toISOString()
-    const c=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:weekOf(at),classes:[{title:specs[i].service+' Flow',service:specs[i].service,room:'Room '+i,start:at,end,capacity:2,instructorId}]})).id})).classes[0]
+    const c=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(at, 'America/New_York'),classes:[{title:specs[i].service+' Flow',service:specs[i].service,room:'Room '+i,start:at,end,capacity:2,instructorId}]})).id})).classes[0]
     classes.push(c)
     if(i!==4)for(const p of (i===1?[ana]:[ana,ben])){
       const b=await h.cmd('booking.book',{classId:c.id},p.cookie)
@@ -59,7 +59,7 @@ test('STAFF-002 / RPT-006: versioned teaching compensation, corrected attendance
   pay=await report(h.owner);assert.equal(row(classes[0].id).ruleId,rules[0].id);assert.notEqual(revised.id,rules[0].id)
   assert.equal((await h.send('/app/teaching-pay',undefined,maya.cookie)).status,200)
   const unknownStart=new Date(Date.now()+86400_000).toISOString()
-  const unknown=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:weekOf(unknownStart),classes:[{title:'Unconfigured Workshop',service:'Workshop',room:'Annex',start:unknownStart,end:new Date(Date.parse(unknownStart)+3600_000).toISOString(),capacity:5,instructorId:maya.id}]})).id})).classes[0]
+  const unknown=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(unknownStart, 'America/New_York'),classes:[{title:'Unconfigured Workshop',service:'Workshop',room:'Annex',start:unknownStart,end:new Date(Date.parse(unknownStart)+3600_000).toISOString(),capacity:5,instructorId:maya.id}]})).id})).classes[0]
   const unknownClosure=await h.cmd('closure.prepare',{scope:'class',classId:unknown.id,reason:'Instructor unavailable'})
   await h.cmd('closure.confirm',{id:unknownClosure.id,impact:unknownClosure.impact.key})
   const incomplete=await report(h.owner)
@@ -77,7 +77,7 @@ test('STAFF-002 / RPT-006: versioned teaching compensation, corrected attendance
   for(const [service,treatment,expected] of [['Paid cancellation','full',5400],['Unpaid cancellation','none',0]]) {
     const configured=await h.cmd('pay.rule.save',{service,effectiveAt:policyEffective,mode:'hourly',rateCents:3600,minimumCents:0,cancellation:{treatment},substitute:{mode:'flat-class',rateCents:6500,minimumCents:0}})
     assert.equal(configured.substitute.rateCents,6500,'the agreed substitute rate remains in the immutable version for SCHED-004')
-    const c=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:weekOf(policyStart),classes:[{title:service,service,start:policyStart,end:new Date(Date.parse(policyStart)+90*60_000).toISOString(),capacity:2,room:service,instructorId:maya.id}]})).id})).classes[0]
+    const c=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(policyStart, 'America/New_York'),classes:[{title:service,service,start:policyStart,end:new Date(Date.parse(policyStart)+90*60_000).toISOString(),capacity:2,room:service,instructorId:maya.id}]})).id})).classes[0]
     const close=await h.cmd('closure.prepare',{scope:'class',classId:c.id,reason:'Weather closure'})
     await h.cmd('closure.confirm',{id:close.id,impact:close.impact.key})
     const current=await report(h.owner),r=current.rows.find(r=>r.classId===c.id)

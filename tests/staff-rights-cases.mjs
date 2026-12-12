@@ -1,10 +1,10 @@
+import { classWeek } from './class-week.mjs'
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { unstable_splitSqlQuery } from 'wrangler';
 
 const iso = hours => new Date(Math.ceil((Date.now()+hours*3600000)/60000)*60000).toISOString();
-const monday = value => {const d=new Date(value);d.setUTCDate(d.getUTCDate()-(d.getUTCDay()+6)%7);return d.toISOString().slice(0,10);};
 export async function rightsSeed(h) {
   await h.confirmSetup(h.owner);
   await h.cmd('studio.save',{location:'Brooklyn',timeZone:'America/New_York'});
@@ -16,7 +16,7 @@ export async function rightsSeed(h) {
   }
   await h.cmd('bookingRule.save',{cancelCutoffHours:12,lateCancelReturnsCredit:false,lateCancelFeeCents:1500});
   const publish=async(title,hours,locationId='studio',capacity=2)=>{
-    const start=iso(hours),draft=await h.cmd('classes.prepare',{week:monday(start),classes:[{title,room:title,service:'Fitness',start,end:new Date(Date.parse(start)+3600000).toISOString(),capacity,instructorId:coach.id,locationId}]});
+    const start=iso(hours),draft=await h.cmd('classes.prepare',{week:classWeek(start, locationId === west.id ? west.timeZone : 'America/New_York'),classes:[{title,room:title,service:'Fitness',start,end:new Date(Date.parse(start)+3600000).toISOString(),capacity,instructorId:coach.id,locationId}]});
     return (await h.cmd('classes.publish',{id:draft.id})).classes[0];
   };
   const full=await publish('Evening Pilates',6,'studio',1),open=await publish('Morning Mat',28),other=await publish('Westside Pilates',30,west.id);

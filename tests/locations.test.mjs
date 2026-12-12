@@ -1,3 +1,4 @@
+import { classWeek } from './class-week.mjs'
 import { formResult } from './form-result.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -6,7 +7,6 @@ import { enrollTotp } from './mfa-helpers.mjs'
 
 const minute = 60_000, hour = 60 * minute, day = 24 * hour
 const at = hours => new Date(Math.ceil((Date.now() + hours * hour) / minute) * minute).toISOString()
-const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (d.getUTCDay() + 6) % 7)).toISOString().slice(0, 10) }
 const localTime = (value, zone) => new Intl.DateTimeFormat('en-GB', { timeZone: zone, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 const offset = (value, zone) => new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(new Date(value)).find(p => p.type === 'timeZoneName').value
 const refused = async (h, name, input, cookie, status, code) => {
@@ -63,7 +63,7 @@ async function twoLocations(h) {
   await h.cmd('studio.save', { location: 'Brooklyn', timeZone: 'America/New_York', legalName: 'Larkhill Movement LLC', phone: '(718) 555-0100', address: brooklyn, receiptDetails: 'Questions? Visit the front desk.', businessHours: [{ day: 1, opens: '06:00', closes: '21:00' }] })
   const la = await h.cmd('location.save', { name: 'Los Angeles', timeZone: 'America/Los_Angeles', phone: '1 (310) 555-0111', address: santaMonica, businessHours: [{ day: 1, opens: '07:00', closes: '20:00' }] })
   const second = await h.person('Noor', 'instructor')
-  const publish = async (title, start, instructor, locationId, room = 'Studio A') => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: monday(start), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity: 6, room, instructorId: instructor.id, ...(locationId ? { locationId } : {}) }] })).id })).classes[0]
+  const publish = async (title, start, instructor, location, room = 'Studio A') => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: classWeek(start, location ? location.timeZone : 'America/New_York'), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity: 6, room, instructorId: instructor.id, ...(location ? { locationId: location.id } : {}) }] })).id })).classes[0]
   const sell = async (member, fields) => (await h.cmd('pack.approve', { id: (await h.cmd('pack.prepare', { personId: member.id, credits: 10, expiresAt: '2099-12-31T00:00:00Z', ...fields })).id })).id
   return { la, coach, second, publish, sell, ana }
 }
@@ -86,19 +86,19 @@ test('STUDIO-001/002: a New York studio and a Los Angeles location keep their ow
   const anaPack = await sell(ana, { amountCents: 18900, initiationFeeCents: 2500, eligibleLocations: ['studio', la.id] })
   const benPack = await sell(ben, { amountCents: 9000 })
   const cyPack = await sell(cy, { amountCents: 12000, locationId: la.id, eligibleLocations: [la.id] })
-  const nyClass = await publish('Morning Flow', at(30), coach, undefined), laClass = await publish('Evening Flow', at(54), second, la.id), chiClass = await publish('Lake Flow', at(78), coach, chicago.id)
+  const nyClass = await publish('Morning Flow', at(30), coach, undefined), laClass = await publish('Evening Flow', at(54), second, la), chiClass = await publish('Lake Flow', at(78), coach, chicago)
   assert.deepEqual([nyClass.locationId, laClass.locationId, laClass.timeZone, laClass.location], ['studio', la.id, 'America/Los_Angeles', 'Los Angeles'])
-  await refused(h, 'classes.prepare', { week: monday(at(30)), classes: [{ title: 'Nowhere', start: at(30), end: at(31), capacity: 3, instructorId: coach.id, locationId: 'nowhere' }] }, h.owner, 404, 'location_not_found')
+  await refused(h, 'classes.prepare', { week: classWeek(at(30), 'America/New_York'), classes: [{ title: 'Nowhere', start: at(30), end: at(31), capacity: 3, instructorId: coach.id, locationId: 'nowhere' }] }, h.owner, 404, 'location_not_found')
   await h.cmd('booking.book', { classId: nyClass.id }, ana.cookie)
   await h.cmd('booking.book', { classId: laClass.id }, ana.cookie)
   await refused(h, 'booking.book', { classId: chiClass.id }, ana.cookie, 409, 'plan_location_not_eligible')
   await refused(h, 'booking.book', { classId: laClass.id }, ben.cookie, 409, 'plan_location_not_eligible')
   assert.match(await page(h, '/app', ben.cookie), /Your plan is not valid at this location/)
   // A room name belongs to its location: the same room and hour at two locations is not a conflict; one instructor in two places is.
-  await publish('Same Hour', new Date(Date.parse(nyClass.start) + 120 * minute).toISOString(), second, la.id)
+  await publish('Same Hour', new Date(Date.parse(nyClass.start) + 120 * minute).toISOString(), second, la)
   await publish('Same Hour NY', new Date(Date.parse(nyClass.start) + 120 * minute).toISOString(), coach, undefined)
   const overlap = new Date(Date.parse(laClass.start) + 10 * minute).toISOString()
-  const double = await h.send('/api/strap/command', { name: 'classes.prepare', input: { week: monday(overlap), classes: [{ title: 'Double booked', start: overlap, end: new Date(Date.parse(laClass.start) + 40 * minute).toISOString(), capacity: 3, instructorId: second.id, locationId: 'studio', room: 'Elsewhere' }] } }, h.owner)
+  const double = await h.send('/api/strap/command', { name: 'classes.prepare', input: { week: classWeek(overlap, 'America/New_York'), classes: [{ title: 'Double booked', start: overlap, end: new Date(Date.parse(laClass.start) + 40 * minute).toISOString(), capacity: 3, instructorId: second.id, locationId: 'studio', room: 'Elsewhere' }] } }, h.owner)
   assert.equal(double.status, 409); assert.match(double.value.error, /Scheduling conflict.*instructor/)
 
   // Changing where one plan is valid keeps its credits and ledger; nothing is granted or copied.
@@ -150,7 +150,7 @@ test('STUDIO-001/002: a New York studio and a Los Angeles location keep their ow
   assert.equal(state.bookings.find(b => b.classId === nyClass.id).status, 'booked')
   assert.equal(state.bookings.find(b => b.classId === laClass.id).status, 'cancelled')
   assert.match(state.notices.find(n => n.classId === laClass.id && n.closureId).body, /Evening Flow at Los Angeles/)
-  await refused(h, 'classes.prepare', { week: monday(laClass.start), classes: [{ title: 'Too late', start: laClass.start, end: laClass.end, capacity: 3, instructorId: second.id, locationId: la.id, room: 'Studio C' }] }, h.owner, 409, `Los Angeles closed ${closure.start} to ${closure.end}: Studio flooded`)
+  await refused(h, 'classes.prepare', { week: classWeek(laClass.start, la.timeZone), classes: [{ title: 'Too late', start: laClass.start, end: laClass.end, capacity: 3, instructorId: second.id, locationId: la.id, room: 'Studio C' }] }, h.owner, 409, `Los Angeles closed ${closure.start} to ${closure.end}: Studio flooded`)
   if (process.env.STRAP_PROOF_DIR || process.env.CI) await (await import('./locations-browser.mjs')).locationsBrowser(h, { la, ana, ben, cy })
 }))
 
@@ -175,11 +175,11 @@ test('STUDIO-002: a manager for one location reads only its reports while the ow
   const la = await h.cmd('location.save', { name: 'Los Angeles', timeZone: 'America/Los_Angeles' })
   const coach = await h.person('Maya', 'instructor'), second = await h.person('Noor', 'instructor')
   const ana = await h.person('Ana'), cy = await h.person('Cy'), mara = await h.person('Mara')
-  const publish = async (title, start, instructor, locationId) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: monday(start), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity: 6, instructorId: instructor.id, ...(locationId ? { locationId } : {}) }] })).id })).classes[0]
+  const publish = async (title, start, instructor, location) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: classWeek(start, location ? location.timeZone : 'America/New_York'), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity: 6, instructorId: instructor.id, ...(location ? { locationId: location.id } : {}) }] })).id })).classes[0]
   const sell = async (member, fields) => h.cmd('pack.approve', { id: (await h.cmd('pack.prepare', { personId: member.id, credits: 10, expiresAt: '2099-12-31T00:00:00Z', ...fields })).id })
   await sell(ana, { amountCents: 18900 }); await sell(ana, { amountCents: 10000, locationId: la.id, eligibleLocations: 'all' }); await sell(cy, { amountCents: 12000, locationId: la.id, eligibleLocations: [la.id] })
   await h.cmd('payment.record', { personId: ana.id, amountCents: 5000, reference: 'STUDIO-002-la', locationId: la.id })
-  const nyClass = await publish('Morning Flow', at(30), coach), laClass = await publish('Evening Flow', at(54), second, la.id)
+  const nyClass = await publish('Morning Flow', at(30), coach), laClass = await publish('Evening Flow', at(54), second, la)
   await h.cmd('booking.book', { classId: nyClass.id }, ana.cookie); await h.cmd('booking.book', { classId: laClass.id }, ana.cookie); await h.cmd('booking.book', { classId: laClass.id }, cy.cookie)
 
   // The owner's consolidated reports equal the sum of their locations; a location filter narrows them.

@@ -1,10 +1,10 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 
 const minute = 60_000, hour = 60 * minute
 const at = offset => new Date(Math.ceil((Date.now() + offset) / minute) * minute).toISOString()
-const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (d.getUTCDay() + 6) % 7)).toISOString().slice(0, 10) }
 const studioDay = start => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(start))
 const form = (h, name, back, fields, cookie = h.owner) => h.mf.dispatchFetch(h.origin + `/app/action?name=${name}&returnTo=${encodeURIComponent(back)}`, { method: 'POST', headers: { origin: h.origin, cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields), redirect: 'manual' })
 async function refused(h, name, input, cookie, status, code) {
@@ -27,7 +27,7 @@ test('SCHED-007: members pick a free reformer, one booking owns each spot, and f
   await refused(h, 'spots.save', { room: 'Reformer Room', spots: ['Reformer 1', 'reformer  1'] }, h.owner, 400, 'duplicate_spot')
   assert.equal((await form(h, 'spots.save', '/app/studio', { room: 'Reformer Room', spots: 'Reformer 1\r\nReformer 2\r\nReformer 3\r\nReformer 4\r\nReformer 5', disabled: 'Reformer 5' })).status, 303)
   assert.match((await h.send('/app/studio', undefined, h.owner)).text, /Reformer Room[\s\S]*Reformer 1, Reformer 2, Reformer 3, Reformer 4, Reformer 5[\s\S]*Reformer 5/)
-  const publish = async (title, start) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: monday(start), classes: [{ title, service: 'Reformer', room: 'Reformer Room', start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity: 10, instructorId: coach.id }] })).id })).classes[0]
+  const publish = async (title, start) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: classWeek(start, 'America/Chicago'), classes: [{ title, service: 'Reformer', room: 'Reformer Room', start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity: 10, instructorId: coach.id }] })).id })).classes[0]
   const entry = await publish('Reformer Flow', at(26 * hour)), later = await publish('Reformer Later', at(50 * hour))
   let s = await h.state(Ana.cookie), c = s.classes.find(x => x.id === entry.id)
   assert.equal(c.occupancy.total, 4, 'seats are the enabled spots, not the capacity of 10')

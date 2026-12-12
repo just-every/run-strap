@@ -1,10 +1,10 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 
 const hour = 3_600_000, minute = 60_000
 const at = hours => new Date(Math.ceil((Date.now() + hours * hour) / minute) * minute).toISOString()
-const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (d.getUTCDay() + 6) % 7)).toISOString().slice(0, 10) }
 const day = start => new Intl.DateTimeFormat('en-CA', {timeZone:'America/Chicago'}).format(new Date(start))
 const roster = c => `/app?day=${day(c.start)}&class=${c.id}`
 const profile = p => `/app/people?person=${p.id}`
@@ -26,7 +26,7 @@ async function studio(h) {
   }
   const publish = async (title, hours, capacity = 1, room = title, instructor = coach) => {
     const start = at(hours)
-    return (await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title,service:'Mat',room,start,end:new Date(Date.parse(start)+50*minute).toISOString(),capacity,instructorId:instructor.id}]})).id})).classes[0]
+    return (await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start, 'America/Chicago'),classes:[{title,service:'Mat',room,start,end:new Date(Date.parse(start)+50*minute).toISOString(),capacity,instructorId:instructor.id}]})).id})).classes[0]
   }
   return {coach,member,publish}
 }

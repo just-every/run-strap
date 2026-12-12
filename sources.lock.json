@@ -4370,7 +4370,7 @@
       "executable": false
     },
     "tests/attendance.test.mjs": {
-      "sha256": "15a51f630016f30df8a1f1bc2432a0b01ad25b70ce541b34c8b3a20a6c72ec22",
+      "sha256": "748dddd27d470b59d19acd5e4740366d44d23d4a10a0472d445e5cc066c3e549",
       "executable": false
     },
     "tests/automation-archive.mjs": {
@@ -4402,7 +4402,7 @@
       "executable": false
     },
     "tests/booking-actions.test.mjs": {
-      "sha256": "20b7057acc7ad2b2e01e0529e7bbbc2e1cbfcf1b72e28828435fa1732e0bea5c",
+      "sha256": "821cfd97855643c2cd4387d923fbfd6b5b078d824e9fc618615762e4b757fe13",
       "executable": false
     },
     "tests/booking-rules-browser.mjs": {
@@ -4465,6 +4465,10 @@
       "sha256": "b613d91ae1b76b41d60d70fb86ea1aa5af9570288204d637b7f191f30c5ca184",
       "executable": false
     },
+    "tests/class-week.mjs": {
+      "sha256": "8f42bc883440d07380a65308751981d83aea95bab88a198a1b66315e40cb6f84",
+      "executable": false
+    },
     "tests/client-appointment-cases.mjs": {
       "sha256": "bc5ce5ae4b0e1de51125e1da57e39b1fc78c67425b4b3e2a12e35a26c98c0d31",
       "executable": false
@@ -4486,7 +4490,7 @@
       "executable": false
     },
     "tests/closures.test.mjs": {
-      "sha256": "c0b10c2694141407737e291fc99a4bc3d15824897f69d7642c5e36a2e005ff2d",
+      "sha256": "4de1edeb2afca50e0191c15b5af5dda05705c1ff62f610abc35658ac91bcb305",
       "executable": false
     },
     "tests/collection-browser.mjs": {
@@ -4510,7 +4514,7 @@
       "executable": false
     },
     "tests/cooling-refund-cases.mjs": {
-      "sha256": "e77618ece6268b6446e362bc38cb99ab732060935569cedc97cc36f2af7cbfa4",
+      "sha256": "333c19d89716f2fb433a6907d88ffe823a4c9b79900cc2ba799377dce97bea47",
       "executable": false
     },
     "tests/cooling-refunds-browser.mjs": {
@@ -4554,7 +4558,7 @@
       "executable": false
     },
     "tests/desk.test.mjs": {
-      "sha256": "f66411d431aafedc9a94c3285324e571552de10124c9801f1401f7e96c9e5357",
+      "sha256": "81eab4966f23096437c62762e78b19be8e76931238b10651906f2325889123cc",
       "executable": false
     },
     "tests/evidence-copy-browser.mjs": {
@@ -4646,7 +4650,7 @@
       "executable": false
     },
     "tests/households.test.mjs": {
-      "sha256": "1f711fdc1edb92ab3ad28e4795adfa85efa1a4a71aa08602d9bd7a85c0e4d00d",
+      "sha256": "103a343ad520a9cfd1c3759f1272bfe1510cce9d30c0c22aad1c361e3c42f955",
       "executable": false
     },
     "tests/intake-browser.mjs": {
@@ -4678,7 +4682,7 @@
       "executable": false
     },
     "tests/leads.test.mjs": {
-      "sha256": "d17ab8781129243da5bb70666ce4d1b8552383722b63cd0c1c284a5ebbfb3742",
+      "sha256": "ff4e26d558f81c340e75587ba85fcb3bff29901273f5a98c8b89c9106fddd3fe",
       "executable": false
     },
     "tests/locations-browser.mjs": {
@@ -4686,7 +4690,7 @@
       "executable": false
     },
     "tests/locations.test.mjs": {
-      "sha256": "96e154539194c6919ac1c8e9955eec9211b07fe2d08a347a4f5b832ce2ac9668",
+      "sha256": "f1f86228de3f03430f186fd7dd7179c36e6f9f2d1f0e58fdc8ece0c661a21fb9",
       "executable": false
     },
     "tests/mail-edge.mjs": {
@@ -4710,7 +4714,7 @@
       "executable": false
     },
     "tests/notices.test.mjs": {
-      "sha256": "b2b253b32a9c26aede2b0a13a1a28e7a898d21ae86a2c0537643c741174ce215",
+      "sha256": "b32ffc79a89d6951f3b688a71a2458d57ec5c18c227bc3ecf0afa91f0e25d90e",
       "executable": false
     },
     "tests/offline-checkin-browser.mjs": {
@@ -4810,7 +4814,7 @@
       "executable": false
     },
     "tests/profiles.test.mjs": {
-      "sha256": "644f0b1c692ae79e13d65bcc53f8add7aca5d59eb24dda3ac0227c852591734d",
+      "sha256": "ea8cec91a7020e9aaab079c589fa4d9cbcbf6b171a5ebee301661e3d1e9eb27d",
       "executable": false
     },
     "tests/recognition-browser.mjs": {
@@ -4922,7 +4926,7 @@
       "executable": false
     },
     "tests/spots.test.mjs": {
-      "sha256": "5ba3e60b0f40cf1545589af7d1493af9dbbc95964e30ba40167131d77f93a19f",
+      "sha256": "709d42b47546a8e687902394ce737c1b17066de62ac10f22546fb5dd657cde19",
       "executable": false
     },
     "tests/staff-actions-archive.test.mjs": {
@@ -4942,7 +4946,7 @@
       "executable": false
     },
     "tests/staff-rights-cases.mjs": {
-      "sha256": "abbc6647c17e849f52e4f4a882b60d567ae2cda4b67815ede91979225739fa85",
+      "sha256": "cc9a2526b00e0b582b840c7b2045a91baa10bcd67e324e0d362f475a32d17bd6",
       "executable": false
     },
     "tests/staff-time-browser.mjs": {
@@ -4998,7 +5002,7 @@
       "executable": false
     },
     "tests/teaching-pay.test.mjs": {
-      "sha256": "6a87898da358d9ca6ab477d7430702fdd5a57f877a901c19defb9802b6161edd",
+      "sha256": "188e814d59b7910d2e505d5c3302270cf9ed84bf45a57d012afc32225a74eb06",
       "executable": false
     },
     "tests/termination-reasons-cases.mjs": {
@@ -5022,7 +5026,7 @@
       "executable": false
     },
     "tests/waitlist.test.mjs": {
-      "sha256": "7a9a96ceba3daef864e19251490749d89ab5d16cca46d52ac384ba0aeebd833c",
+      "sha256": "703ea2ba7952d9d2fd423a640575b1ac181d5b985bdb69cf0445eb8dd5c31109",
       "executable": false
     },
     "tests/wellnessliving-import.test.mjs": {

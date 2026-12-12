@@ -1,3 +1,4 @@
+import { classWeek } from './class-week.mjs'
 import assert from 'node:assert/strict'
 
 /** Public sales, receipts, allocations and cancellations; only historical clock facts are fixtures. */
@@ -184,7 +185,7 @@ export async function cancellationFixCases(h,{scenario='all',previewOnly=false,f
     let pack=await sell(member),terms=await agree(pack,member)
     // A collected late-cancel fee belongs to its booking, never to a pack charge.
     await h.cmd('bookingRule.save',{service:'c35 mat',cancelCutoffHours:72,lateCancelFeeCents:1500})
-    const at=new Date(Date.now()+86400000),week=new Date(Date.UTC(at.getUTCFullYear(),at.getUTCMonth(),at.getUTCDate()-(at.getUTCDay()+6)%7)).toISOString().slice(0,10)
+    const at=new Date(Date.now()+86400000),week=classWeek(at, 'America/Phoenix')
     const entry=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week,classes:[{title:'c35 mat',service:'c35 mat',room:key(),start:at.toISOString(),end:new Date(+at+3600000).toISOString(),capacity:2,instructorId:instructor.id}]})).id})).classes[0]
     const booking=await h.cmd('booking.book',{classId:entry.id},member.cookie)
     await h.cmd('booking.cancel',{id:booking.id,mode:'late',cancelReason:'Other',channel:'desk',requestId:key()})

@@ -1,10 +1,10 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 
 const minute = 60_000, hour = 60 * minute
 const at = hours => new Date(Math.ceil((Date.now() + hours * hour) / minute) * minute).toISOString()
-const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (d.getUTCDay() + 6) % 7)).toISOString().slice(0, 10) }
 const send = (h, name, input, cookie = h.owner) => h.send('/api/strap/command', { name, input }, cookie)
 async function refused(h, name, input, cookie, status, code) {
   const before = (await h.state()).version, r = await send(h, name, input, cookie)
@@ -16,7 +16,7 @@ test('MEM-002: a household with two children and a payer, guardian-booked classe
   await h.mf.dispatchFetch(h.origin + '/setup', { method: 'POST', headers: { origin: h.origin, cookie: h.owner, 'content-type': 'application/x-www-form-urlencoded' }, body: 'confirm=yes', redirect: 'manual' })
   await h.cmd('studio.save', { location: 'Nashville', timeZone: 'America/Chicago' })
   const coach = await h.person('Maya', 'instructor'), priya = await h.person('Priya'), sam = await h.person('Sam'), leo = await h.person('Leo'), quinn = await h.person('Quinn')
-  const publish = async (title, offset, capacity = 6) => { const start = at(offset); return (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: monday(start), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity, instructorId: coach.id }] })).id })).classes[0] }
+  const publish = async (title, offset, capacity = 6) => { const start = at(offset); return (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: classWeek(start, 'America/Chicago'), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity, instructorId: coach.id }] })).id })).classes[0] }
   const [flow, mat] = [await publish('Family Flow', 30), await publish('Family Mat', 54)]
   await h.cmd('waiver.publish', { text: 'Participants join at their own risk.' })
 

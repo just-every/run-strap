@@ -1,3 +1,4 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile, rename, writeFile } from 'node:fs/promises'
@@ -892,7 +893,7 @@ test('LEAD-003: real intro purchases receive approved welcome and preparation, a
   const renewalCharge=after.charges.filter(c=>c.reason==='nurture_membership'&&c.forPersonId===ana.id);assert.equal(renewalCharge.length,1);assert.equal(renewalCharge[0].personId,payer.id,'finite lifecycle sales retain the payer’s own accepted household responsibility')
   const beforeReview=after.nurture.messages.length
   await h.cmd('lead.nurture.review',{});assert.equal((await h.state()).nurture.messages.length,beforeReview)
-  const nextStart=new Date(Date.now()+8*86400000).toISOString(),nd=new Date(nextStart),nextWeek=new Date(Date.UTC(nd.getUTCFullYear(),nd.getUTCMonth(),nd.getUTCDate()-(nd.getUTCDay()+6)%7)).toISOString().slice(0,10)
+  const nextStart=new Date(Date.now()+8*86400000).toISOString(),nextWeek=classWeek(nextStart, 'America/New_York')
   const next=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:nextWeek,classes:[{title:'After intro Yoga',service:'Nurture Yoga',room:'Nurture room',start:nextStart,end:new Date(Date.parse(nextStart)+3600000).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
   assert.equal((await h.cmd('booking.book',{classId:next.id},ana.cookie)).packId,membership.id,'the renewed plan grants real bookable membership access')
   const exit=await h.send('/api/strap/exit.json',undefined,h.owner)

@@ -1,10 +1,10 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 
 const minute = 60_000, hour = 60 * minute
 const at = offset => new Date(Math.ceil((Date.now() + offset) / minute) * minute).toISOString()
-const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (d.getUTCDay() + 6) % 7)).toISOString().slice(0, 10) }
 const local = (value, zone = 'America/Chicago') => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(value)).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` } }
 const form = (h, name, back, fields, cookie = h.owner) => h.mf.dispatchFetch(h.origin + `/app/action?name=${name}&returnTo=${encodeURIComponent(back)}`, { method: 'POST', headers: { origin: h.origin, cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields), redirect: 'manual' })
 async function refused(h, name, input, cookie, status, code) {
@@ -21,7 +21,7 @@ async function studio(h, names) {
     people[name] = await h.person(name)
     await h.cmd('pack.approve', { id: (await h.cmd('pack.prepare', { personId: people[name].id, credits: 5, amountCents: 10000, expiresAt: '2099-12-31T00:00:00Z' })).id })
   }
-  const publish = async (title, start, room, capacity = 5) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: monday(start), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity, room, instructorId: coach.id }] })).id })).classes[0]
+  const publish = async (title, start, room, capacity = 5) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: classWeek(start, 'America/Chicago'), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity, room, instructorId: coach.id }] })).id })).classes[0]
   return { coach, people, publish }
 }
 
@@ -124,7 +124,7 @@ test('SCHED-008: closing a room cancels its classes once from an exact impact pr
     // Closed waitlists stay closed and the room is blocked for the interval.
     await refused(h, 'booking.book', { classId: flow.id }, Cy.cookie, 409, 'class_cancelled')
     await refused(h, 'booking.desk', { classId: later.id, personId: Cy.id }, h.owner, 409, 'class_cancelled')
-    const blocked = await h.send('/api/strap/command', { name: 'classes.prepare', input: { week: monday(flow.start), classes: [{ title: 'Pop-up', start: flow.start, end: flow.end, capacity: 3, room: 'Reformer room', instructorId: coach.id }] } }, h.owner)
+    const blocked = await h.send('/api/strap/command', { name: 'classes.prepare', input: { week: classWeek(flow.start, 'America/Chicago'), classes: [{ title: 'Pop-up', start: flow.start, end: flow.end, capacity: 3, room: 'Reformer room', instructorId: coach.id }] } }, h.owner)
     assert.equal(blocked.status, 409); assert.ok(blocked.value.error.includes('Reformer room') && blocked.value.error.includes('Burst pipe'))
     assert.equal(mails.length, 5, 'nothing more was sent')
   }, { auth: { MAIL_PROVIDER: 'resend', MAIL_API_KEY: 'test-only-key' }, outbound })
@@ -145,7 +145,7 @@ test('SCHED-008: closing a room cancels its classes once from an exact impact pr
     const start = at(50 * hour), end = at(53 * hour)
     const shut = await h.cmd('closure.prepare', { scope: 'location', start, end, reason: 'Holiday' })
     await h.cmd('closure.confirm', { id: shut.id, impact: shut.impact.key })
-    const refusedClass = await h.send('/api/strap/command', { name: 'classes.prepare', input: { week: monday(at(51 * hour)), classes: [{ title: 'Holiday Flow', start: at(51 * hour), end: at(52 * hour), capacity: 3, instructorId: coach.id }] } }, h.owner)
+    const refusedClass = await h.send('/api/strap/command', { name: 'classes.prepare', input: { week: classWeek(at(51 * hour), 'America/Chicago'), classes: [{ title: 'Holiday Flow', start: at(51 * hour), end: at(52 * hour), capacity: 3, instructorId: coach.id }] } }, h.owner)
     assert.equal(refusedClass.status, 409); assert.match(refusedClass.value.error, /Location closed .*: Holiday/)
   })
 })

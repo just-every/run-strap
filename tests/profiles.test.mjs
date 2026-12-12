@@ -1,3 +1,4 @@
+import { classWeek } from './class-week.mjs'
 import { formResult } from './form-result.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -5,7 +6,6 @@ import { randomUUID } from 'node:crypto'
 import { run } from './harness.mjs'
 const minute=60_000,hour=60*minute
 const at=hours=>new Date(Math.ceil((Date.now()+hours*hour)/minute)*minute).toISOString()
-const monday=start=>{const d=new Date(start);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
 const form=(h,name,back,fields,cookie=h.owner)=>h.mf.dispatchFetch(h.origin+`/app/action?name=${name}&returnTo=${encodeURIComponent(back)}`,{method:'POST',headers:{origin:h.origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),redirect:'manual'})
 async function refused(h,name,input,cookie,status,error,path='/api/strap/command') {
   const before=(await h.state()).version,r=await h.send(path,{name,input},cookie,cookie?{}:{authorization:`Bearer ${h.agentToken}`})
@@ -21,7 +21,7 @@ test('APP-003: members edit their own name, phone and emergency contact; the own
     const coach=await h.person('Maya','instructor'),ana=await h.person('Ana'),ben=await h.person('Ben')
     h.agentToken=(await h.cmd('agent.create',{label:'Profile agent'})).token
     await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:ana.id,credits:3,amountCents:6000,expiresAt:'2099-12-31T00:00:00Z'})).id})
-    const start=at(30),entry=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title:'Profile Flow',start,end:new Date(Date.parse(start)+50*minute).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
+    const start=at(30),entry=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start, 'America/Chicago'),classes:[{title:'Profile Flow',start,end:new Date(Date.parse(start)+50*minute).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
 
     // The member door: name, mobile and an emergency contact, once per request identity.
     const own={name:'Ana Lopez',phone:'(615) 555-0101',emergencyName:'Luis Lopez',emergencyPhone:'615.555.0199',emergencyRelationship:'Brother',revision:0,requestId:randomUUID()}
@@ -180,7 +180,7 @@ test('MEM-001: migrated, booked, attended, paid and waived source histories rema
   const pack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:5,amountCents:10000,expiresAt:'2099-12-31T00:00:00Z'})).id})
   const waiver=await h.cmd('waiver.publish',{text:'Studio waiver for source history'})
   await h.cmd('waiver.acknowledge',{id:waiver.id},member.cookie)
-  const start=new Date(Date.now()+1500).toISOString(),session=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title:'History class',start,end:new Date(Date.parse(start)+60000).toISOString(),capacity:2,instructorId:coach.id}]})).id})).classes[0]
+  const start=new Date(Date.now()+1500).toISOString(),session=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start, 'America/Chicago'),classes:[{title:'History class',start,end:new Date(Date.parse(start)+60000).toISOString(),capacity:2,instructorId:coach.id}]})).id})).classes[0]
   const booking=await h.cmd('booking.book',{classId:session.id},member.cookie)
   await h.cmd('attendance.checkin',{id:booking.id},coach.cookie)
   const payment=await h.cmd('payment.record',{personId:member.id,amountCents:10000,reference:'synthetic-strap-history-payment'})
@@ -221,7 +221,7 @@ test('MEM-006: transactional choices stay independent of channel marketing conse
   const exported=(await h.send('/api/strap/preferences.json',undefined,member.cookie)).value
   assert.equal(exported.preference.preferredTimes,'Early mornings');assert.equal(exported.history.length,1);assert.equal(exported.history[0].source,'signed-in-member');assert.ok(Date.parse(exported.history[0].at))
   await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:3,amountCents:6000,expiresAt:'2099-12-31T00:00:00Z'})).id})
-  const start=at(30),session=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title:'Preference flow',start,end:new Date(Date.parse(start)+60*minute).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
+  const start=at(30),session=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start, 'America/Chicago'),classes:[{title:'Preference flow',start,end:new Date(Date.parse(start)+60*minute).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
   await h.cmd('booking.book',{classId:session.id},member.cookie)
   assert.ok((await h.state(member.cookie)).notices.length>0,'transactional in-app notice survives booking-email opt-out')
   assert.equal((await h.send('/api/strap/preferences.json?personId='+member.id,undefined,coach.cookie)).status,403)
@@ -292,7 +292,7 @@ test('MEM-003: exact payer-approved monthly family tuition preserves participant
   assert.equal(nextBill.rows.length,1);assert.equal((await h.state(b.cookie)).packs.length,1);assert.equal((await h.state(a.cookie)).packs.length,2)
   assert.deepEqual((await h.state()).charges.filter(c=>c.familyInvoiceId===bill.id),old)
   const classStart=next(1)+'-02T15:00:00Z';
-  const session=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(classStart),classes:[{title:'Tuition mat',service:'Mat tuition',start:classStart,end:next(1)+'-02T16:00:00Z',capacity:3,instructorId:coach.id}]})).id})).classes[0];
+  const session=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(classStart, 'America/Chicago'),classes:[{title:'Tuition mat',service:'Mat tuition',start:classStart,end:next(1)+'-02T16:00:00Z',capacity:3,instructorId:coach.id}]})).id})).classes[0];
   const booking=await h.cmd('booking.book',{classId:session.id},a.cookie);
   assert.equal(booking.packId,nextBill.rows[0].packId,'the continuing participant books with next month’s paid entitlement');
   await refused(h,'booking.book',{classId:session.id},b.cookie,409);
@@ -306,7 +306,7 @@ test('MEM-003: exact payer-approved monthly family tuition preserves participant
   const rounded=await h.cmd('family.bill.preview',{id:rounding.id,month:next(5),requestId:'synthetic-strap-tuition-rounding-preview'});
   assert.deepEqual(rounded.rows.map(r=>r.discountCents),[1001,1001],'each half-cent discount rounds up before the net tuition is summed');assert.equal(rounded.amountCents,18008);
   await h.cmd('family.bill.accept',{id:rounded.id,key:rounded.key,confirm:true},payer.cookie);
-  const beforeTerm=next(2)+'-02T15:00:00Z',earlyClass=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(beforeTerm),classes:[{title:'Before paid tuition term',service:'Mat tuition',start:beforeTerm,end:next(2)+'-02T16:00:00Z',capacity:3,instructorId:coach.id}]})).id})).classes[0];
+  const beforeTerm=next(2)+'-02T15:00:00Z',earlyClass=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(beforeTerm, 'America/Chicago'),classes:[{title:'Before paid tuition term',service:'Mat tuition',start:beforeTerm,end:next(2)+'-02T16:00:00Z',capacity:3,instructorId:coach.id}]})).id})).classes[0];
   await refused(h,'booking.book',{classId:earlyClass.id},a.cookie,409);
   if(process.env.STRAP_PROOF_DIR||process.env.CI)await(await import('./tuition-browser.mjs')).familyTuitionBrowser(h,{plan,payer,a,b,household,initial,nextMonth:next(2)})
 }))
@@ -327,10 +327,10 @@ test('MEM-004: versioned signup and service intake gates enrollment, preserves e
   assert.deepEqual(await h.cmd('intake.submit',answers,member.cookie),response,'member submission replays without another completion')
   await refused(h,'intake.submit',{...answers,answers:{q0:'Different',q1:'Private synthetic request'}},member.cookie,409,'intake_request_changed')
   await h.cmd('pack.approve',{id:draft.id})
-  const start=at(25),session=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title:'Intake mat',service:'Mat',start,end:new Date(Date.parse(start)+3600000).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
+  const start=at(25),session=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start, 'America/Chicago'),classes:[{title:'Intake mat',service:'Mat',start,end:new Date(Date.parse(start)+3600000).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
   await h.cmd('booking.book',{classId:session.id},member.cookie)
   const changed=await h.cmd('intake.form.publish',{...formInput,seriesId:f.seriesId,revision:1,questions:[...formInput.questions,{label:'New required acknowledgment',required:true,sensitive:false}],requestId:'synthetic-strap-intake-3'})
-  const laterStart=at(27),later=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(laterStart),classes:[{title:'Later intake mat',service:'Mat',start:laterStart,end:new Date(Date.parse(laterStart)+3600000).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
+  const laterStart=at(27),later=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(laterStart, 'America/Chicago'),classes:[{title:'Later intake mat',service:'Mat',start:laterStart,end:new Date(Date.parse(laterStart)+3600000).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
   await refused(h,'booking.book',{classId:later.id},member.cookie,409,'intake_completion_required')
   await refused(h,'intake.submit',{...answers,requestId:'synthetic-strap-intake-old'},member.cookie,409,'intake_form_changed')
   await h.cmd('member.record.grant',{personId:desk.id,enabled:true,canCreate:false,memberIds:[member.id]});desk.cookie=await h.signIn(desk.email);const factor=await h.enroll(desk.cookie)
@@ -351,7 +351,7 @@ test('MEM-004: versioned signup and service intake gates enrollment, preserves e
   await h.cmd('booking.book',{classId:later.id},member.cookie)
   const own=await h.state(member.cookie);assert.equal(own.intake.responses.filter(r=>r.formId===f.id)[0].answers.q1,'Private synthetic request');assert.equal(own.intake.responses.filter(r=>r.formId===changed.id).at(-1).answers.q1,'Private phone answer')
   const service=await h.cmd('intake.form.publish',{title:'Reformer intake',scope:'service',service:'Reformer',required:true,questions:[{label:'Experience',required:true,sensitive:false}],requestId:'synthetic-strap-intake-service'})
-  const reformerStart=at(29),reformer=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(reformerStart),classes:[{title:'Reformer intake class',service:'Reformer',start:reformerStart,end:new Date(Date.parse(reformerStart)+3600000).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
+  const reformerStart=at(29),reformer=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(reformerStart, 'America/Chicago'),classes:[{title:'Reformer intake class',service:'Reformer',start:reformerStart,end:new Date(Date.parse(reformerStart)+3600000).toISOString(),capacity:4,instructorId:coach.id}]})).id})).classes[0]
   await refused(h,'booking.book',{classId:reformer.id},member.cookie,409,'intake_completion_required')
   await h.cmd('intake.submit',{formId:service.id,answers:{q0:'First class'},requestId:'synthetic-strap-intake-service-answer'},member.cookie)
   await h.cmd('booking.book',{classId:reformer.id},member.cookie)
@@ -412,7 +412,7 @@ test('MEM-005: personal and recorded-guardian typed signing retains exact downlo
     for(const denied of [other.cookie,coach.cookie])for(const ext of ['json','html'])assert.equal((await h.send('/api/strap/waiver-evidence.'+ext+'?id='+r.id,undefined,denied)).status,404)
   }
   const pack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:adult.id,credits:4,amountCents:10000,expiresAt:'2099-12-31T00:00:00Z'})).id})
-  const start=at(48),entry=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title:'Signing class',start,end:new Date(Date.parse(start)+hour).toISOString(),capacity:3,instructorId:coach.id}]})).id})).classes[0]
+  const start=at(48),entry=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start, 'America/Chicago'),classes:[{title:'Signing class',start,end:new Date(Date.parse(start)+hour).toISOString(),capacity:3,instructorId:coach.id}]})).id})).classes[0]
   const booked=await h.cmd('booking.book',{classId:entry.id},adult.cookie);assert.equal(booked.packId,pack.id)
   const replacement=await h.cmd('waiver.publish',{text:'Replacement policy requires fresh personal confirmation.',requiresSignature:true})
   await refused(h,'waiver.acknowledge',sign(adult),adult.cookie,409,'not_latest_version')
@@ -489,7 +489,7 @@ test('MEM-005: scoped desk launches a one-use signed-out signing tablet for an a
   assert.equal((await h.send('/api/strap/waiver-evidence.json?id='+receipt.id,undefined,desk.cookie)).status,403)
   const coach=await h.person('TabletCoach','instructor')
   await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:2,amountCents:5000,eligibleServices:['Signing'],expiresAt:'2099-12-31T00:00:00Z'})).id})
-  const start=at(48),entry=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title:'After tablet signing',service:'Signing',start,end:new Date(Date.parse(start)+hour).toISOString(),capacity:2,instructorId:coach.id}]})).id})).classes[0]
+  const start=at(48),entry=(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start, 'America/Chicago'),classes:[{title:'After tablet signing',service:'Signing',start,end:new Date(Date.parse(start)+hour).toISOString(),capacity:2,instructorId:coach.id}]})).id})).classes[0]
   const booking=await h.cmd('booking.desk',{classId:entry.id,personId:member.id,pay:'auto',channel:'desk',requestId:'synthetic-strap-walkin-book'})
   const checked=await h.cmd('attendance.checkin',{id:booking.id},coach.cookie);assert.equal(checked.attendance,'attended')
   await noAccount()
@@ -534,7 +534,7 @@ test('MEM-005: service-specific replacement and expiring personal and guardian a
   const childId=family.participantIds[0]
   const buy=async personId=>h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId,credits:10,amountCents:20000,expiresAt:'2099-12-31T00:00:00Z'})).id})
   await buy(adult.id);await buy(childId)
-  const publish=async(service,offset)=>{const start=at(offset);return(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title:service,service,start,end:new Date(Date.parse(start)+hour).toISOString(),capacity:5,instructorId:coach.id,room:service+offset}]})).id})).classes[0]}
+  const publish=async(service,offset)=>{const start=at(offset);return(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start,'UTC'),classes:[{title:service,service,start,end:new Date(Date.parse(start)+hour).toISOString(),capacity:5,instructorId:coach.id,room:service+offset}]})).id})).classes[0]}
   const reformer=await publish('Reformer',48),mat=await publish('Mat',49),later=await publish('Reformer',72)
   const policy=await h.cmd('waiver.publish',{text:'Reformer service-specific personal affirmation.',requiresSignature:true,service:'Reformer',validDays:30})
   await refused(h,'booking.book',{classId:reformer.id},adult.cookie,409,'waiver_acknowledgement_required')

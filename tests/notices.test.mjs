@@ -1,11 +1,11 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 import { fixedClock } from './fixed-clock.mjs'
 import { smsTestCases } from './sms-test-cases.mjs'
 
-const weekOf = at => {const d=new Date(at);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
-const publish = async(h,coach,title,start,room=title,capacity=8)=>(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:weekOf(start),classes:[{title,service:'Mat',start,end:new Date(Date.parse(start)+3600000).toISOString(),capacity,room,instructorId:coach.id}]})).id})).classes[0]
+const publish = async(h,coach,title,start,room=title,capacity=8)=>(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start, 'America/New_York'),classes:[{title,service:'Mat',start,end:new Date(Date.parse(start)+3600000).toISOString(),capacity,room,instructorId:coach.id}]})).id})).classes[0]
 const rows = async h => (await h.db.prepare('SELECT * FROM st_notice_deliveries ORDER BY created_at,id').all()).results
 async function refused(h,name,input,cookie,status=403) {
   const version=(await h.state()).version,r=await h.send('/api/strap/command',{name,input},cookie)

@@ -1,10 +1,10 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 
 const minute = 60_000, hour = 60 * minute
 const at = offset => new Date(Math.ceil((Date.now() + offset) / minute) * minute).toISOString()
-const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (d.getUTCDay() + 6) % 7)).toISOString().slice(0, 10) }
 const form = (h, name, back, fields, cookie = h.owner) => h.mf.dispatchFetch(h.origin + `/app/action?name=${name}&returnTo=${encodeURIComponent(back)}`, { method: 'POST', headers: { origin: h.origin, cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields), redirect: 'manual' })
 const roster = entry => `/app?day=${new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(entry.start))}&class=${entry.id}`
 async function refused(h, name, input, cookie, status, code) {
@@ -24,7 +24,7 @@ test('SCHED-010: the front desk books a phoned-in member on a chosen pack, sells
     await sell(h, dee.id, 5, '2099-12-31T00:00:00Z')
     // Booking opens 48 hours before class for everyone, the desk included.
     await h.cmd('bookingRule.save', { opensHoursBefore: 48 })
-    const publish = async (title, start, capacity) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: monday(start), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity, room: `${title} room`, instructorId: coach.id }] })).id })).classes[0]
+    const publish = async (title, start, capacity) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: classWeek(start, 'America/Chicago'), classes: [{ title, start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity, room: `${title} room`, instructorId: coach.id }] })).id })).classes[0]
     const flow = await publish('Reformer Flow', at(26 * hour), 3), future = await publish('Reformer Sunday', at(80 * hour), 8)
 
     // Only the owner (front desk until STAFF-001) books at the desk; an agent key cannot.
@@ -96,8 +96,7 @@ test('SALE-002: a mixed desk cart records one booking, payment receipt and stock
     const publish = async (title, offset, locationId = 'studio') => {
       const start = at(offset)
       const end = new Date(Date.parse(start) + 45 * minute).toISOString()
-      const day = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'}).format(new Date(start))
-      const draft = await h.cmd('classes.prepare',{week:monday(day),classes:[{title,start,end,capacity:1,room:title,locationId,instructorId:coach.id}]})
+      const draft = await h.cmd('classes.prepare',{week:classWeek(start, 'America/Chicago'),classes:[{title,start,end,capacity:1,room:title,locationId,instructorId:coach.id}]})
       return (await h.cmd('classes.publish',{id:draft.id})).classes[0]
     }
     const flow = await publish('Mat Flow',26 * hour), stretch = await publish('Stretch',28 * hour,annex.id)

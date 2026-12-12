@@ -1,3 +1,4 @@
+import { classWeek } from './class-week.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
@@ -7,7 +8,6 @@ test('APP-004: mobile roster check-ins reconcile once after reconnect and show b
 
 const minute = 60_000, hour = 60 * minute
 const at = offset => new Date(Math.ceil((Date.now() + offset) / minute) * minute).toISOString()
-const monday = start => { const d = new Date(start); return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (d.getUTCDay() + 6) % 7)).toISOString().slice(0, 10) }
 const studioDay = start => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date(start))
 const form = (h, name, back, fields, cookie = h.owner) => h.mf.dispatchFetch(h.origin + `/app/action?name=${name}&returnTo=${encodeURIComponent(back)}`, { method: 'POST', headers: { origin: h.origin, cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(fields), redirect: 'manual' })
 async function refused(h, name, input, cookie, status, code) {
@@ -33,7 +33,7 @@ test('ATT-003: the owner corrects a paid no-show and a late cancel once, restori
   assert.equal((await form(h, 'bookingRule.save', '/app/studio', { service: 'Reformer', opensHoursBefore: '', priorityOpensHoursBefore: '', closesMinutesBefore: '0', cancelCutoffHours: '12', lateCancelReturnsCredit: 'false', lateFee: '15.00', noShowFee: '20.00' })).status, 303)
   assert.equal((await h.state()).bookingRules[0].noShowFeeCents, 2000)
   assert.match((await h.send('/app/studio', undefined, h.owner)).text, /Credit kept · \$15\.00 fee[\s\S]*\$20\.00 fee/)
-  const publish = async (title, start) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: monday(start), classes: [{ title, service: 'Reformer', start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity: 10, instructorId: coach.id }] })).id })).classes[0]
+  const publish = async (title, start) => (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: classWeek(start, 'America/Chicago'), classes: [{ title, service: 'Reformer', start, end: new Date(Date.parse(start) + 50 * minute).toISOString(), capacity: 10, instructorId: coach.id }] })).id })).classes[0]
   const entry = await publish('Reformer Early', at(3 * hour)), later = await publish('Reformer Later', at(4 * hour))
   assert.match((await h.send('/app', undefined, Ana.cookie)).text, /Missing class without cancelling uses the credit and adds a \$20\.00 no-show fee\./, 'the fee is disclosed before booking')
   const seat = {}
@@ -122,7 +122,7 @@ test('ATT-002: disclosed fee assessments, grace, reasoned waivers and desk recei
   for (const member of [Ana, Ben, Cy, Dee]) await h.cmd('pack.approve', { id: (await h.cmd('pack.prepare', { personId: member.id, credits: 5, amountCents: 0, expiresAt: '2099-12-31T00:00:00Z' })).id })
   const rule = { service: 'Reformer', cancelCutoffHours: '12', lateCancelReturnsCredit: 'false', lateFee: '15.00', noShowFee: '20.00', noShowGraceMinutes: '10' }
   assert.equal((await form(h, 'bookingRule.save', '/app/studio', rule)).status, 303)
-  const start = at(3 * hour), entry = (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: monday(start), classes: [{ title: 'Reformer', service: 'Reformer', start, end: at(4 * hour), capacity: 10, instructorId: coach.id }] })).id })).classes[0]
+  const start = at(3 * hour), entry = (await h.cmd('classes.publish', { id: (await h.cmd('classes.prepare', { week: classWeek(start, 'America/Chicago'), classes: [{ title: 'Reformer', service: 'Reformer', start, end: at(4 * hour), capacity: 10, instructorId: coach.id }] })).id })).classes[0]
   assert.equal((await h.state()).bookingRules[0].noShowGraceMinutes, 10)
   const bookings = {}
   for (const member of [Ana, Ben, Cy, Dee]) bookings[member.name] = await h.cmd('booking.book', { classId: entry.id }, member.cookie)
@@ -202,7 +202,7 @@ test('SCHED-009: eligible absences issue one linked expiring makeup; participant
   const coach=await h.person('Priya','instructor'), child=await h.person('Isla'), guardian=await h.person('Rosa'), stranger=await h.person('Noah')
   await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:child.id,credits:7,amountCents:10000,expiresAt:'2099-12-31T00:00:00Z'})).id})
   const childPack=(await h.state()).packs.find(p=>p.personId===child.id)
-  const publish=async(service,start,capacity=2)=> (await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title:service,service,start,end:new Date(Date.parse(start)+30*minute).toISOString(),capacity,instructorId:coach.id,room:start}]})).id})).classes[0]
+  const publish=async(service,start,capacity=2)=> (await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(start, 'America/New_York'),classes:[{title:service,service,start,end:new Date(Date.parse(start)+30*minute).toISOString(),capacity,instructorId:coach.id,room:start}]})).id})).classes[0]
   const original=await publish('Youth Mat',at(24*hour)), replacement=await publish('Youth Mat',at(48*hour),1), wrong=await publish('Reformer',at(50*hour)), secondOriginal=await publish('Youth Mat',at(72*hour)), otherTarget=await publish('Youth Mat',at(96*hour))
   const booked=await h.cmd('booking.book',{classId:original.id},child.cookie), second=await h.cmd('booking.book',{classId:secondOriginal.id},child.cookie)
   const absenceInput={id:booked.id,reason:'Reported illness',requestId:'synthetic-strap-1'}
