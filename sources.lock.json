@@ -322,11 +322,11 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "ec56f8f1c1a394c3bffcecf01744e16f9f6ab57fbfb2af219dfb736287d97ba9",
+      "sha256": "a676c432f8dad8def611b784e9f90b22e1a4547a7602ad9dd27db4b804bb251f",
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "9d9eb1235062a87e448098a7991dc9d0cfdc89fd49c38c0aead8f2858b263a53",
+      "sha256": "70345e85b12322a1f7fb5f2ab2094acebbfd7f763ed830d1b5070574de60e985",
       "executable": false
     },
     "composition.lock.json": {
@@ -682,7 +682,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "4450ac7b123a21b6e2def8eb34abd75c136afbd9e6cd3bb1f1806f7d0754657a",
+      "sha256": "8c57e825fb5ea1cf7a69bd15a8a9226d9507c1e0c7a97713dc17cbf67aa5dc95",
       "executable": false
     },
     "packaging.json": {
@@ -690,7 +690,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "380ff206efcaf3fa7ede1e786370148903ed803ee296f2ca1534c1464da5ef26",
+      "sha256": "e571b165ed68c78696d35e696bc07fff50f4805badfb41dcf992656284558154",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -950,7 +950,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "ef415f49b80a8b6bb62bd158b7b584a78694c88c01c600f85689e4d318684907",
+      "sha256": "19244aafc580a41c1f7d8e470f7bc0047d62ab51d857516cf68bd3df26ad3f44",
       "executable": false
     },
     "rer-project.json": {
@@ -4750,7 +4750,7 @@
       "executable": false
     },
     "tests/plan-changes.test.mjs": {
-      "sha256": "8e912578244c440f35381c060cac74fd9ffd3138cc5f6f36def78c55b883be1f",
+      "sha256": "d810dcdf66d47086b04b47f7d2b696d4531f3a51a4361cc55173e279e0396a58",
       "executable": false
     },
     "tests/plan-entitlements-browser.mjs": {
@@ -4934,7 +4934,7 @@
       "executable": false
     },
     "tests/staff-actions.test.mjs": {
-      "sha256": "3339cc6b16fa45a5b0542b058d431bf6cc83cd63078c7441b8bba94f4f4ff781",
+      "sha256": "3e166e4f6903f39686f20453a10e32d09f5cee3e1210d604e5b050e05c186b55",
       "executable": false
     },
     "tests/staff-rights-browser.mjs": {

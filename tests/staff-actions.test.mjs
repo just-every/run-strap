@@ -7,7 +7,8 @@ import { run } from './harness.mjs'
 import { acceptance, billingEdge, billingSucceeded } from './billing-sandbox.mjs'
 const minute=60_000, hour=60*minute
 const at = hours => new Date(Math.ceil((Date.now()+hours*hour)/minute)*minute).toISOString()
-const monday = start => {const d=new Date(start);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
+const chicagoDate = new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago'})
+const monday = start => {const d=new Date(chicagoDate.format(new Date(start)));return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
 const form=(h,name,back,fields,cookie=h.owner)=>h.mf.dispatchFetch(h.origin+`/app/action?name=${name}&returnTo=${encodeURIComponent(back)}`,{method:'POST',headers:{origin:h.origin,cookie,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams(fields),redirect:'manual'})
 async function refused(h,name,input,cookie,status=403) {const before=(await h.state()).version,r=await h.send('/api/strap/command',{name,input},cookie);assert.equal(r.status,status,JSON.stringify(r.value));assert.equal((await h.state()).version,before);return r}
 async function followLink(h,email) {
@@ -25,6 +26,24 @@ async function prepare(h) {
   const publish=async(title,hours,capacity=1)=>{const start=at(hours);return (await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:monday(start),classes:[{title,room:title,start,end:new Date(Date.parse(start)+50*minute).toISOString(),capacity,instructorId:coach.id}]})).id})).classes[0]}
   return {coach,ana,ben,publish}
 }
+
+test('Chicago scheduling changes week at local Monday midnight, not UTC midnight', async()=>run(async h=>{
+  const {coach}=await prepare(h)
+  // The same UTC Monday spans Sunday evening and Monday morning in Chicago.
+  for(const [start,week,wrongWeek] of [
+    ['2099-01-05T03:30:00Z','2098-12-29','2099-01-05'],
+    ['2099-01-05T06:30:00Z','2099-01-05','2098-12-29'],
+  ]){
+    assert.equal(monday(start),week)
+    const classes=[{title:'Studio flow',room:'North',start,end:new Date(Date.parse(start)+50*minute).toISOString(),capacity:4,instructorId:coach.id}]
+    const outside=await refused(h,'classes.prepare',{week:wrongWeek,classes},h.owner,400)
+    assert.equal(outside.value.error,'class_outside_week')
+    const draft=await h.cmd('classes.prepare',{week,classes})
+    const [entry]=(await h.cmd('classes.publish',{id:draft.id})).classes
+    assert.equal(entry.week,week)
+    assert.equal(Date.parse(entry.start),Date.parse(start))
+  }
+}))
 
 // The catalogue is the real dispatch registry. Every member-tagged command
 // must have a working staff pair, not just a matching string in a second list.
@@ -227,6 +246,9 @@ test('STAFF-006 / SEC-002: every current member command has a real staff door, i
       'absence.preview':async door=>{
         await h.cmd('absence.policy.save',{service:'Makeup Flow',noticeHours:0,expiryDays:14})
         const source=await publish('Makeup Flow',44,4);makeupTarget=await publish('Makeup Flow',46,4)
+        const nextWeek=new Date(Date.parse(source.week)+7*24*hour).toISOString().slice(0,10)
+        const outside=await refused(h,'classes.prepare',{week:nextWeek,classes:[source]},h.owner,400)
+        assert.equal(outside.value.error,'class_outside_week')
         makeupOriginal=await h.cmd('booking.book',{classId:source.id},ana.cookie)
         const input={id:makeupOriginal.id,reason:'Member phoned in',channel:'phone',requestId:randomUUID()},r=await checkAudit(door,input)
         makeupPreview=r.result

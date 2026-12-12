@@ -2,9 +2,20 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
 
-const weekOf = at => {const d=new Date(at);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
+const weekOf = at => {const d=new Date(nyDate(at));return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
 const second = ms => new Date(Math.ceil((Date.now()+ms)/1000)*1000).toISOString()
 const until = at => new Promise(resolve=>setTimeout(resolve,Math.max(0,Date.parse(at)-Date.now()+100)))
+const nyCalendar = new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'})
+const nyHour = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',hourCycle:'h23'})
+const nyDate = at => nyCalendar.format(new Date(at))
+const civilDay = (date,days) => new Date(Date.parse(date+'T12:00:00Z')+days*86400000).toISOString().slice(0,10)
+function nyMidnight(date) {
+  for (const hour of ['04','05']) {
+    const at = new Date(date+'T'+hour+':00:00Z')
+    if (nyDate(at)===date && nyHour.format(at)==='00') return at.toISOString()
+  }
+  throw new Error('No New York midnight for '+date)
+}
 
 test('BILL-009: renewal-day collections reconcile invoice receipts and block stale reminder approval', {timeout:120_000}, () => run(async h => {
   const timeZone = 'America/Los_Angeles'
@@ -274,10 +285,8 @@ test('PLAN-006/011: exact member and direct freezes, original funding, earlier r
   const refused=async(name,input,cookie,status,error)=>{const before=(await h.state()).version,r=await h.send('/api/strap/command',{name,input},cookie);assert.equal(r.status,status,r.text);if(error)assert.match(r.value.error,error);assert.equal((await h.state()).version,before,'refused commands write nothing');return r}
   const sale=async(person,expiresAt)=>{const approved=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:person.id,credits:5,amountCents:12000,expiresAt,guestTerms:{passes:1,period:'month',rollover:0,services:[],perGuest:1,windowDays:365,excess:'refuse',priceCents:0}})).id});return(await h.state()).packs.find(p=>p.id===approved.id)}
   // Every automatic invoice needs a source-checked proposal and the member's own consent.
-  const day=(date,n)=>new Date(Date.parse(date+'T12:00:00Z')+n*86400000).toISOString().slice(0,10);
-  const today=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date());
-  const midnight=date=>{for(const hours of [4,5]){const value=new Date(Date.parse(date+'T00:00:00Z')+hours*3600000).toISOString();const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit'}).formatToParts(new Date(value)).map(p=>[p.type,p.value]));if(`${parts.year}-${parts.month}-${parts.day}`===date&&parts.hour==='00')return value;}throw new Error('NY midnight fixture');};
-  const expiry=second(90*86400000),pack=await sale(member,expiry),directPack=await sale(direct,expiry)
+  const day=civilDay,today=nyDate(Date.now()),midnight=nyMidnight;
+  const expiry=midnight(day(today,90)),pack=await sale(member,expiry),directPack=await sale(direct,expiry)
   const recurring=async(person,p,requestId)=>{const proposal=await h.cmd('plan.recurring.prepare',{packId:p.id,intervalMonths:1,requestId});await refused('plan.recurring.accept',{id:proposal.id,key:proposal.key},h.owner,403);await refused('plan.recurring.accept',{id:proposal.id,key:proposal.key},person.id===stranger.id?member.cookie:stranger.cookie,404);return h.cmd('plan.recurring.accept',{id:proposal.id,key:proposal.key},person.cookie)}
   const terms=await recurring(member,pack,'synthetic-strap-recurring-1'),directTerms=await recurring(direct,directPack,'synthetic-strap-recurring-2')
   const stoppedPack=await sale(stranger,second(30_000))
@@ -303,7 +312,7 @@ test('PLAN-006/011: exact member and direct freezes, original funding, earlier r
   const stale=await h.cmd('freeze.prepare',prepare)
   assert.equal(stale.effects.originalRenewalAt,expiry);assert.equal(stale.effects.renewalAmountCents,12000)
   assert.equal(stale.effects.durationDays,3);
-  assert.equal(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date(stale.effects.revisedRenewalAt)),day(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date(expiry)),3))
+  assert.equal(stale.effects.revisedRenewalAt,midnight(day(today,93)))
   assert.deepEqual(stale.effects.bookings.map(b=>b.bookingId).sort(),[cancelled.id,guestSeat.id].sort());assert.equal(stale.effects.bookings[0].feeCents,0)
   await refused('freeze.prepare',{...prepare,requestId:'synthetic-strap-fee-exception',feeCents:0},h.owner,400,/exception_reason_required/)
   await h.cmd('booking.book',{classId:extra.id},member.cookie)
@@ -352,7 +361,7 @@ test('PLAN-006/011: exact member and direct freezes, original funding, earlier r
   await h.cmd('freeze.accept',{id:directPreview.id,key:directPreview.key},direct.cookie);
   await h.cmd('freeze.confirm',{id:directPreview.id,key:directPreview.key,requestId:'synthetic-strap-direct-confirm',channel:'desk'})
   const end=await h.cmd('freeze.end.prepare',{id:directPreview.id,endAt:directEnd,reason:'Member is returning earlier',requestId:'synthetic-strap-early-end',channel:'desk'})
-  assert.equal(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date(end.revisedRenewalAt)),day(new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York'}).format(new Date(expiry)),2))
+  assert.equal(end.revisedRenewalAt,midnight(day(today,92)))
   await refused('freeze.end.confirm',{id:end.id,key:end.key,requestId:'member-end'},direct.cookie,403)
   await refused('freeze.end.confirm',{id:end.id,key:end.key,requestId:'synthetic-strap-end-unaccepted'},h.owner,409,/freeze_member_acceptance_required/);
   await h.cmd('freeze.end.accept',{id:end.id,key:end.key},direct.cookie);
@@ -410,6 +419,13 @@ test('PLAN-006 / BILL-005: calendar freezes retain paid allowances, caps and exa
   const type=await h.cmd('freeze.type.save',{name:'Travel',reason:'Agreed travel',feeCents:1000,defaultLengthDays:30,maxLengthDays:60,allowedStartDays:[1,2,3,4,5,6,7],allowOpenEnded:false,maxFreezes:1,maxDays:30});
   const input={packId:pack.id,freezeTypeId:type.id,startAt:'2098-03-01',endAt:'2098-03-31',reason:'Travel confirmed',requestId:'synthetic-strap-502'};
   const preview=await h.cmd('freeze.prepare',input);assert.equal(preview.effects.durationDays,30);assert.equal(preview.effects.revisedExpiresAt,'2098-07-31T04:00:00.000Z','billing stays at midnight through the March DST change');
+  const gapPack=await sell(payer,{expiresAt:'2098-03-07T07:30:00.000Z'});
+  const gap={...input,packId:gapPack.id,endAt:'2098-03-03',requestId:'synthetic-strap-spring-gap'};
+  const beforeGap=(await h.state()).version;
+  assert.equal((await h.cmd('freeze.prepare',gap,h.owner,400)).error,'nonexistent_studio_time');
+  assert.equal((await h.state()).version,beforeGap);
+  const afterGap=await h.cmd('freeze.prepare',{...gap,endAt:'2098-03-04',requestId:'synthetic-strap-after-gap'});
+  assert.equal(afterGap.effects.revisedExpiresAt,'2098-03-10T06:30:00.000Z');
   const autumn=await sell(guest,{expiresAt:'2098-10-20T04:00:00.000Z'});const fall=await h.cmd('freeze.prepare',{packId:autumn.id,freezeTypeId:type.id,startAt:'2098-09-01',endAt:'2098-10-01',reason:'Autumn travel',requestId:'synthetic-strap-497'});assert.equal(fall.effects.revisedExpiresAt,'2098-11-19T05:00:00.000Z','expiry crosses November DST at studio midnight');
   const before=(await h.state()).version;assert.equal((await h.cmd('freeze.confirm',{id:preview.id,key:preview.key,requestId:'synthetic-strap-503'},h.owner,409)).error,'freeze_member_acceptance_required');assert.equal((await h.state()).version,before);
   await h.cmd('freeze.accept',{id:preview.id,key:preview.key},member.cookie);await h.cmd('freeze.confirm',{id:preview.id,key:preview.key,requestId:'synthetic-strap-504'});
@@ -470,15 +486,16 @@ test('PLAN-006 / BILL-005: calendar freezes retain paid allowances, caps and exa
 test('PLAN-007: one-step member, payer and guardian cancellation supersedes freezes, preserves exact paid-value refunds and ends once across restart', {timeout:240000},async()=>{await run(async h=>{
   await h.confirmSetup(h.owner);await h.cmd('studio.save',{location:'Pasadena',timeZone:'America/New_York'});
   const nina=await h.person('Nina'),payer=await h.person('Oscar'),guest=await h.person('Mira'),guardian=await h.person('Jo'),child=await h.person('Kira'),stranger=await h.person('Noah'),coach=await h.person('Ian','instructor');
-  const day=86400000,now=Date.now(),iso=ms=>new Date(ms).toISOString(),date=days=>iso(now+days*day).slice(0,10);
-  const sell=async(who,extra={})=>{const ack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:who.id,credits:6,amountCents:12000,expiresAt:iso(now+90*day),...extra})).id});return(await h.state()).packs.find(p=>p.id===ack.id)};
+  const day=86400000,today=nyDate(Date.now()),iso=ms=>new Date(ms).toISOString(),date=days=>civilDay(today,days);
+  const sell=async(who,extra={})=>{const ack=await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:who.id,credits:6,amountCents:12000,expiresAt:nyMidnight(date(90)),...extra})).id});return(await h.state()).packs.find(p=>p.id===ack.id)};
   const agree=async(pack,who)=>{const p=await h.cmd('plan.recurring.prepare',{packId:pack.id,intervalMonths:1,requestId:'synthetic-strap-'+pack.id});return h.cmd('plan.recurring.accept',{id:p.id,key:p.key},who.cookie)};
   const save=async(kind,value)=>h.db.prepare('UPDATE st_records SET data=? WHERE kind=? AND id=?').bind(JSON.stringify(value),kind,value.id).run();
-  const publish=async(title,start)=>{const d=new Date(start),week=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10);return(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week,classes:[{title,service:'Mat',room:title,start,end:iso(Date.parse(start)+1800000),capacity:8,instructorId:coach.id}]})).id})).classes[0]};
+  const publish=async(title,start)=>{return(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:weekOf(start),classes:[{title,service:'Mat',room:title,start,end:iso(Date.parse(start)+1800000),capacity:8,instructorId:coach.id}]})).id})).classes[0]};
   const pack=await sell(nina,{guestTerms:{passes:1,period:'month',rollover:0,services:['Mat'],perGuest:10,windowDays:365,excess:'charge',priceCents:2500}}),terms=await agree(pack,nina);
   const type=await h.cmd('freeze.type.save',{name:'Travel',reason:'Family travel',feeCents:1000,defaultLengthDays:2,maxLengthDays:30,allowedStartDays:[1,2,3,4,5,6,7]});
   const freeze=await h.cmd('freeze.prepare',{packId:pack.id,freezeTypeId:type.id,startAt:date(2),endAt:date(4),requestId:'synthetic-strap-601'});await h.cmd('freeze.accept',{id:freeze.id,key:freeze.key},nina.cookie);await h.cmd('freeze.confirm',{id:freeze.id,key:freeze.key,requestId:'synthetic-strap-602'});
-  const later=await publish('Future Mat',iso(now+91*day)),own=await h.cmd('booking.book',{classId:later.id},nina.cookie);
+  assert.equal(freeze.effects.revisedExpiresAt,nyMidnight(date(92)));
+  const later=await publish('Future Mat',date(91)+'T12:00:00.000Z'),own=await h.cmd('booking.book',{classId:later.id},nina.cookie);
   await h.cmd('guest.consent.save',{sponsorEmail:nina.email,consent:true},guest.cookie);const q=await h.cmd('guest.preview',{sponsorId:nina.id,guestId:guest.id,packId:pack.id,classId:later.id},nina.cookie),seat=await h.cmd('guest.book',{id:q.id,confirm:true},nina.cookie);
   const unrelated=await sell(stranger),unrelatedCharge=(await h.state()).charges.find(c=>c.packId===unrelated.id);
   const cancelled=await h.cmd('plan.cancellation.stop',{packId:pack.id,requestId:'synthetic-strap-603'},nina.cookie);assert.equal(cancelled.status,'scheduled');assert.equal(cancelled.effectiveAt,pack.expiresAt);
