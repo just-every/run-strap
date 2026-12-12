@@ -2,7 +2,7 @@
 
 ## 0.1.4 — 2026-12-12
 
-Business can verify the active studio owner after setup. Signed-in owners can open the studio from the welcome page. This release uses rer 0.2.243.
+Business can verify the active studio owner after setup. Signed-in owners can open the studio from the welcome page. This release uses rer 0.2.245.
 
 ## 0.1.3 — 2026-12-03
 
