@@ -2,7 +2,7 @@
   "version": "0.1.4",
   "previousVersion": "0.1.3",
   "date": "2026-12-12",
-  "publicReleaseNotes": "Business can verify the active studio owner after setup. Signed-in owners can open the studio from the welcome page. This release uses rer 0.2.242.",
+  "publicReleaseNotes": "Business can verify the active studio owner after setup. Signed-in owners can open the studio from the welcome page. This release uses rer 0.2.243.",
   "migrations": [],
   "breaking": false,
   "agentUpdateInstructions": "Back up the studio and rehearse the update from 0.1.3 on a restored copy. Preserve installation identity, branding, settings and revocations. No database migration is required. Verify the active owner and test Open."
