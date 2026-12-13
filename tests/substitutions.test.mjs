@@ -1,14 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { run } from './harness.mjs'
+import { classWeek } from './class-week.mjs'
 
-const weekOf = at => {const d=new Date(at);return new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate()-(d.getUTCDay()+6)%7)).toISOString().slice(0,10)}
-const publish = async(h,input)=>(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:weekOf(input.start),classes:[input]})).id})).classes[0]
+const timeZone = 'America/New_York'
+const publish = async(h,input)=>(await h.cmd('classes.publish',{id:(await h.cmd('classes.prepare',{week:classWeek(input.start, timeZone),classes:[input]})).id})).classes[0]
 test('SCHED-004: only the invited instructor can respond, and exact approval transfers roster, pay and notices once', {timeout:process.env.STRAP_PROOF_DIR?600_000:120_000},()=>{
   const mails=[]
   return run(async h=>{
     await h.mf.dispatchFetch(h.origin+'/setup',{method:'POST',headers:{origin:h.origin,cookie:h.owner,'content-type':'application/x-www-form-urlencoded'},body:'confirm=yes',redirect:'manual'})
-    await h.cmd('studio.save',{location:'Brooklyn studio',timeZone:'America/New_York'})
+    await h.cmd('studio.save',{location:'Brooklyn studio',timeZone})
     const original=await h.person('Original','instructor'),cover=await h.person('Cover','instructor'),busy=await h.person('Busy','instructor'),ana=await h.person('Ana'),ben=await h.person('Ben')
     for(const member of [ana,ben])await h.cmd('pack.approve',{id:(await h.cmd('pack.prepare',{personId:member.id,credits:10,amountCents:18000,expiresAt:'2099-12-31T00:00:00Z'})).id})
     const start=new Date(Date.now()+35_000).toISOString(),end=new Date(Date.parse(start)+2000).toISOString()

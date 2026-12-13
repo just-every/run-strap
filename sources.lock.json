@@ -4974,7 +4974,7 @@
       "executable": false
     },
     "tests/substitutions.test.mjs": {
-      "sha256": "cdbe516f7f306e4d71af505ca1531769091f9de197f120bbabdeb57b01760aed",
+      "sha256": "e6b9a24d92febcb6a93acddde7bb4b4f26ae0ab359fda3c89d20b3eb1d95dd8e",
       "executable": false
     },
     "tests/tax-archive.mjs": {
