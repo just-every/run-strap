@@ -1,9 +1,9 @@
 {
-  "version": "0.1.4",
-  "previousVersion": "0.1.3",
-  "date": "2026-12-12",
-  "publicReleaseNotes": "Business can verify the active studio owner after setup. Signed-in owners can open the studio from the welcome page. This release uses rer 0.2.245.",
+  "version": "0.1.5",
+  "previousVersion": "0.1.4",
+  "date": "2026-12-27",
+  "publicReleaseNotes": "Members see whether they hold a seat, an offer or a place in line, with their position and the cancellation rule saved with that booking. If a spot opens while someone is joining the waitlist, Strap asks before using a credit. An old page can no longer cancel or restore a booking that has since changed. Pack history names the spot and how it was gained.",
   "migrations": [],
   "breaking": false,
-  "agentUpdateInstructions": "Back up the studio and rehearse the update from 0.1.3 on a restored copy. Preserve installation identity, branding, settings and revocations. No database migration is required. Verify the active owner and test Open."
+  "agentUpdateInstructions": "Back up the studio and preserve installation identity, branding, settings and revocations. Keep rer 0.2.245. No migrations. Join a full class in a test studio, free a seat and check the member’s position, credit and pack history. Reload tabs left open across the update. When someone leaves a waitlist, the desk still calls it a cancellation. To go back, serve v0.1.4 again on the same data and settings. Bookings, waitlists, credits and pack history stay. Waitlist positions and spot names in pack history go away until you return, and v0.1.4 does not stop an old page from acting on a changed booking. Reload open tabs after either switch."
 }

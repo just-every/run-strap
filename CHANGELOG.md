@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.5 — 2026-12-27
+
+Members see whether they hold a seat, an offer or a place in line, with their position and the cancellation rule saved with that booking. If a spot opens while someone is joining the waitlist, Strap asks before using a credit. An old page can no longer cancel or restore a booking that has since changed. Pack history names the spot and how it was gained.
+
+Keep rer 0.2.245 and your settings. No migrations.
+
+To go back, serve v0.1.4 again on the same data and settings. Bookings, waitlists, credits and pack history stay. Waitlist positions and spot names in pack history go away until you return, and v0.1.4 does not stop an old page from acting on a changed booking. Reload open tabs after either switch.
+
 ## 0.1.4 — 2026-12-12
 
 Business can verify the active studio owner after setup. Signed-in owners can open the studio from the welcome page. This release uses rer 0.2.245.
