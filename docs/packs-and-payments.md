@@ -53,7 +53,14 @@ A booking rule in **Studio settings** can target a plan name: it then replaces t
 
 ## Credit history and adjustments
 
-Owners and members open a pack’s **Credit history** from the pack table. Remaining credits are available now; a booked seat reserves one, check-in marks it consumed, and cancellation returns it. Restored is the cumulative number returned, while reserved and consumed describe current allocations. Expired counts unused credits whose exact expiration has passed. Every grant, reservation, check-in, restoration and adjustment retains its actor and time; a later action adds an event and preserves the earlier entries.
+Owners and members open a pack’s **Credit history** from the pack table. Remaining credits are available now.
+Joining a waitlist or receiving an offer uses none. A booked spot reserves one. Check-in or a late cancellation
+that keeps the credit marks it consumed without a second debit. An early cancellation returns one credit.
+Cancelling the class returns the credits on its active bookings and closes the waitlist.
+
+**Restored** counts all credits returned, even if used again later. Reserved and consumed describe current
+allocations. Expired counts unused credits whose exact expiration has passed. Each event retains its actor and
+time. When recorded, the named spot and waitlist outcome appear beside the class in the history.
 
 The owner opens **Adjust credits or expiration**, enters a whole positive or negative credit adjustment and a reason, and may set an exact new expiration on the studio clock. Zero credits changes only expiration. A past expiration makes unused credits expire immediately; credits already allocated to bookings stay with those bookings. An adjustment changes available credits and validity, leaving the original purchase credits, price and money owed intact. A stale form is refused; repeating the same submitted adjustment does not repeat its effect.
 

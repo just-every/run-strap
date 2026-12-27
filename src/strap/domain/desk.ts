@@ -123,6 +123,7 @@ function bookDeskVisit(tx: Transaction, input: Record<string,unknown>, cart?: Ca
     insist(input.waitlist === true,'class_full',409);
     const waiter = {...base,capacityPool:'online'}; tx.put('booking',waiter); bookingHistory(tx,'waitlist',waiter,waiter,input); return waiter;
   }
+  insist(input.waitlist !== true,'waitlist_spot_opened',409);
   if (capacity.totalOpen === 0) bypassed.push(`class full (${capacity.booked} of ${capacity.total})`);
   if (chosen) insist(usable(tx,chosen,member.id,entry),'pack_not_eligible',409);
   const pack = planned;

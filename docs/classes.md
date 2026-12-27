@@ -1,7 +1,7 @@
 # Classes and the waitlist
 
-Publish a repeating timetable or a week of individual classes. Members book with their class credits, a full class
-keeps a waitlist, and a cancellation hands the spot to the first eligible person waiting.
+Publish a repeating timetable or a week of individual classes. Members book with their class credits.
+When an online spot opens in a full class, the studio’s waitlist policy determines who can take it.
 
 ## Set your studio's clock
 
@@ -50,14 +50,16 @@ The owner opens **Availability exceptions** on **Classes**, chooses **Record una
 
 ## Booking
 
-A member opens **Classes**, where each class shows how many spots are open ("11 open", or "Full · waitlist 2"), and presses
-**Book**.
+A member opens **Classes** to see online availability. **Full · waitlist 2** means two people are waiting.
+The desk may still have places set aside for walk-ins.
 
-- If the class has room, the booking spends one credit from the member's pack that expires first.
-- If the class is full, the member joins the waitlist. A waitlist entry spends no credit.
+- Choose **Book** to reserve one credit from the eligible pack that expires first.
+- Choose **Join waitlist** to wait without spending a credit. If a spot opens before you submit, review the class and choose **Book** to take it.
 - If the owner has published a waiver, the member acknowledges the current version before their first booking.
 
-A member can cancel any time before the class starts. Beside **Cancel**, Strap shows exactly what happens: the credit returns, or, after the cancel cutoff, the credit is kept and any late fee is added to what they owe. Leaving a waitlist is always free.
+A member can cancel before class starts. Check the effect beside **Cancel**. Before the cutoff the credit returns.
+At the cutoff or later the saved late rule applies. If the effect changes while the page is open, review it again
+before deciding. **Leave waitlist** uses no credit.
 
 ## Booking and cancellation rules
 
@@ -69,9 +71,19 @@ After the cutoff, the owner cancelling for a member from the roster (**Cancel fo
 
 ## The waitlist fills cancellations
 
-When someone cancels, Strap offers the spot to the waitlist in the order people joined. The first waiting member who is
-still active, has acknowledged the current waiver and holds a valid credit gets the spot, and that credit is spent in
-the same step. Their booking changes from **Waitlisted** to **Booked**.
+Open the class roster in **Today**. W1 and W2 show the order of the people still waiting. Someone whose pack
+doesn’t cover the class keeps their place. By default the first eligible person gets the open online spot and
+reserves one credit. Releasing a desk-held spot alone leaves the online queue in place.
+
+If the studio requires a claim, **Spot offered** holds capacity separately from the queue. The member can
+choose **Claim spot** before the deadline or **Decline**. Only a claim reserves a credit. The studio may also
+stop promotions inside the late cancellation window. If a spot stays open and booking is still allowed,
+you can leave the waitlist and then choose **Book**. Leaving gives up your position and the spot can go
+to someone else before you book.
+
+On returning to **Classes**, look for **Booked** and the assigned spot before coming. If you cancelled, check the
+released spot and credit outcome. Open **My packs → Credit history** to check the class time and remaining
+credits. At the desk, **People → Cancellations** links each cancellation back to its roster.
 
 When your agent proposes an extra class, open the recommendation under **Classes → Prepared class weeks**.
 Expand **Review member notices** to see the message and who can book the new class. Approving publishes the

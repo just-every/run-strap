@@ -3,7 +3,7 @@ import { requireAttendanceBooking } from './attendance-access';
 import { canManageMakeup, authorizeMakeup } from './makeup-authority';
 import { canManageGuest } from './guest-consent';
 import { humanOwner, id, insist, integer, list, now, person, record, text, type RecordData, type State } from './types';
-import { cancelTerms, cancellationEffect, insistBookingOpen, priorityOnly, windowOpen } from './booking-policy';
+import { cancelTerms, cancellationEffect, checkBookingVersion, insistBookingOpen, priorityOnly, windowOpen } from './booking-policy';
 import type { Transaction } from './store';
 import { chooseSpot, seatCapacity } from './spots';
 import { appendPackEvent, bookingCredit, packCanSeat, packServiceEligible, packServiceOnly, planBlock } from './pack-credits';
@@ -75,9 +75,9 @@ function actingMember(tx: Transaction, participantId?: unknown) {
   return person(tx.state,participantId);
 }
 /** A seat in a room with spots takes the named spot, or the first free one. */
-export function seat(tx: Transaction, booking: RecordData, entry: RecordData, pack: RecordData, spot = chooseSpot(tx.state,entry,undefined)) {
+export function seat(tx: Transaction, booking: RecordData, entry: RecordData, pack: RecordData, spot = chooseSpot(tx.state,entry,undefined), reason?: 'waitlist_promotion' | 'waitlist_claim') {
   tx.future(entry.start); tx.future(pack.expiresAt);
-  appendPackEvent(tx,pack,{type:'reserve',credits:-1,bookingId:booking.id,classId:entry.id});
+  appendPackEvent(tx,pack,{type:'reserve',credits:-1,bookingId:booking.id,classId:entry.id,...(spot ? {spot} : {}),...(reason ? {reason} : {})});
   const updated = {...booking,status:'booked',packId:pack.id,bookedAt:now(),...(spot ? {spot} : {})};
   tx.put('booking',updated); return updated;
 }
@@ -96,6 +96,7 @@ export function book(tx: Transaction, input: Record<string,unknown>, forMember?:
   const full = seatCapacity(tx.state,entry).onlineOpen === 0;
   const booking = {id:id(),classId:entry.id,personId:member.id,...(!forMember && member.id !== tx.who.personId ? {bookedBy:tx.who.personId} : {}),status:'waitlisted',capacityPool:'online',bookingChannel:'online',cancelTerms:cancelTerms(tx.state,entry,pack),createdAt:now(),sequence:tx.state.version+1};
   if (full) { tx.put('booking',booking); return booking; }
+  insist(input.waitlist !== true,'waitlist_spot_opened',409);
   insist(pack,refused?.code ?? 'eligible_credit_required',409);
   return seat(tx,booking,entry,pack,chooseSpot(tx.state,entry,input.spot));
 }
@@ -111,6 +112,7 @@ export function cancel(tx: Transaction, input: Record<string,unknown>, parentAct
   insist(entry.start > now(),'cancellation_closed',409);
   tx.future(entry.start);
   insist(booking.status !== 'cancelled','already_cancelled',409);
+  checkBookingVersion(booking,input);
   const effect = cancellationEffect(booking,entry), staff = delegated || tx.who.role === 'owner';
   if (booking.makeupCreditId) authorizeMakeup(tx,booking.personId);
   if (staff && booking.guestPackId) {
@@ -134,7 +136,8 @@ export function cancel(tx: Transaction, input: Record<string,unknown>, parentAct
   const returned = booking.status === 'booked' && (!!booking.guestPackId || ((!!booking.packId || !!booking.makeupCreditId) && (choice === 'early' || effect.creditReturned)));
   const feeCents = choice === 'late' ? effect.feeCents : 0;
   if (booking.status === 'booked') {
-    bookingCredit(tx,booking,returned ? {type:'restore',credits:1,bookingId:booking.id,classId:entry.id} : {type:'consume',credits:0,bookingId:booking.id,classId:entry.id,reason:'late_cancel'});
+    const seat = {bookingId:booking.id,classId:entry.id,spot:booking.spot};
+    bookingCredit(tx,booking,returned ? {...seat,type:'restore',credits:1} : {...seat,type:'consume',credits:0,reason:'late_cancel'});
   }
   const cancellationId = id();
   if (feeCents > 0) tx.put('charge',{id:id(),personId:booking.sponsorId ?? debtorOf(tx.state,booking.personId),forPersonId:booking.personId,bookingId:booking.id,classId:entry.id,amountCents:feeCents,reason:'late_cancel_fee',cancellationId,createdAt:now(),createdBy:tx.who.id});

@@ -7,7 +7,7 @@ import { canManageGuest } from './guest-consent';
 import { humanOwner, id, insist, integer, list, now, person, record, text, type RecordData } from './types';
 import type { Transaction } from './store';
 import { acknowledged } from './bookings';
-import { cancelTerms, cancellationEffect, insistBookingOpen, priorityOnly } from './booking-policy';
+import { cancelTerms, cancellationEffect, checkBookingVersion, insistBookingOpen, priorityOnly } from './booking-policy';
 import { appendPackEvent, planBlock, packServiceEligible } from './pack-credits';
 import { countsCredits } from './entitlements';
 import { chooseSpot, seatCapacity } from './spots';
@@ -109,6 +109,7 @@ function performMove(tx: Transaction, input: Record<string,unknown>, heldOffer =
 export function restoreBooking(tx: Transaction, input: Record<string,unknown>) {
   const booking = record(tx.state,input.id,'booking'), entry = futureClass(tx,booking.classId);
   requireClassRight(tx,'booking',booking.personId,entry);
+  checkBookingVersion(booking,input);
   if (booking.status === 'cancelled' && booking.cancellation === 'absence') {
     const to = target(tx,booking,entry,input,false); insist(!to.full || to.override,'class_full',409);
     return restoreAbsence(tx,booking,entry,to,input);
@@ -116,12 +117,12 @@ export function restoreBooking(tx: Transaction, input: Record<string,unknown>) {
   insist(booking.status === 'cancelled' && ['early','late'].includes(booking.cancellation),'cancellation_not_restorable',409);
   const reason = text(input.reason,'restore_reason',500), to = target(tx,booking,entry,input,booking.refunded === true);
   insist(!to.full || to.override,'class_full',409);
-  if (booking.refunded && to.pack && !booking.guestPackId) appendPackEvent(tx,to.pack,{type:'reserve',credits:countsCredits(to.pack) ? -1 : 0,bookingId:booking.id,classId:entry.id,reason:'cancellation_restored'});
+  if (booking.refunded && to.pack && !booking.guestPackId) appendPackEvent(tx,to.pack,{type:'reserve',credits:countsCredits(to.pack) ? -1 : 0,bookingId:booking.id,classId:entry.id,spot:to.spot ?? undefined,reason:'cancellation_restored'});
   const charges = list(tx.state,'charge').filter(c => c.bookingId === booking.id), fees = charges.filter(c => c.reason === 'late_cancel_fee' && (!booking.cancellationId || c.cancellationId === booking.cancellationId) && !charges.some(r => r.reversesChargeId === c.id));
   for (const fee of fees) tx.put('charge',{id:id(),personId:fee.personId,bookingId:booking.id,classId:entry.id,amountCents:-fee.amountCents,reason:'fee_reversal',reversesChargeId:fee.id,note:reason,createdAt:now(),createdBy:tx.who.id});
   const {cancelledAt,cancelledBy,cancelledByRole,cancellation,refunded,feeCents,waiver,cancellationId,...active} = booking;
   const restored = {...active,status:'booked',restoredAt:now(),restoredBy:tx.who.id,spot:to.spot,capacityPool:to.capacityPool,override:to.override};
-  if (!booking.refunded && to.pack && !booking.guestPackId) appendPackEvent(tx,to.pack,{type:'reserve',credits:0,bookingId:booking.id,classId:entry.id,reason:'cancellation_restored'});
+  if (!booking.refunded && to.pack && !booking.guestPackId) appendPackEvent(tx,to.pack,{type:'reserve',credits:0,bookingId:booking.id,classId:entry.id,spot:to.spot ?? undefined,reason:'cancellation_restored'});
   if (booking.makeupCreditId) reserveMakeupCredit(tx,restored);
   if (booking.guestPackId) restoreGuest(tx,restored);
   tx.put('booking',restored);

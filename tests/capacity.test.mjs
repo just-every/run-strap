@@ -33,6 +33,12 @@ test('SCHED-011: online ten, two desk-held seats, truthful occupancy and pool-aw
   const waiters = []
   for (const member of members.slice(10, 12)) waiters.push(await h.cmd('booking.book', { classId: entry.id }, member.cookie))
   assert.ok(waiters.every(b => b.status === 'waitlisted'))
+  const inLine = await h.state(members[11].cookie)
+  assert.deepEqual(inLine.bookings.map(b => [b.id, b.waitlistPosition]), [[waiters[1].id, 2]])
+  const waitingPage = (await h.send('/app', undefined, members[11].cookie)).text
+  const fullRow = waitingPage.split(`id="class-${entry.id}"`)[1].split('</tr>')[0]
+  assert.match(fullRow, /<span>Full<\/span> · waitlist 2[\s\S]*Position 2 of 2 · No credit used/)
+  assert.ok(!waitingPage.includes(members[10].name) && !waitingPage.includes(waiters[0].id))
   for (const cookie of [members[12].cookie, coach.cookie]) await h.cmd('booking.desk', { classId: entry.id, personId: members[12].id }, cookie, 403)
   const key = await h.cmd('agent.create', { label: 'Planner' })
   assert.equal((await h.send('/api/strap/agent/command', { name: 'booking.desk', input: { classId: entry.id, personId: members[12].id } }, '', { authorization: `Bearer ${key.token}` })).status, 403)
@@ -51,6 +57,9 @@ test('SCHED-011: online ten, two desk-held seats, truthful occupancy and pool-aw
   assert.equal(s.bookings.find(b => b.id === waiters[0].id).status, 'waitlisted', 'desk cancellation preserves held allocation')
   assert.equal(s.classes[0].occupancy.onlineOpen, 0)
   assert.equal(s.classes[0].occupancy.heldOpen, 1)
+  // A desk waitlist form from the full roster must not spend a credit on the new opening.
+  await h.cmd('booking.desk', { classId: entry.id, personId: members[14].id, waitlist: true }, h.owner, 409)
+  assert.equal((await h.state()).version, s.version)
   await h.cmd('booking.cancel', { id: booked[0].id }, members[0].cookie)
   s = await h.state()
   assert.equal(s.bookings.find(b => b.id === waiters[0].id).status, 'booked')
@@ -58,6 +67,11 @@ test('SCHED-011: online ten, two desk-held seats, truthful occupancy and pool-aw
   assert.equal(s.packs.find(p => p.personId === members[0].id).remaining, 3)
   assert.equal(s.packs.find(p => p.personId === members[10].id).remaining, 2)
   assert.equal(s.packCreditEvents.filter(e => e.bookingId === waiters[0].id && e.type === 'reserve').length, 1)
+  const classesFor = async index => (await h.send('/app', undefined, members[index].cookie)).text
+  assert.match(await classesFor(0), /Booking cancelled[\s\S]*Credit returned[\s\S]*3 credits left[\s\S]*Join waitlist/)
+  assert.match(await classesFor(10), /Booked from the waitlist[\s\S]*2 credits left/)
+  assert.match(await classesFor(11), /Position 1 of 1 · No credit used/)
+  assert.match((await h.send('/app/packs', undefined, members[10].cookie)).text, /Reserve[\s\S]*2 available after[\s\S]*Mat Basics[\s\S]*Booked from the waitlist/)
   await h.cmd('booking.cancel', { id: booked[0].id }, members[0].cookie, 409)
   assert.equal((await h.state()).classes[0].occupancy.booked, 11)
   const form = await h.mf.dispatchFetch(h.origin + '/app/action?name=booking.desk&returnTo=%2Fapp', { method: 'POST', headers: { origin: h.origin, cookie: h.owner, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ classId: entry.id, personId: members[14].id, channel: 'desk' }), redirect: 'manual' })

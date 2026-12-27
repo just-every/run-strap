@@ -46,7 +46,7 @@ function openLegacyLedger(tx: Transaction, pack: RecordData) {
 
 type CreditEvent = {
   type: 'grant' | 'reserve' | 'restore' | 'consume' | 'adjust' | 'transfer' | 'change'; credits: number;
-  bookingId?: string; classId?: string; reason?: string; expiresAt?: string;
+  bookingId?: string; classId?: string; spot?: string; reason?: string; expiresAt?: string;
   requestId?: string; requestBasis?: string;
 };
 /** A booking's credit event on its own pack; an unsettled unpaid visit (SCHED-010) has none. */

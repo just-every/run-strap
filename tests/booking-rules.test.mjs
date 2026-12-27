@@ -81,11 +81,20 @@ test('SCHED-006: booking windows, priority packs and the shown cancellation effe
   const ok = await h.cmd('booking.book', { classId: mid.id }, Ana.cookie)
   const before = await h.state(Ana.cookie)
   assert.equal(before.bookings.find(b => b.id === ok.id).cancelEffect.key, 'early|1|0')
-  assert.match((await h.send('/app', undefined, Ana.cookie)).text, /Cancel now: your credit returns\./)
-  assert.equal((await form(h, 'booking.cancel', '/app', { id: ok.id, terms: 'early|1|0' }, Ana.cookie)).status, 303)
+  const ready = (await h.send('/app', undefined, Ana.cookie)).text
+  assert.match(ready, /Cancel now: your credit returns\./)
+  assert.match(ready, /Late cancellation[\s\S]*1 credit consumed/)
+  const version = ready.split(`name="id" value="${ok.id}"`)[1].match(/name="expectedBookingVersion" value="([^"]+)"/)[1].replaceAll('&quot;', '"')
+  const earlyCancel = { id: ok.id, terms: 'early|1|0', expectedBookingVersion: version }
+  assert.equal((await form(h, 'booking.cancel', '/app', earlyCancel, Ana.cookie)).status, 303)
   s = await h.state(Ana.cookie)
   assert.equal(s.packs[0].remaining, before.packs[0].remaining + 1)
   assert.equal(s.balances[0].balanceCents, before.balances[0].balanceCents)
+  await h.cmd('booking.restore', { id: ok.id, reason: 'Cancelled in error' })
+  await refused(h, 'booking.cancel', earlyCancel, Ana.cookie, 409, 'booking_changed')
+  const restored = await h.state(Ana.cookie)
+  assert.equal(restored.bookings.find(b => b.id === ok.id).status, 'booked')
+  assert.equal(restored.packs[0].remaining, before.packs[0].remaining)
 
   // A booking keeps the rule it was made under; new bookings get the new rule.
   const kept = await h.cmd('booking.book', { classId: mid.id }, Cy.cookie)
@@ -93,6 +102,9 @@ test('SCHED-006: booking windows, priority packs and the shown cancellation effe
   s = await h.state(Cy.cookie)
   assert.equal(s.bookings.find(b => b.id === kept.id).cancelEffect.timing, 'early')
   assert.equal(s.classes.find(c => c.id === mid.id).bookingWindow.cutoffAt, ago(mid.start, 72 * 60))
+  const row = (await h.send('/app', undefined, Cy.cookie)).text.split(`id="class-${mid.id}"`)[1].split('</tr>')[0]
+  assert.ok(row.includes(ago(mid.start, 12 * 60)), 'the booked row shows the original cutoff on return')
+  assert.doesNotMatch(row, /\$20\.00|cutoff has passed/)
   assert.equal((await h.cmd('booking.cancel', { id: kept.id }, Cy.cookie)).refunded, true)
   if (process.env.STRAP_PROOF_DIR) await (await import('./booking-rules-browser.mjs')).memberRulesBrowser(h, Ana)
 }))

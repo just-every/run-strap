@@ -18,10 +18,33 @@ export const upcoming = (s: any) => rows(s, 'classes').filter(c => time(c.end) >
 export function attendance(s: any, classId: string) {
   const all = rows(s, 'bookings').filter(b => b.classId === classId)
   const booked = all.filter(b => b.status === 'booked').sort((a, b) => String(a.bookedAt ?? a.createdAt).localeCompare(String(b.bookedAt ?? b.createdAt)))
-  const waiting = all.filter(b => b.status === 'waitlisted' || b.status === 'offered').sort((a, b) => a.sequence - b.sequence || a.createdAt.localeCompare(b.createdAt))
+  const offered = all.filter(b => b.status === 'offered')
+  const waiting = all.filter(b => b.status === 'waitlisted').sort((a, b) => (a.waitlistPosition ?? 0) - (b.waitlistPosition ?? 0))
   const cancelled = all.filter(b => b.status === 'cancelled')
-  return { booked, waiting, cancelled, checkedIn: booked.filter(b => b.checkedInAt) }
+  return { booked, offered, waiting, cancelled, checkedIn: booked.filter(b => b.checkedInAt) }
 }
+
+export function cancellationCredit(b: any, fee = '') {
+  if (b.refunded) return 'Credit returned' + fee
+  if (b.cancellation === 'late' && (b.packId || b.makeupCreditId)) return fee ? `Credit kept${fee} · 1 credit consumed` : '1 credit consumed'
+  return 'No credit used' + fee
+}
+
+/** The next sweep records expiry. The claim deadline already applies on reload. */
+export const offerExpired = (b: any) => b?.status === 'offered' && time(b.offer?.expiresAt) <= now()
+
+/** A reserve event distinguishes an automatic promotion from a direct booking.
+ * Never infer how an older seat was assigned from two similar timestamps. */
+export function waitlistOrigin(s: any, b: any) {
+  if (b.status !== 'booked' || b.movedAt || b.restoredAt) return ''
+  const reserve = rows(s, 'packCreditEvents').findLast(e => e.bookingId === b.id && e.classId === b.classId && e.type === 'reserve')
+  if (reserve?.reason === 'waitlist_promotion') return 'Booked from the waitlist'
+  return b.offer?.acceptedAt ? 'Waitlist offer claimed' : ''
+}
+
+/** A vacancy can be intentional, even for a waiter with a covering pack. */
+export const waitlistStopped = (s: any, b: any) =>
+  s.waitlistPolicy?.lateWindow === 'none' && time(b.cancelEffect?.cutoffAt) <= now()
 
 /** The title before " · " is the class; after it, the room. */
 export const classTitle = (c: any) => String(c.title).split(' · ')[0]
@@ -66,8 +89,9 @@ export function currentClass(s: any, list: any[]) {
 /** A class with open spots and a waitlist that cannot move: the day's exception. */
 export function stuckWaitlist(s: any, c: any) {
   if (time(c.start) <= now()) return null
-  const { booked, waiting } = attendance(s, c.id), open = c.occupancy.onlineOpen
-  if (open <= 0 || !waiting.length) return null
+  const { waiting } = attendance(s, c.id), open = c.occupancy.onlineOpen
+  if (open <= 0 || !waiting.length || waitlistStopped(s, waiting[0])) return null
+  if (waiverSigned(s, waiting[0].personId) && eligiblePack(s, waiting[0].personId, c)) return null
   return { open, first: waiting[0], reason: !waiverSigned(s, waiting[0].personId) ? 'waiver' : 'credit' }
 }
 

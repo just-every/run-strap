@@ -2,8 +2,8 @@ import { quantity } from '../readable'
 import { delivery } from './closures'
 // SCHED-014 desk controls share the existing roster and member card surfaces.
 import { filteredCancellations } from '../cancellations'
-import { actionChannel, actionNotice, cancellationReason, effectText } from './booking-rules'
-import { classRoom, classTitle } from './facts'
+import { actionChannel, actionNotice, bookingFields, cancellationReason, effectText } from './booking-rules'
+import { cancellationCredit, classRoom, classTitle } from './facts'
 import { clock, dayOf, dayShort, money, when } from './format'
 import { body, cell, emptyLine, field, form, h, hidden, owner, panel, person, rows, select, table, textarea } from './shared'
 
@@ -37,7 +37,7 @@ export function restoreControl(s: any, c: any, b: any, back: string) {
   }
   if (!owner(s) || !canRestore(c, b)) return ''
   return details('Restore booking', '<p class="meta">Restore rechecks the member’s eligibility, available credit and capacity. A full class requires a capacity override reason.</p>'
-    + form('booking.restore', back, hidden('id', b.id) + actionChannel() + field('reason', 'Restore reason', '', 'text', 'required maxlength="500"') + overrideField(), 'Restore booking', 'quiet', 'small'))
+    + form('booking.restore', back, bookingFields(b) + actionChannel() + field('reason', 'Restore reason', '', 'text', 'required maxlength="500"') + overrideField(), 'Restore booking', 'quiet', 'small'))
 }
 
 /** Move, restore or explicitly override a waiting member’s queue position. */
@@ -94,7 +94,10 @@ export function cancellationsPanel(s: any, query: URLSearchParams) {
     const restore = action.restoredAt ? `<small>Restored ${when(s, action.restoredAt)}</small>` : b && lastCancel.id === action.id ? restoreControl(s, c, b, back) : ''
     const notice = action.notice?.status === 'suppressed' ? 'Suppressed' : action.notice?.status === 'in_app' ? 'In-app notice' : '—'
     const restoreRow = restore.startsWith('<details') ? `<tr><td colspan="3">${restore}</td></tr>` : ''
-    return `<tr>${cell('Member / class', `<strong>${h(person(s, action.personId))}</strong><small>${h(c ? classTitle(c) : 'Former class')}${c ? ` · ${when(s, c.start, c.timeZone)}` : ''}</small><small>Cancelled ${when(s, action.at)}</small>`)}${cell('Action', `${h(String(action.type).replaceAll('_',' '))} · ${money(action.feeCents)} fee<small>${action.creditReturned ? 'Credit returned' : 'No credit returned'}</small><small>${h(action.reason)}</small>${action.waiver?.reason ? `<small>Waiver: ${h(action.waiver.reason)}</small>` : ''}<small>${h(action.actorName)} (${h(action.actorRole)}) · ${h(action.channel)}</small>`)}${cell('Notice / restore', `${notice}${action.notice?.suppressionReason ? `<small>Suppression reason: ${h(action.notice.suppressionReason)}</small>` : ''}${action.notice?.mailStatus ? `<small>${h(delivery(rows(s,'noticeDeliveries').find(d => d.sourceId === (action.mailSourceId ?? action.id)) ?? {status:action.notice.mailStatus}))}</small>` : ''}${restoreRow ? '' : restore}`)}</tr>${restoreRow}`
+    const session = c ? `<a href="/app?day=${dayOf(s, c.start, c.timeZone)}&amp;class=${encodeURIComponent(c.id)}#roster">${h(classTitle(c))} · ${when(s, c.start, c.timeZone)}</a>` : 'Former class'
+    const released = action.after?.spot ? `<small>Released ${h(action.after.spot)}</small>` : ''
+    const credit = action.after ? cancellationCredit(action.after) : action.creditReturned ? 'Credit returned' : 'No credit returned'
+    return `<tr>${cell('Member / class', `<strong>${h(person(s, action.personId))}</strong><small>${session}</small>${released}<small>Cancelled ${when(s, action.at)}</small>`)}${cell('Action', `${h(String(action.type).replaceAll('_',' '))} · ${money(action.feeCents)} fee<small>${credit}</small><small>${h(action.reason)}</small>${action.waiver?.reason ? `<small>Waiver: ${h(action.waiver.reason)}</small>` : ''}<small>${h(action.actorName)} (${h(action.actorRole)}) · ${h(action.channel)}</small>`)}${cell('Notice / restore', `${notice}${action.notice?.suppressionReason ? `<small>Suppression reason: ${h(action.notice.suppressionReason)}</small>` : ''}${action.notice?.mailStatus ? `<small>${h(delivery(rows(s,'noticeDeliveries').find(d => d.sourceId === (action.mailSourceId ?? action.id)) ?? {status:action.notice.mailStatus}))}</small>` : ''}${restoreRow ? '' : restore}`)}</tr>${restoreRow}`
   }).join('')
   const exportLink = `/api/strap/cancellations.csv${filters.size ? `?${filters.toString()}` : ''}`
   return panel('Cancellations', body(`${search}<p class="meta">${quantity(filtered.length, 'cancellation')} · ${filtered.filter(action => action.type === 'late').length} late · <a href="${h(exportLink)}">Download filtered CSV</a> · <a href="${h(exportLink.replace('.csv','.xlsx'))}">Download filtered XLSX</a></p>`)

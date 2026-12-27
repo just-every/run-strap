@@ -64,6 +64,18 @@ export function cancelTerms(state: State, entry: RecordData, pack?: RecordData |
   return {ruleId:rule.id,ruleRevision:rule.revision,cutoffHours:rule.cancelCutoffHours,lateReturnsCredit:rule.lateCancelReturnsCredit,lateFeeCents:rule.lateCancelFeeCents,noShowFeeCents:rule.noShowFeeCents ?? 0,noShowGraceMinutes:rule.noShowGraceMinutes ?? 0};
 }
 
+/** A booking keeps its id across a move, promotion or restore. An older form
+ * must not cancel the new seat or restore a different cancellation. */
+export const bookingVersion = (b: RecordData) => JSON.stringify([
+  b.classId, b.status, b.spot, b.movedAt, b.restoredAt, b.cancellationId, b.cancelledAt,
+]);
+
+export function checkBookingVersion(b: RecordData, input: Record<string,unknown>) {
+  if (input.expectedBookingVersion !== undefined) {
+    insist(input.expectedBookingVersion === bookingVersion(b),'booking_changed',409);
+  }
+}
+
 /** What cancelling this booking now does. Bookings made before SCHED-006 carry no
  * terms and keep the original rule: every pre-start cancellation is early. */
 export function cancellationEffect(booking: RecordData, entry: RecordData, at = now()) {

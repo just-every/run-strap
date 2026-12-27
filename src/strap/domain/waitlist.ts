@@ -40,6 +40,19 @@ export function saveWaitlistPolicy(tx: Transaction, input: Record<string,unknown
 }
 
 const fifo = (a: RecordData, b: RecordData) => a.sequence-b.sequence || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+
+/** Rank the full queue before filtering the bookings a reader may see.
+ * Offers already hold capacity and are no longer in the promotion queue. */
+export function waitlistPositions(bookings: RecordData[]) {
+  const counts = new Map<string,number>(), positions = new Map<string,number>();
+  for (const b of bookings.filter(b => b.status === 'waitlisted').sort(fifo)) {
+    const position = (counts.get(b.classId) ?? 0) + 1;
+    counts.set(b.classId,position);
+    positions.set(b.id,position);
+  }
+  return {counts,positions};
+}
+
 const lateCutoff = (booking: RecordData, entry: RecordData) => new Date(Date.parse(entry.start)-(booking.cancelTerms?.cutoffHours ?? 0)*3_600_000).toISOString();
 
 function expire(tx: Transaction, entry: RecordData) {
@@ -83,7 +96,7 @@ export function promote(tx: Transaction, entry: RecordData) {
       putNotice(tx,{id:`notice:offer:${candidate.id}`,personId:candidate.personId,bookingId:candidate.id,classId:entry.id,subject:`Spot offered: ${title}, ${when}`,body});
       reserveMail(tx,tx.notices,{id:`mail:offer:${candidate.id}`,category:'waitlist_offer',sourceKind:'booking',sourceId:candidate.id,personId:candidate.personId,bookingIds:[candidate.id],subject:`Spot offered: ${title}, ${when}`,body});
     } else {
-      seat(tx,candidate,entry,pack!);
+      seat(tx,candidate,entry,pack!,undefined,'waitlist_promotion');
       const body = `A spot opened in ${title} on ${when} and you moved up from the waitlist. You are booked; one credit from your pack is reserved.`;
       putNotice(tx,{id:`notice:promoted:${candidate.id}`,personId:candidate.personId,bookingId:candidate.id,classId:entry.id,subject:`You're booked: ${title}, ${when}`,body});
       reserveMail(tx,tx.notices,{id:`mail:promoted:${candidate.id}`,sourceKind:'booking',sourceId:candidate.id,personId:candidate.personId,bookingIds:[candidate.id],subject:`You're booked: ${title}, ${when}`,body});
@@ -113,7 +126,7 @@ export function acceptOffer(tx: Transaction, input: Record<string,unknown>) {
   const pack = eligiblePack(tx.state,current.personId,entry);
   insist(pack,planRefused(tx.state,current.personId,entry)?.code ?? 'eligible_credit_required',409);
   const accepted = {...current,offer:{...current.offer,acceptedAt:now(),acceptedBy:tx.who.id,acceptedByRole:tx.who.role,...(staff ? {staffMade:true,right:'booking'} : {})}};
-  const seated = seat(tx,accepted,entry,pack,chooseSpot(tx.state,entry,input.spot));
+  const seated = seat(tx,accepted,entry,pack,chooseSpot(tx.state,entry,input.spot),'waitlist_claim');
   bookingHistory(tx,'accept',current,seated,input);
   return seated;
 }

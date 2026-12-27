@@ -82,6 +82,10 @@ test('SCHED-007: members pick a free reformer, one booking owns each spot, and f
   s = await h.state()
   assert.deepEqual([s.bookings.find(b => b.id === waiting.id).status, s.bookings.find(b => b.id === waiting.id).spot], ['booked', 'Reformer 4'])
   assert.equal(new Set(s.bookings.filter(b => b.classId === entry.id && b.status === 'booked').map(b => b.spot)).size, 4)
+  // A move before cancellation must not rewrite the original reservation in history.
+  const history = async member => (await h.send('/app/packs', undefined, member.cookie)).text
+  assert.match(await history(Ana), /Reserve[\s\S]*Reserved Reformer 2[\s\S]*Restore[\s\S]*Released Reformer 4/)
+  assert.match(await history(Eve), /Reserve[\s\S]*Reserved Reformer 4[\s\S]*Booked from the waitlist/)
   // Front desk assigns a spot when booking a member at the desk.
   assert.equal((await h.cmd('booking.desk', { classId: later.id, personId: Dee.id, spot: 'Reformer 4' })).spot, 'Reformer 4')
   await refused(h, 'booking.desk', { classId: later.id, personId: Eve.id, spot: 'Reformer 4' }, h.owner, 409, 'spot_taken')

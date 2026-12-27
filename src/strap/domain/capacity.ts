@@ -7,7 +7,7 @@ export function classCapacity(entry: RecordData, bookings: RecordData[]) {
   const online = entry.onlineCapacity ?? entry.capacity;
   const onlineBooked = booked.filter(b => b.capacityPool !== 'held').length;
   const heldBooked = booked.length - onlineBooked;
-  const totalOpen = Math.max(0, entry.capacity - booked.length);
+  const totalOpen = entry.status === 'cancelled' ? 0 : Math.max(0, entry.capacity - booked.length);
   return { total: entry.capacity, online, held: entry.capacity - online, booked: booked.length, offered: booked.filter(b => b.status === 'offered').length,
     onlineBooked, heldBooked, onlineOpen: Math.max(0, Math.min(totalOpen, online - onlineBooked)),
     heldOpen: Math.max(0, Math.min(totalOpen, entry.capacity - online - heldBooked)), totalOpen };

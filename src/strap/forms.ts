@@ -326,7 +326,7 @@ export function formInput(name: string, raw: Record<string, unknown>, timeZone: 
     return { room: String(input.room ?? '').trim(), spots: lines('spots'), disabled: lines('disabled') }
   }
   if (name === 'waitlist.save') input.claimMinutes = Number(input.claimMinutes)
-  if (name === 'booking.desk') input.waitlist = input.waitlist === 'true'
+  if (name === 'booking.desk' || (name === 'booking.book' && 'waitlist' in input)) input.waitlist = input.waitlist === 'true'
   if (name === 'guest.consent.save') { input.consent = input.consent === 'true'; if (input.maxCharge) input.maxChargeCents = cents(input.maxCharge,'maximum guest charge'); delete input.maxCharge; }
   if (name === 'guest.book') input.confirm = input.confirm === 'true';
   if (name === 'pack.prepare') {

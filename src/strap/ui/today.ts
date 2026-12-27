@@ -23,12 +23,15 @@ function exception(s: any, c: any, stuck: NonNullable<ReturnType<typeof stuckWai
 }
 
 function classCard(s: any, c: any, open: boolean, link: (id: string) => string, back: string) {
-  const { booked, waiting } = attendance(s, c.id)
-  const full = booked.length >= c.occupancy.total, stuck = stuckWaitlist(s, c)
-  const past = Date.parse(c.end) <= Date.now()
+  const { booked, offered, waiting } = attendance(s, c.id)
+  const full = c.status === 'published' && c.occupancy.totalOpen === 0, stuck = stuckWaitlist(s, c)
+  const started = Date.parse(c.start) <= Date.now(), past = Date.parse(c.end) <= Date.now()
   const room = classRoom(c)
-  const spots = `<span class="pill${full ? ' full' : ''}">${booked.length} of ${c.occupancy.total}</span>`
-    + (waiting.length ? `<span class="pill wait">Waitlist <b>${waiting.length}</b></span>` : `<span class="pill quiet">${c.occupancy.total - booked.length} open</span>`)
+  const spots = c.status === 'cancelled' ? '<span class="pill quiet">Closed</span>'
+    : `<span class="pill${full ? ' full' : ''}">${booked.length} of ${c.occupancy.total}</span>`
+    + (started ? `<span class="pill quiet">${waiting.length ? 'Waitlist ended' : past ? 'Ended' : 'Started'}</span>`
+      : (offered.length ? `<span class="pill pending">${offered.length} offered</span>` : '')
+        + (waiting.length ? `<span class="pill wait">Waitlist <b>${waiting.length}</b></span>` : `<span class="pill quiet">${c.occupancy.totalOpen} open</span>`))
   const head = `<div class="class-head"><div class="class-time"><strong>${h(clock(s, c.start, c.timeZone))}</strong><span>${h(length(c.start, c.end))}</span></div>`
     + `<div class="class-name"><strong>${h(classTitle(c))}</strong>${room ? `<span>${h(room)}</span>` : ''}${classPlace(s, c) ? `<span>${h(classPlace(s, c))}</span>` : ''}${stuck ? `<span class="flag">${icon('alert')}Waitlist stuck</span>` : ''}${c.status === 'cancelled' ? `<span class="flag">${icon('alert')}Cancelled: ${h(c.cancelReason)}</span>` : ''}</div>`
     + `<div class="teacher">${avatar(c.instructorName ?? person(s, c.instructorId), 'plum')}<span>${h(c.instructorName ?? person(s, c.instructorId))}</span></div>`
@@ -44,8 +47,15 @@ export function today(s: any, query: URLSearchParams, rail: string) {
   const base = (extra: Record<string, string>) => { const q = new URLSearchParams({ ...(date !== studioToday(s) ? { day: date } : {}), ...extra }); return `/app${q.size ? '?' + q : ''}` }
   const link = (id: string) => base(id ? { class: id } : { class: '' }) + (id ? `#class-${id}` : '')
   const back = base(chosen ? { class: chosen.id } : {})
-  const totals = list.reduce((t, c) => { const a = attendance(s, c.id); return { booked: t.booked + a.booked.length, spots: t.spots + c.occupancy.total, waiting: t.waiting + a.waiting.length } }, { booked: 0, spots: 0, waiting: 0 })
-  const heading = `<div class="page-title"><h1>${date === studioToday(s) ? 'Today' : h(dayShort(s, date))}</h1>${list.length ? `<p>${list.length} ${list.length === 1 ? 'class' : 'classes'} · ${totals.booked} of ${totals.spots} spots booked${totals.waiting ? ` · ${totals.waiting} waiting` : ''}</p>` : ''}</div>`
+  const active = list.filter(c => c.status === 'published')
+  const totals = active.reduce((t, c) => ({
+    booked: t.booked + c.occupancy.booked - c.occupancy.offered,
+    spots: t.spots + c.occupancy.total,
+    waiting: t.waiting + (Date.parse(c.start) > Date.now() ? c.occupancy.waiting : 0),
+  }), { booked: 0, spots: 0, waiting: 0 })
+  const cancelled = list.length - active.length
+  const capacity = active.length ? ` · ${totals.booked} of ${totals.spots} spots booked${totals.waiting ? ` · ${totals.waiting} waiting` : ''}` : ''
+  const heading = `<div class="page-title"><h1>${date === studioToday(s) ? 'Today' : h(dayShort(s, date))}</h1>${list.length ? `<p>${list.length} ${list.length === 1 ? 'class' : 'classes'}${cancelled ? ` · ${cancelled} cancelled` : ''}${capacity}</p>` : ''}</div>`
   const setup = owner(s) && !s.studio ? studioSetup('/app') : ''
   const nothing = owner(s)
     ? emptyState('calendar', `No classes on ${dayLong(date)}`, 'Prepare a class week, review it and publish it. Members can then book with their pack credits.', '<a class="btn" href="/app/classes#prepare-week">Prepare a class week</a>')

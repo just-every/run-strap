@@ -1,7 +1,7 @@
 // Classes: the published week by day, the class-week editor (days, times and
 // instructors picked in the studio's zone, never typed as JSON), the waiver,
 // and class-week drafts with their approval.
-import { attendance, classPlace, classRoom, classTitle, locationChoices, manyLocations, upcoming } from './facts'
+import { classPlace, classRoom, classTitle, locationChoices, manyLocations, upcoming } from './facts'
 import { clock, dayLong, dayOf, dayShort, length, studioToday } from './format'
 import { approvalHistory, draftRecords } from './drafts'
 import { body, cell, emptyLine, emptyState, field, form, h, hidden, owner, panel, person, rows, select, table, textarea } from './shared'
@@ -15,16 +15,32 @@ import { categoryField, categoryLine, categorySearch } from './class-category'
 
 const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-/** The week by day. Members see how many spots are open; staff see who has booked. */
+function availability(c: any, staff: boolean) {
+  if (c.status === 'cancelled') return '<span class="pill quiet">Closed</span>'
+  const started = Date.parse(c.start) <= Date.now()
+  if (!staff && started) return '<span class="pill quiet">Class started</span>'
+  const o = c.occupancy
+  const held = o.offered && !started ? ` <small>${o.offered} held for an offer</small>` : ''
+  if (staff) {
+    return `<span class="pill${o.totalOpen === 0 ? ' full' : ''}">${o.booked - o.offered} of ${o.total}</span>${held}`
+      + `<small>${o.onlineBooked} / ${o.online} online · ${o.heldBooked} / ${o.held} desk-held</small>`
+      + (o.waiting ? started ? ' <small>Waitlist ended</small>' : ` <span class="pill wait">Waitlist <b>${o.waiting}</b></span>` : '')
+  }
+  const open = o.onlineOpen > 0
+  const seats = open ? `${o.onlineOpen} open` : 'Full'
+  return `<span class="pill ${open ? 'quiet' : 'full'}"><span>${seats}</span>${o.waiting ? ` · waitlist ${o.waiting}` : ''}</span>${held}`
+}
+
+/** The week by day. Members see anonymous counts, including other people waiting. */
 export function weekTable(s: any, list: any[], action: (c: any) => string = () => '') {
   const staff = s.actor.role !== 'member'
   let day = ''
   return table(['Time', scheduleCopy.item, 'Instructor', 'Spots', ''], list.map(c => {
-    const date = dayOf(s, c.start, c.timeZone), a = attendance(s, c.id), full = staff ? c.occupancy.totalOpen === 0 : c.occupancy.onlineOpen === 0
+    const date = dayOf(s, c.start, c.timeZone)
     const heading = date !== day ? `<tr class="day-row"><td colspan="5">${h(dayShort(s, date))}${date === studioToday(s) ? ' · Today' : ''}</td></tr>` : ''
     day = date
-    return heading + `<tr id="class-${h(c.id)}">${cell('Time', `<a href="/app?day=${date}&amp;class=${encodeURIComponent(c.id)}#class-${h(c.id)}">${h(clock(s, c.start, c.timeZone))}</a><small>${h(length(c.start, c.end))}</small>`)}${cell(scheduleCopy.item, `<strong>${h(classTitle(c))}</strong>${categoryLine(c)}${c.status === 'cancelled' ? ` <span class="pill quiet">Cancelled</span><small>${h(c.cancelReason)}</small>` : ''}${classPlace(s, c) ? `<small>${h(classPlace(s, c))}</small>` : ''}${classRoom(c) ? `<small>${h(classRoom(c))}</small>` : ''}${staff ? allocationDetails(c) : ruleLine(s, c)}`, 'bare')}${cell('Instructor', h(c.instructorName ?? person(s, c.instructorId)), 'bare')}`
-      + `${cell('Spots', staff ? `<span class="pill${full ? ' full' : ''}">${c.occupancy.booked} of ${c.occupancy.total}</span><small>${c.occupancy.onlineBooked} / ${c.occupancy.online} online · ${c.occupancy.heldBooked} / ${c.occupancy.held} desk-held</small>${a.waiting.length ? ` <span class="pill wait">Waitlist <b>${a.waiting.length}</b></span>` : ''}` : full ? `<span class="pill full">Full${a.waiting.length ? ` · waitlist ${a.waiting.length}` : ''}</span>` : `<span class="pill quiet">${c.occupancy.onlineOpen} open</span>`, 'bare')}${cell('', action(c), 'right')}</tr>`
+    return heading + `<tr id="class-${h(c.id)}">${cell('Time', `<a href="/app?day=${date}&amp;class=${encodeURIComponent(c.id)}#class-${h(c.id)}">${h(clock(s, c.start, c.timeZone))}</a> <small>${h(length(c.start, c.end))}</small>`)}${cell(scheduleCopy.item, `<strong>${h(classTitle(c))}</strong>${categoryLine(c)}${c.status === 'cancelled' ? ` <span class="pill quiet">Cancelled</span> <small>${h(c.cancelReason)}</small>` : ''}${classPlace(s, c) ? `<small>${h(classPlace(s, c))}</small>` : ''}${classRoom(c) ? ` <small>${h(classRoom(c))}</small>` : ''} ${staff ? allocationDetails(c) : ruleLine(s, c)}`, 'bare')}${cell('Instructor', h(c.instructorName ?? person(s, c.instructorId)), 'bare')}`
+      + `${cell('Spots', availability(c, staff), 'bare')}${cell('', action(c), 'right')}</tr>`
   }).join(''))
 }
 

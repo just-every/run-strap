@@ -26,7 +26,9 @@ export function ownSpot(c: any, b: any, back: string) {
 export function spotLine(s: any, c: any) {
   if (!c.spots) return ''
   const holder = new Map(rows(s, 'bookings').filter(b => b.classId === c.id && b.status === 'booked' && b.spot).map(b => [b.spot.toLowerCase(), b]))
-  return `<p class="roster-foot"><span>Spots: ${c.spots.map((spot: any) => { const b = holder.get(spot.label.toLowerCase()); return `${h(spot.label)} ${b ? h(person(s, b.personId)) : spot.state === 'disabled' ? 'out of service' : 'free'}` }).join(' · ')}</span></p>`
+  // A claim holds capacity. The named spot is assigned only on acceptance.
+  const vacant = c.occupancy.offered || Date.parse(c.start) <= Date.now() ? 'unassigned' : 'free'
+  return `<p class="roster-foot"><span>Spots: ${c.spots.map((spot: any) => { const b = holder.get(spot.label.toLowerCase()); return `${h(spot.label)} ${b ? h(person(s, b.personId)) : spot.state === 'disabled' ? 'out of service' : vacant}` }).join(' · ')}</span></p>`
 }
 
 /** The owner's move of a member's spot, in a full-width roster row. */

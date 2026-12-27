@@ -71,6 +71,9 @@ test('MSG-004 / SCHED-014: a vacancy offers the next eligible waiter a timed cla
     assert.equal(credits(s, Ben.id), 5)
     const occupancy = s.classes.find(c => c.id === flow.id).occupancy
     assert.deepEqual([occupancy.onlineOpen, occupancy.offered], [0, 1], 'the offer holds the seat')
+    assert.equal(occupancy.waiting, 2, 'a held offer is outside the queue')
+    assert.match((await h.send('/app', undefined, Dee.cookie)).text, /Position 1 of 2 · No credit used[\s\S]*no available credit covers this class/)
+    assert.match((await h.send('/app', undefined, Cy.cookie)).text, /Position 2 of 2 · No credit used/)
     assert.equal((await h.cmd('booking.book', { classId: flow.id }, Eve.cookie)).status, 'waitlisted', 'a newcomer joins the waitlist behind it')
     assert.deepEqual(mails.map(m => m.to[0]), ['fay@studio.example','fay@studio.example','ana@studio.example','ben@studio.example'], 'three action notices and one offer, each sent once')
     assert.deepEqual(s.noticeDeliveries.filter(d => d.sourceKind === 'booking_action').map(d => d.status), ['accepted','accepted','accepted'])
@@ -87,6 +90,9 @@ test('MSG-004 / SCHED-014: a vacancy offers the next eligible waiter a timed cla
 
     // The offer lapses unclaimed: the minute sweep expires it, skips Dee (no credit for this class) and offers Cy.
     await new Promise(r => setTimeout(r, Date.parse(offer.offer.expiresAt) - Date.now() + 1500))
+    const expired = (await h.send('/app', undefined, Ben.cookie)).text.split(`id="class-${flow.id}"`)[1].split('</tr>')[0]
+    assert.match(expired, /Offer expired[\s\S]*No credit used/)
+    assert.doesNotMatch(expired, /Claim spot|Decline/)
     await refused(h, 'booking.offer.accept', { id: offer.id }, Ben.cookie, 409, 'no_open_offer')
     await tick(h)
     s = await h.state()
@@ -111,6 +117,7 @@ test('MSG-004 / SCHED-014: a vacancy offers the next eligible waiter a timed cla
     assert.deepEqual([credits(s, Cy.id), credits(s, Ben.id), credits(s, Ana.id), credits(s, Eve.id)], [4, 5, 5, 5])
     assert.equal(s.packCreditEvents.filter(e => e.bookingId === next.id && e.type === 'reserve').length, 1)
     assert.deepEqual([booking(s, flow.id, Dee.id).status, booking(s, flow.id, Eve.id).status], ['waitlisted', 'waitlisted'])
+    assert.deepEqual([booking(s, flow.id, Dee.id).waitlistPosition, booking(s, flow.id, Eve.id).waitlistPosition], [1, 2])
     await refused(h, 'booking.offer.accept', { id: next.id }, Cy.cookie, 409, 'no_open_offer')
     assert.deepEqual(s.noticeDeliveries.filter(d => d.sourceKind === 'booking').map(d => [d.sourceId, d.status]), [[offer.id, 'accepted'], [next.id, 'accepted']])
   }, { auth: { MAIL_PROVIDER: 'resend', MAIL_API_KEY: 'test-only-key' }, outbound })
@@ -154,10 +161,18 @@ test('MSG-004 / SCHED-014: inside the late-cancel window promotion stops: a clai
 
     // With promotion stopped outright, a late cancellation promotes no one and the seat stays open to booking.
     await h.cmd('waitlist.save', { mode: 'auto', claimMinutes: 30, lateWindow: 'none' })
+    const join = (await h.send('/app', undefined, Cy.cookie)).text.split(`id="class-${last.id}"`)[1].split('</tr>')[0]
+    assert.match(join, /name="waitlist" value="true"[\s\S]*Join waitlist/)
     await h.cmd('booking.cancel', { id: booking(s, last.id, Eve.id).id, mode: 'late' }, Eve.cookie)
     await tick(h)
     s = await h.state()
     assert.deepEqual([booking(s, last.id, Fay.id).status, credits(s, Fay.id), s.classes.find(c => c.id === last.id).occupancy.onlineOpen], ['waitlisted', 5, 1])
+    const stopped = (await h.send('/app', undefined, Fay.cookie)).text
+    assert.match(stopped, /past the cutoff for moving up/)
+    assert.match(stopped, /Leaving gives up your position\. You can then choose Book if the spot is still open\./)
+    const stale = await form(h, 'booking.book', '/app', { classId: last.id, waitlist: 'true' }, Cy.cookie)
+    assert.match(await stale.text(), /A spot opened\. No credit was used\./)
+    assert.equal((await h.state()).version, s.version, 'a stale waitlist request cannot spend a credit on the open seat')
     assert.match((await h.send('/app/studio', undefined, h.owner)).text, /Inside the late-cancel window: promote no one; the spot stays open to booking\./)
   })
 })

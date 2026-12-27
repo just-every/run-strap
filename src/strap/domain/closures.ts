@@ -85,7 +85,7 @@ export async function confirmClosure(tx: Transaction, input: Record<string,unkno
     tx.put('class',{...entry,status:'cancelled',cancelledAt:at,cancelledBy:tx.who.id,cancelReason:closure.reason,closureId:closure.id});
     for (const seat of item.bookings) {
       const booking = record(tx.state,seat.bookingId,'booking');
-      if (booking.status === 'booked') bookingCredit(tx,booking,{type:'restore',credits:1,bookingId:booking.id,classId:entry.id,reason:'class_cancelled'});
+      if (booking.status === 'booked') bookingCredit(tx,booking,{type:'restore',credits:1,bookingId:booking.id,classId:entry.id,spot:booking.spot,reason:'class_cancelled'});
       tx.put('booking',{...booking,status:'cancelled',cancelledAt:at,cancelledBy:tx.who.id,cancelledByRole:tx.who.role,cancellation:booking.status === 'booked' ? 'class_cancelled' : 'waitlist_closed',refunded:booking.status === 'booked' && !!(booking.packId || booking.guestPackId || booking.makeupCreditId),feeCents:0,closureId:closure.id});
       const title = titleOf(entry), when = whenText(tx.state,entry.start,entry.timeZone), place = locations(tx.state).length > 1 && entry.location ? ` at ${entry.location}` : '';
       const body = `${title}${place} on ${when} is cancelled. Reason: ${closure.reason}. ${booking.status === 'booked' ? booking.makeupCreditId ? 'Your makeup credit is available again until its original expiry.' : booking.guestPackId ? 'Your guest pass was returned or the guest charge reversed.' : booking.packId ? 'Your class credit is back in your pack.' : 'Your unpaid visit is closed; no credit was used.' : 'Your waitlist spot is closed; no credit was used.'}`;

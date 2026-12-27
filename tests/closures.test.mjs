@@ -141,6 +141,15 @@ test('SCHED-008: closing a room cancels its classes once from an exact impact pr
     assert.deepEqual(s.noticeDeliveries.filter(d => d.sourceKind === 'closure').map(d => d.status), ['not_configured'])
     assert.match((await h.send('/app/classes', undefined, h.owner)).text, /Gil: credit returns to their pack · in-app notice · Email not configured; in-app notice only/)
     assert.equal((await h.state(people.Gil.cookie)).notices.filter(n => n.closureId === draft.id).length, 1)
+    const closed = s.classes.find(c => c.id === entry.id).occupancy
+    assert.deepEqual([closed.totalOpen, closed.heldOpen, closed.onlineOpen, closed.waiting], [0, 0, 0, 0])
+    const memberRow = (await h.send('/app', undefined, people.Gil.cookie)).text.split(`id="class-${entry.id}"`)[1].split('</tr>')[0]
+    assert.match(memberRow, /Class cancelled[\s\S]*Credit returned[\s\S]*5 credits left/)
+    assert.doesNotMatch(memberRow, /\d+ open|Booking closes|Join waitlist/)
+    const desk = (await h.send(`/app?day=${local(Date.parse(entry.start)).date}&class=${entry.id}`, undefined, h.owner)).text
+    assert.match(desk, /Cancelled: Instructor ill[\s\S]*Credit returned/)
+    assert.match(desk, /Class closed · 1 booking cancelled · 0 waitlist places closed/)
+    assert.doesNotMatch(desk, /Book at desk|Add to waitlist|5 open|0 of 0 spots booked/)
     // A location closure blocks every new class in its interval.
     const start = at(50 * hour), end = at(53 * hour)
     const shut = await h.cmd('closure.prepare', { scope: 'location', start, end, reason: 'Holiday' })

@@ -38,7 +38,10 @@ const security = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 
 
 export async function renderApp(state: any, target: string, notice: { message?: string; error?: string; result?: any } = {}): Promise<Response> {
   const url = new URL(target, 'https://strap.invalid'), current = url.pathname.replace(/\/$/, '') || '/app', query = url.searchParams
-  if (!notice.message && state.actor.role === 'member' && rows(state,'bookings').some(b => b.id === query.get('bookingResult') && b.personId === state.actor.personId && b.status === 'waitlisted')) notice = {...notice,message:'This class is full. You are on the waitlist; no credit was used.'}
+  if (!notice.message && state.actor.role === 'member' && query.has('bookingResult')) {
+    const waiting = rows(state,'bookings').find(b => b.id === query.get('bookingResult') && b.personId === state.actor.personId && b.status === 'waitlisted')
+    if (waiting?.cancelEffect) notice = {...notice,message:'You are on the waitlist. No credit was used.'}
+  }
   const allowed = tabs(state).some(t => t.href === current) || (owner(state) && ['/app/studio','/app/payouts'].includes(current))
   const desk = state.actor.role !== 'member'
   const title = current === '/app/payouts' ? 'Payment reconciliation' : current === '/app' ? (desk ? 'Today' : (customization.customerHome?.title ?? scheduleCopy.title)) : current === '/app/studio' ? 'Studio' : tabs(state).find(t => t.href === current)?.label ?? 'Page unavailable'
