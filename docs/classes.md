@@ -130,6 +130,36 @@ booking can be corrected once.
 When spots are open but the first person waiting has no credit that covers the class, **Today** marks the class
 **Waitlist stuck** and offers **Prepare a pack** for them.
 
+## Check occupancy and attendance
+
+Open **Attendance reports** and choose **Change filters**. Set the room and dates, then choose **Apply report filters**.
+Both dates count. Each class falls on the day it starts in its location’s time zone. Leave either date blank for an
+open end. **Clear filters** returns to all rooms and dates.
+
+Read the **Applied totals** heading before printing, especially after using Back. It gives the room and dates for
+the figures on screen. Editing the fields alone leaves those figures and the printout unchanged. If the heading
+shows a different selection than you intended, set the filters and apply again. After a correction, reload the
+applied report to read the current tally.
+
+To check occupancy, use **Class sources**. Add the occupied seats and usable seats separately, once per class.
+Divide the first sum by the second. Suppose April has three classes.
+
+| Room | Occupied / usable seats | Attended visits |
+| --- | ---: | ---: |
+| Paper Hall | 2 / 2 | 1 |
+| paper hall | 1 / 6 | 1 |
+| Ink Loft | 3 / 4 | 2 |
+
+Room matching ignores case and extra spaces. **Paper Hall** includes both spellings, so its occupancy is
+3 ÷ 8 = **37.5%**. Choose **All rooms** for the combined result of 6 ÷ 12 = **50%**, with four attended visits.
+Use the class rows alone. Averaging their percentages or adding location subtotals gives the wrong result.
+
+Occupied seats include held offers. The **Attended visits** total includes corrections. Read **Unique visitors** from the
+combined report. Adding individual class counts can count a repeat visitor twice.
+
+Canceled classes contribute zero seats. If there are no matches, check the filters. If classes match but have
+no usable seats, occupancy is unavailable.
+
 ## Cancel a class or close a room
 
 Under **Closures and cancellations** on **Classes**, choose one class, a room or the whole location (with when it is

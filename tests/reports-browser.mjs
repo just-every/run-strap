@@ -27,6 +27,50 @@ export async function recoveryOutcomesBrowser(h, campaign) {
   } finally { await browser.close() }
 }
 
+export async function checkAttendanceScope(page, first, next) {
+  const url = new URL('/app/reports',page.url())
+  const variant = '  '+first.room.toUpperCase().replaceAll(' ','   ')+'  '
+  const through = new Date(first.date)
+  through.setUTCDate(through.getUTCDate()+1)
+  const dates = {from:first.date,to:through.toISOString().slice(0,10)}
+  url.search = new URLSearchParams({room:variant,...dates})
+  await page.goto(url.href)
+  const form = page.locator('form[action="/app/reports"]')
+  const room = form.locator('[name=room]')
+  const totals = page.locator('#report-totals')
+  const checkFirst = async () => {
+    const heading = totals.locator('h2')
+    assert.ok(await heading.isVisible())
+    assert.ok((await heading.innerText()).includes(first.room))
+    assert.deepEqual(await heading.locator('time').allInnerTexts(),[dates.from,dates.to])
+    assert.deepEqual(await page.locator('[data-class-id]').evaluateAll(rows => rows.map(r => r.dataset.classId)),[first.classId])
+    const values = await totals.locator('b').allInnerTexts()
+    assert.ok(values.includes(`${first.occupiedSeats} / ${first.usableSeats}`))
+  }
+  assert.equal(await room.inputValue(),first.room)
+  await room.selectOption(next.room)
+  await form.locator('[name=from]').fill('')
+  await form.locator('[name=to]').fill('')
+  await checkFirst()
+  await form.locator('button[type=submit]').click()
+  await page.locator(`[data-class-id="${next.classId}"]`).waitFor()
+  // Restoring a cached document fires pageshow without a new load event.
+  await page.goBack({waitUntil:'commit'})
+  await page.locator(`[data-class-id="${first.classId}"]`).waitFor()
+  assert.equal(await room.inputValue(),first.room)
+  for (const [name,date] of Object.entries(dates)) assert.equal(await form.locator(`[name=${name}]`).inputValue(),date)
+  await page.emulateMedia({media:'print'})
+  try {
+    assert.ok(await form.isHidden())
+    assert.ok(await totals.isVisible())
+    await checkFirst()
+  } finally {
+    await page.emulateMedia({media:null})
+  }
+  await page.reload()
+  await checkFirst()
+}
+
 export async function reportsBrowser(h,{flow,later,report}) {
   const browser = await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']})
   await mkdir(process.env.STRAP_PROOF_DIR,{recursive:true})
@@ -35,6 +79,7 @@ export async function reportsBrowser(h,{flow,later,report}) {
       const context = await browser.newContext({viewport:{width,height:1000}})
       await context.route(h.origin+'/**',async route => {
         const path = new URL(route.request().url()).pathname
+        if (path === '/brand/app/attendance-report.js') return route.fulfill({body:await readFile(join(process.cwd(),'public',path)),contentType:'text/javascript'})
         if (!path.includes('..') && /\.(css|svg|woff2|png|ico)$/.test(path)) return route.fulfill({body:await readFile(join(process.cwd(),'public',path)),contentType:{'.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.ico':'image/x-icon'}[extname(path)]})
         return route.continue()
       })
@@ -73,6 +118,7 @@ export async function reportsBrowser(h,{flow,later,report}) {
       await page.getByText('No sessions match these filters.',{exact:true}).waitFor()
       assert.equal((await downloadPair(page,'attendance-empty',width)).length,0)
       await page.screenshot({path:join(process.env.STRAP_PROOF_DIR,`RPT-006-attendance-empty-${width}.png`),fullPage:true})
+      await checkAttendanceScope(page,report.rows.find(r=>r.classId===flow.id),report.rows.find(r=>r.classId===later.id))
       await context.close()
     }
   } finally { await browser.close() }

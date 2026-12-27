@@ -1,0 +1,31 @@
+#attendance-report { overflow-wrap: anywhere; }
+#report-totals time { white-space: nowrap; }
+#report-totals .stat-row { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin-bottom: 14px; }
+#report-filters .actions { margin-top: 14px; }
+#report-locations th { white-space: normal; }
+
+@media screen and (max-width: 759px) {
+  #report-totals .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #report-totals .stat { padding: 8px; }
+  #report-totals .stat b { font-size: 18px; }
+}
+
+/* Print the applied report without editable or browser-restored fields. */
+@media print {
+  .sidebar, .topbar, #report-filters, #attendance-report .page-title a { display: none; }
+  .app, #attendance-report { display: block; min-height: 0; }
+  .workspace { padding: 0; }
+  /* A print table header repeats the applied scope on each sheet of class rows. */
+  #attendance-report .page-main { display: table; table-layout: fixed; width: 100%; }
+  #attendance-report .page-title { display: table-caption; }
+  #attendance-report .page-title h1 { font-size: 28px; }
+  #attendance-report .panel { box-shadow: none; margin-top: 10px; }
+  #report-totals { display: contents; }
+  #report-totals .panel-head { display: table-header-group; break-inside: avoid; }
+  #report-totals h2 { padding-block: 8px; }
+  #report-totals .panel-body, #report-locations, #report-sources { display: table-row; }
+  #report-totals .panel-body, #attendance-report tr { break-inside: avoid; }
+  #attendance-report .panel-head { break-after: avoid; }
+  #report-totals .stat { padding: 5px 8px; }
+  #report-sources th:last-child, #report-sources tr[data-class-id] td:last-child { display: none; }
+}

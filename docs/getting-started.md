@@ -64,6 +64,7 @@ The first time you open Strap you see **Finish setup**. Check the owner name and
 | --- | --- |
 | Today | The day's classes, each class's roster with check-in, the class that needs you, and Member success: follow-ups and drafts waiting for your approval |
 | Classes | Published classes, repeating timetables, class-week drafts and the current waiver |
+| Attendance reports | [Check occupancy and attendance](classes.md#check-occupancy-and-attendance) by room and date before printing |
 | Packs and payments | Class packs and credits, member balances, payments and balance reminders |
 | People | Members and instructors, invitations and access |
 | Import | Bringing members across from a Mindbody Sales List export |

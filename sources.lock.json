@@ -382,7 +382,7 @@
       "executable": false
     },
     "docs/classes.md": {
-      "sha256": "6ee794067837a66055e967c1a93310e2b5b62664db45bf5c7add6a9ecedf7724",
+      "sha256": "45b58cb518508d1696f449fcebceb955b456326473fa99654832d0cf5e53ed6e",
       "executable": false
     },
     "docs/COURSES.md": {
@@ -394,7 +394,7 @@
       "executable": false
     },
     "docs/getting-started.md": {
-      "sha256": "e0dba803b3f45e43843fa5fc3bc4a0dc29c83c0041d337ac4b07d7158d815183",
+      "sha256": "d95604c2c1c4593808999f4fb4db8cc16055aebd7e43fd1e8519c402eeb93522",
       "executable": false
     },
     "docs/INTEGRATIONS.md": {
@@ -695,6 +695,14 @@
     },
     "public/apple-touch-icon.png": {
       "sha256": "5c781f19b878642901420350f506310481a544403dc5f5cacc80c8f792b7cd55",
+      "executable": false
+    },
+    "public/brand/app/attendance-report.css": {
+      "sha256": "a20a6d60ac14b5f267bf9eacdb59a729f509d0bb639f80816aa832ff82b17a8e",
+      "executable": false
+    },
+    "public/brand/app/attendance-report.js": {
+      "sha256": "7dfc31d390b95410dabee0807298b4970ca866643447117b71772597fc6a4260",
       "executable": false
     },
     "public/brand/app/intake-tablet.css": {
@@ -4210,7 +4218,7 @@
       "executable": false
     },
     "src/strap/ui/reports.ts": {
-      "sha256": "ebf99054d7a3663d5e41b10496b6467a51bc1d193cbe627481c8f0a32234941b",
+      "sha256": "84db661422d04168a6ee8c8473852b8c1869d4e6ad3f587b6b70bb917235dad9",
       "executable": false
     },
     "src/strap/ui/reservations.ts": {
@@ -4854,7 +4862,7 @@
       "executable": false
     },
     "tests/reports-browser.mjs": {
-      "sha256": "d7920829f96bcf1172f8e706589cece2bef30d3c3904eaff207239286d40275b",
+      "sha256": "dd24a0a71c3c690f2d51086056cf19bd5e2083a9961bce42ba62f96b5bc7aaa0",
       "executable": false
     },
     "tests/reports.test.mjs": {
