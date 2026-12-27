@@ -132,14 +132,21 @@ When spots are open but the first person waiting has no credit that covers the c
 
 ## Check occupancy and attendance
 
-Open **Attendance reports** and choose **Change filters**. Set the room and dates, then choose **Apply report filters**.
-Both dates count. Each class falls on the day it starts in its location’s time zone. Leave either date blank for an
-open end. **Clear filters** returns to all rooms and dates.
+Open **Attendance reports** and choose **Change filters**. Set the room and dates. Both dates count. Leave either
+date blank for an open end. Dates and times follow each class’s local start time.
 
-Read the **Applied totals** heading before printing, especially after using Back. It gives the room and dates for
-the figures on screen. Editing the fields alone leaves those figures and the printout unchanged. If the heading
-shows a different selection than you intended, set the filters and apply again. After a correction, reload the
+For classes starting at 8 a.m., set **Class time** to **08:00**. For one service at any hour, choose the
+**Service** and leave **Class time** blank. Set both to see that service at 8 a.m. Choose **Apply report filters**
+to update the figures or **Clear filters** to return to all classes.
+
+Check **Applied totals** before printing, especially after using Back. The figures, printout and downloads use
+the selection in that heading. Editing the fields alone leaves it unchanged. After a correction, reload the
 applied report to read the current tally.
+
+To sort loose sheets, match the room, dates, class time, service and location in the heading on each sheet.
+An all-day report and an 8 a.m. report can start with the same classes. The heading flags an instructor filter
+without naming the instructor. Keep otherwise identical reports for different instructors separate. Turn off
+browser headers and footers in print preview to keep the page address off the sheets.
 
 To check occupancy, use **Class sources**. Add the occupied seats and usable seats separately, once per class.
 Divide the first sum by the second. Suppose April has three classes.
