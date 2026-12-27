@@ -382,7 +382,7 @@
       "executable": false
     },
     "docs/classes.md": {
-      "sha256": "760f7139136c8c8d2efa51b465fa2c2af55236f6fc550a685b0d8e37db84bb7b",
+      "sha256": "2869c67df09f5ce0f1ae60f2ccab7df66fb8ed246c2c1ca97e173699273d5c50",
       "executable": false
     },
     "docs/COURSES.md": {
@@ -698,7 +698,7 @@
       "executable": false
     },
     "public/brand/app/attendance-report.css": {
-      "sha256": "175f5fd7ccc36baed974c3d683260ca449445ccd12c8d4880a30f75e1b3176d0",
+      "sha256": "bd95a167a8bdedf24bea4a26bdbaaec31cdf3a89c5d65c4a85faa9c94d1540f9",
       "executable": false
     },
     "public/brand/app/attendance-report.js": {
@@ -4218,7 +4218,7 @@
       "executable": false
     },
     "src/strap/ui/reports.ts": {
-      "sha256": "71701b702f3be44b58ce1c003c156ae63be3eff070368afafe3f51a431acc33b",
+      "sha256": "e8590f086f76356497cec1bc88f0876aecd1fe515ea13753dbce0d463e635619",
       "executable": false
     },
     "src/strap/ui/reservations.ts": {

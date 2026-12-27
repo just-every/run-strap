@@ -1,37 +1,78 @@
 #attendance-report { overflow-wrap: anywhere; }
 #report-totals time { white-space: nowrap; }
 #report-totals .panel-head p { margin-top: 4px; color: var(--strap-ink); font-weight: 600; }
-#report-totals .stat-row { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin-bottom: 14px; }
+#report-totals .panel-head { display: block; }
+#report-totals .stat-row { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0; margin-top: 14px; }
 #report-filters .actions { margin-top: 14px; }
 #report-locations th { white-space: normal; }
+#report-sources .session-start { display: block; margin-block: 2px; }
+#report-sources .session-start span, #report-sources .session-start strong { white-space: nowrap; }
+#report-sources .session-start strong { display: block; }
 
 @media screen and (max-width: 759px) {
   #report-totals .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #report-totals .stat { padding: 8px; }
   #report-totals .stat b { font-size: 18px; }
+  #report-sources td:first-child small { display: block; margin-left: 0; }
+}
+
+@page attendance {
+  margin: 10mm 10mm 12mm;
+  @bottom-center {
+    content: "Attendance and demand  ·  " counter(page) " of " counter(pages);
+    font: 10pt Figtree, sans-serif;
+  }
 }
 
 /* Print the applied report without editable or browser-restored fields. */
 @media print {
   .sidebar, .topbar, #report-filters, #attendance-report .page-title a { display: none; }
   body, .app, #attendance-report { display: block; min-height: 0; }
-  #attendance-report { margin-top: 6px; line-height: 1.35; }
+  #attendance-report { page: attendance; margin-top: 6px; line-height: 1.3; }
   .workspace { padding: 0; }
-  /* A print table header repeats the applied scope on each sheet of class rows. */
+  /* Repeat the same applied scope and totals on each sheet. */
   #attendance-report .page-main { display: table; table-layout: fixed; width: 100%; }
   #attendance-report .page-title { display: table-caption; }
   #attendance-report .page-title h1 { font-size: 28px; }
   #attendance-report .panel { box-shadow: none; border: 0; margin-top: 4px; }
   #report-totals { display: contents; }
   #report-totals .panel-head { display: table-header-group; break-inside: avoid; }
-  #report-totals .panel-head > div { padding-block: 6px; border-bottom: 1px solid var(--strap-line); }
+  #report-totals .panel-head h2 { padding-top: 4px; }
   #report-totals .panel-body, #report-locations, #report-sources { display: table-row; }
   #attendance-report .panel-head { break-after: avoid; padding: 8px 0 4px; }
-  #attendance-report .panel-body { padding: 0; break-inside: avoid; }
+  #attendance-report .panel-body { padding: 0; break-inside: avoid; font-size: 14px; }
   #attendance-report tr { break-inside: avoid; }
   #attendance-report .panel-body > p:not(:last-child) { margin-bottom: 6px; }
-  #report-totals .stat-row { gap: 4px; margin-bottom: 8px; }
-  #report-totals .stat { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; padding: 2px 6px; }
-  #report-sources tr { padding-block: 8px; row-gap: 3px; }
-  #report-sources .session-instructor, #report-sources th:last-child, #report-sources tr[data-class-id] td:last-child { display: none; }
+  #report-totals .stat-row { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; padding-bottom: 4px; border-bottom: 1px solid var(--strap-line); }
+  #report-totals .stat { display: flex; align-items: baseline; gap: 4px; border: 0; padding: 0; }
+  #report-totals .stat b { font-size: 14px; }
+
+  /* Keep the two clocks side by side when they fit, with the counts below. */
+  #report-sources table, #report-sources tbody, #report-sources tr, #report-sources td { display: block; }
+  #report-sources thead, #report-sources .session-instructor, #report-sources tr[data-class-id] td:last-child { display: none; }
+  #report-sources tr { padding: 6px 0; border-top: 1px solid var(--strap-line); }
+  #report-sources td { border: 0; padding: 0; }
+  #report-sources td:not(:first-child)::before { content: attr(data-label); margin-right: 6px; font-weight: 600; }
+  #report-sources td small { display: inline; margin-left: 6px; }
+  #report-sources td:first-child { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+  #report-sources .session-start { order: 1; flex-basis: 100%; margin: 0; }
+  #report-sources .session-start strong { display: inline-block; margin-left: 8px; }
+}
+
+/* On small sheets a tall header stops repeating. Keep the totals in a repeating footer. */
+@media print and (max-width: 640px), print and (max-height: 600px) {
+  #attendance-report .page-title h1 { font-size: 22px; }
+  #attendance-report .panel-head { padding: 4px 0 2px; }
+  #attendance-report .panel-head h2 { font-size: 17px; }
+  #attendance-report .panel-body, #report-totals .meta { font-size: 13px; line-height: 1.22; }
+  #report-totals .panel-head { display: contents; }
+  #report-totals .report-scope { display: table-header-group; break-inside: avoid; }
+  #report-totals .report-metrics { display: table-footer-group; break-inside: avoid; }
+  #report-totals .panel-head h2 { padding: 0; font: 700 15px/1.2 var(--rer-font-body); text-wrap: wrap; }
+  #report-totals .panel-head p { font-size: 13px; line-height: 1.2; margin-block: 3px; }
+  #report-totals .stat-row { gap: 0 10px; border-bottom: 0; border-top: 1px solid var(--strap-line); padding-block: 4px 0; }
+  #report-totals .stat-row::before { content: "Report totals"; font-size: 14px; font-weight: 600; }
+  #report-sources .table-wrap { padding: 0; }
+  #report-sources tr { line-height: 1.22; padding-block: 4px; }
+  #report-sources td:not(:first-child)::before { letter-spacing: normal; text-transform: none; }
 }

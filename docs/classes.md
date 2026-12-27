@@ -139,11 +139,17 @@ For classes starting at 8 a.m., set **Class time** to **08:00**. For one service
 **Service** and leave **Class time** blank. Set both to see that service at 8 a.m. Choose **Apply report filters**
 to update the figures or **Clear filters** to return to all classes.
 
+In **Class sources**, each row shows the local start, its time zone and offset, and the same start in **UTC**.
+The UTC date can be a day earlier or later. In New York on November 3, 2030, **01:30** happens
+twice. The **UTC-04:00** start is **05:30 UTC** and the **UTC-05:00** start is **06:30 UTC**.
+Setting **Class time** to **01:30** includes both. Count each class once.
+
 Check **Applied totals** before printing, especially after using Back. The figures, printout and downloads use
 the selection in that heading. Editing the fields alone leaves it unchanged. After a correction, reload the
 applied report to read the current tally.
 
-To sort loose sheets, match the room, dates, class time, service and location in the heading on each sheet.
+To sort loose sheets, match the room, dates, class time, service and location in the heading, then use the
+page numbers if your browser prints them. The totals on each sheet cover the entire selection. Count them once.
 An all-day report and an 8 a.m. report can start with the same classes. The heading flags an instructor filter
 without naming the instructor. Keep otherwise identical reports for different instructors separate. Turn off
 browser headers and footers in print preview to keep the page address off the sheets.
